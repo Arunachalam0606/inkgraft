@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { OpTool } from '../components/OpTool';
@@ -9,6 +9,7 @@ import { baseName, download, formatBytes, openPdf, readBytes, renderPage } from 
 import { buildFrom } from '../lib/ops';
 import { findPii, type PiiKind, type Word } from '../lib/pii';
 import { ocrWorker, ocrWords, rasterize, textWords, type FRect } from '../lib/raster';
+import { comparePageText, scanChangedTextPages, type DiffLine, type PageTextDiff } from '../lib/textDiff';
 
 // ---------- Invert colours ----------
 const FILTERS = {
@@ -182,39 +183,377 @@ async function diffPage(a: Awaited<ReturnType<typeof openPdf>>, b: Awaited<Retur
   g.putImageData(od, 0, 0);
   return { url: out.toDataURL('image/png'), a: ca?.toDataURL('image/jpeg', 0.8), b: cb?.toDataURL('image/jpeg', 0.8), pct: changed / (W * H) };
 }
+type CompareMode = 'visual' | 'text';
+type TextDiffFilter = 'all' | 'changes';
+
+function TextDiffView(props: {
+  diff: PageTextDiff | undefined;
+  filter: TextDiffFilter;
+  changedPages: number[] | undefined;
+  scanningPages: boolean;
+  totalPages: number;
+  currentPage: number;
+  onChangeFilter: (filter: TextDiffFilter) => void;
+  onJumpPage: (page: number) => void;
+  onScanPages: () => void;
+}) {
+  const {
+    diff,
+    filter,
+    changedPages,
+    scanningPages,
+    totalPages,
+    currentPage,
+    onChangeFilter,
+    onJumpPage,
+    onScanPages,
+  } = props;
+
+  const defaultCopied = false;
+  const [copied, setCopied] = useState(defaultCopied);
+
+  const visibleLines = useMemo(() => {
+    if (!diff) return [];
+    if (filter === 'changes') return diff.lines.filter((line) => line.kind !== 'unchanged');
+    return diff.lines;
+  }, [diff, filter]);
+
+  const handleCopyDiff = async () => {
+    if (!diff) return;
+    const text = diff.lines
+      .map((line) => `${line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' '} ${line.text}`)
+      .join('\n');
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  if (!diff) {
+    return (
+      <div className="rounded-2xl border border-line bg-surface p-8 text-center text-[13px] text-muted">
+        Extracting and comparing text on page {currentPage}…
+      </div>
+    );
+  }
+
+  const noTextOnEitherPage = diff.leftLineCount === 0 && diff.rightLineCount === 0;
+  const hasDifferences = diff.addedCount > 0 || diff.removedCount > 0;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-medium text-emerald-400 tabular-nums">+{diff.addedCount} added</span>
+
+          <span className="font-medium text-rose-400 tabular-nums">-{diff.removedCount} removed</span>
+
+          <span className="text-muted tabular-nums">{diff.unchangedCount} unchanged</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            id="compare-text-filter"
+            value={filter}
+            onChange={onChangeFilter}
+            options={[
+              { value: 'all', label: 'All lines' },
+              { value: 'changes', label: 'Changes only' },
+            ]}
+          />
+
+          <Button variant="ghost" disabled={!diff.lines.length} onClick={() => void handleCopyDiff()}>
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            <span>{copied ? 'Copied' : 'Copy diff'}</span>
+          </Button>
+        </div>
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
+          {changedPages ? (
+            changedPages.length > 0 ? (
+              <>
+                <span>Pages with text changes:</span>
+
+                {changedPages.map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => onJumpPage(pageNum)}
+                    className={`rounded-lg border px-2 py-0.5 tabular-nums transition-colors ${
+                      pageNum === currentPage
+                        ? 'border-accent bg-accent/15 text-fg'
+                        : 'border-line hover:border-line-strong hover:text-fg'
+                    }`}
+                  >
+                    p{pageNum}
+                  </button>
+                ))}
+              </>
+            ) : (
+              <span className="text-emerald-400">All {totalPages} pages have identical extracted text.</span>
+            )
+          ) : (
+            <button
+              type="button"
+              disabled={scanningPages}
+              onClick={onScanPages}
+              className="rounded-lg border border-line px-2.5 py-1 text-[12px] hover:border-line-strong hover:text-fg disabled:opacity-40"
+            >
+              {scanningPages ? 'Scanning pages…' : `Scan all ${totalPages} pages for text changes`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {noTextOnEitherPage ? (
+        <div className="rounded-2xl border border-line bg-surface p-6 text-[13px] text-amber-400">
+          No selectable text found on page {currentPage} of either PDF (it may be scanned). Switch to Visual Diff or run OCR first.
+        </div>
+      ) : visibleLines.length === 0 ? (
+        <div className="rounded-2xl border border-line bg-surface p-6 text-[13px] text-emerald-400">
+          {hasDifferences ? 'No matching lines for the current filter.' : 'No text differences on this page.'}
+        </div>
+      ) : (
+        <div className="max-h-[65vh] overflow-auto rounded-2xl border border-line bg-bg font-mono text-[12.5px] leading-relaxed">
+          {visibleLines.map((line, index) => (
+            <DiffLineRow key={`${index}-${line.kind}-${line.leftLine ?? 'x'}-${line.rightLine ?? 'x'}`} line={line} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DiffLineRow({ line }: { line: DiffLine }) {
+  const rowCls =
+    line.kind === 'added'
+      ? 'bg-emerald-500/10 text-emerald-200'
+      : line.kind === 'removed'
+        ? 'bg-rose-500/10 text-rose-200'
+        : 'text-muted';
+  const tokenHighlightCls =
+    line.kind === 'added' ? 'rounded bg-emerald-500/30 px-0.5 text-emerald-100' : 'rounded bg-rose-500/30 px-0.5 text-rose-100';
+  const marker = line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' ';
+
+  return (
+    <div className={`grid grid-cols-[44px_44px_24px_minmax(0,1fr)] border-b border-line/60 px-2 py-1 last:border-b-0 ${rowCls}`}>
+      <span className="pr-2 text-right text-[11px] text-faint tabular-nums select-none">{line.leftLine ?? ''}</span>
+
+      <span className="pr-2 text-right text-[11px] text-faint tabular-nums select-none">{line.rightLine ?? ''}</span>
+
+      <span className="text-center font-semibold select-none">{marker}</span>
+
+      <span className="break-words whitespace-pre-wrap">
+        {line.tokens
+          ? line.tokens.map((token, idx) =>
+              token.changed ? (
+                <span key={idx} className={tokenHighlightCls}>
+                  {token.text}
+                </span>
+              ) : (
+                <span key={idx}>{token.text}</span>
+              ),
+            )
+          : line.text}
+      </span>
+    </div>
+  );
+}
+
 export function Compare() {
   const [fa, setFa] = useState<File>();
   const [fb, setFb] = useState<File>();
   const [docs, setDocs] = useState<[Awaited<ReturnType<typeof openPdf>>, Awaited<ReturnType<typeof openPdf>>]>();
+  const [mode, setMode] = useState<CompareMode>('visual');
   const [page, setPage] = useState(1);
   const [res, setRes] = useState<Awaited<ReturnType<typeof diffPage>>>();
+  const [textDiff, setTextDiff] = useState<PageTextDiff>();
+  const [textFilter, setTextFilter] = useState<TextDiffFilter>('all');
+  const [changedPages, setChangedPages] = useState<number[]>();
+  const [scanningPages, setScanningPages] = useState(false);
   const [error, setError] = useState<string>();
-  useEffect(() => { if (!fa || !fb) return; Promise.all([readBytes(fa).then(openPdf), readBytes(fb).then(openPdf)]).then((d) => { setDocs(d); setPage(1); }).catch(() => setError('One of the files couldn’t be opened.')); }, [fa, fb]);
-  useEffect(() => { if (docs) { setRes(undefined); diffPage(docs[0], docs[1], page).then(setRes); } }, [docs, page]);
-  const slot = (label: string, f: File | undefined, set: (f?: File) => void) => f ? <FileChip file={f} onRemove={() => { set(undefined); setDocs(undefined); }} /> : <Dropzone onFiles={([x]) => set(x)} label={`Drop the ${label}`} />;
+
   const pages = docs ? Math.max(docs[0].numPages, docs[1].numPages) : 0;
+
+  const handleScanAllPages = async () => {
+    if (!docs) return;
+    setScanningPages(true);
+    try {
+      const changed = await scanChangedTextPages(docs[0], docs[1]);
+      setChangedPages(changed);
+    } finally {
+      setScanningPages(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!fa || !fb) return;
+    setError(undefined);
+    setChangedPages(undefined);
+    Promise.all([readBytes(fa).then(openPdf), readBytes(fb).then(openPdf)])
+      .then((d) => {
+        setDocs(d);
+        setPage(1);
+      })
+      .catch(() => setError('One of the files couldn’t be opened.'));
+  }, [fa, fb]);
+
+  useEffect(() => {
+    if (!docs || mode !== 'visual') return;
+    let alive = true;
+    setRes(undefined);
+    void diffPage(docs[0], docs[1], page).then((result) => {
+      if (alive) setRes(result);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [docs, page, mode]);
+
+  useEffect(() => {
+    if (!docs || mode !== 'text') return;
+    let alive = true;
+    setTextDiff(undefined);
+    void comparePageText(docs[0], docs[1], page).then((result) => {
+      if (alive) setTextDiff(result);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [docs, page, mode]);
+
+  useEffect(() => {
+    if (!docs || mode !== 'text' || changedPages !== undefined || pages > 25) return;
+    let alive = true;
+    setScanningPages(true);
+    void scanChangedTextPages(docs[0], docs[1])
+      .then((changed) => {
+        if (alive) setChangedPages(changed);
+      })
+      .finally(() => {
+        if (alive) setScanningPages(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [docs, mode, changedPages, pages]);
+
+  const slot = (label: string, f: File | undefined, set: (f?: File) => void) =>
+    f ? (
+      <FileChip
+        file={f}
+        onRemove={() => {
+          set(undefined);
+          setDocs(undefined);
+          setRes(undefined);
+          setTextDiff(undefined);
+          setChangedPages(undefined);
+        }}
+      />
+    ) : (
+      <Dropzone onFiles={([x]) => set(x)} label={`Drop the ${label}`} />
+    );
+
   return (
-    <div>
-      <div className="grid gap-4 md:grid-cols-2">{slot('original', fa, setFa)}{slot('changed version', fb, setFb)}</div>
+    <section>
+      <div className="grid gap-4 md:grid-cols-2">
+        {slot('original', fa, setFa)}
+        {slot('changed version', fb, setFb)}
+      </div>
+
       <ErrorNote error={error} />
+
       {docs && (
         <div className="mt-6">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[13px]">
-            <span className={res && res.pct > 0.0005 ? 'text-rose-400' : 'text-emerald-400'}>{res ? (res.pct > 0.0005 ? `${(res.pct * 100).toFixed(2)}% of this page changed` : 'No visible differences on this page') : 'Comparing…'}{docs[0].numPages !== docs[1].numPages && <span className="text-amber-400"> · page counts differ ({docs[0].numPages} vs {docs[1].numPages})</span>}</span>
-            <span className="flex items-center gap-1">
-              <button aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"><ChevronLeft className="size-4" /></button>
-              <span className="tabular-nums">Page {page} / {pages}</span>
-              <button aria-label="Next page" disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"><ChevronRight className="size-4" /></button>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-[13px]">
+            <Segmented
+              id="compare-mode"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'visual', label: 'Visual Diff' },
+                { value: 'text', label: 'Text Diff' },
+              ]}
+            />
+
+            {mode === 'visual' && (
+              <span className={res && res.pct > 0.0005 ? 'text-rose-400' : 'text-emerald-400'}>
+                {res
+                  ? res.pct > 0.0005
+                    ? `${(res.pct * 100).toFixed(2)}% of this page changed`
+                    : 'No visible differences on this page'
+                  : 'Comparing…'}
+              </span>
+            )}
+
+            {docs[0].numPages !== docs[1].numPages && (
+              <span className="text-amber-400">
+                Page counts differ ({docs[0].numPages} vs {docs[1].numPages})
+              </span>
+            )}
+
+            <span className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Previous page"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => p - 1)}
+                className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+
+              <span className="tabular-nums">
+                Page {page} / {pages}
+              </span>
+
+              <button
+                type="button"
+                aria-label="Next page"
+                disabled={page >= pages}
+                onClick={() => setPage((p) => p + 1)}
+                className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"
+              >
+                <ChevronRight className="size-4" />
+              </button>
             </span>
           </div>
-          {res && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-4 md:grid-cols-3">
-            {([['Original', res.a], ['Changed', res.b], ['Differences', res.url]] as const).map(([t, u]) => (
-              <figure key={t}><figcaption className="mb-1.5 text-[12px] text-faint">{t}</figcaption>
-                {u ? <img src={u} alt={`${t}, page ${page}`} className="w-full rounded-lg bg-white" /> : <div className="grid aspect-[3/4] place-items-center rounded-lg border border-dashed border-line text-[13px] text-faint">No page</div>}</figure>))}
-          </motion.div>}
+
+          {mode === 'visual' ? (
+            res && (
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-4 md:grid-cols-3">
+                {([['Original', res.a], ['Changed', res.b], ['Differences', res.url]] as const).map(([t, u]) => (
+                  <figure key={t}>
+                    <figcaption className="mb-1.5 text-[12px] text-faint">{t}</figcaption>
+
+                    {u ? (
+                      <img src={u} alt={`${t}, page ${page}`} className="w-full rounded-lg bg-white" />
+                    ) : (
+                      <div className="grid aspect-[3/4] place-items-center rounded-lg border border-dashed border-line text-[13px] text-faint">
+                        No page
+                      </div>
+                    )}
+                  </figure>
+                ))}
+              </motion.div>
+            )
+          ) : (
+            <TextDiffView
+              diff={textDiff}
+              filter={textFilter}
+              changedPages={changedPages}
+              scanningPages={scanningPages}
+              totalPages={pages}
+              currentPage={page}
+              onChangeFilter={setTextFilter}
+              onJumpPage={setPage}
+              onScanPages={() => void handleScanAllPages()}
+            />
+          )}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
