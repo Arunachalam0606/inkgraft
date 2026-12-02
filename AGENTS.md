@@ -37,20 +37,22 @@
 - `jspdf` (`^4.2.1`) — PDF export (used by Scan Editor).
 - `tesseract.js` (`^5.1.1`) + `@tesseract.js-data/eng` — On-device OCR.
 - `jszip` (`^3.10.2`) — Multi-file / image ZIP bundling.
+- `docx`, `mammoth`, `xlsx`, `pptxgenjs` — Client-side Office document parsing & generation (`.docx`, `.xlsx`, `.pptx`).
 - `lucide-react` & `motion` — Icons and animations.
 
 ---
 
-## Current Tool Categories (`src/lib/registry.ts` — 48 Tools)
+## Current Tool Categories (`src/lib/registry.ts` — 69 Tools)
 
 1. **Scan & Workflow (`scan`):** `scan-editor` (standalone `/editor/`), `scan-document`, `workflow`
 2. **Page Management (`pages`):** `merge`, `split`, `compress`, `organize`, `rotate`, `delete-pages`, `extract-pages`, `interleave`, `why-big`, `split-half`, `flip`, `n-up`, `crop`, `zip`
-3. **Edit & Annotate (`edit`):** `sign`, `watermark`, `page-numbers`, `edit-pdf`, `fill-form`, `redact`, `bates`, `header-footer`, `flatten`, `invert`, `handwriting`
-4. **Convert → PDF (`to-pdf`):** `images-to-pdf`, `txt-to-pdf`, `md-to-pdf`, `html-to-pdf`, `csv-to-pdf`
-5. **Convert → Other (`from-pdf`):** `pdf-to-images`, `extract-text`, `extract-images`, `metadata`, `pdf-to-audio`
-6. **Security & Privacy (`security`):** `encrypt`, `unlock`, `fingerprint`, `auto-redact`
-7. **OCR & Smart (`smart`):** `ocr`, `compare`, `repair`
+3. **Edit & Annotate (`edit`):** `sign`, `watermark`, `page-numbers`, `edit-pdf` (In-Place + Document Mode + Signature), `fill-form`, `redact`, `bates`, `header-footer`, `flatten`, `invert`, `handwriting`, `pdf-to-handwriting`, `handwriting-to-pdf`, `thumbmark`
+4. **Convert → PDF (`to-pdf`):** `images-to-pdf`, `word-to-pdf`, `excel-to-pdf`, `pptx-to-pdf`, `txt-to-pdf`, `md-to-pdf`, `html-to-pdf`, `csv-to-pdf` (CSV ↔ PDF), `create-pdf`, `resume-builder`, `ebook-to-pdf`
+5. **Convert → Other (`from-pdf`):** `pdf-to-images`, `pdf-to-tiff`, `pdf-to-word`, `pdf-to-excel`, `pdf-to-pptx`, `pdf-to-markdown`, `pdf-to-html`, `pdf-to-epub`, `pdf-to-pdfa`, `extract-text`, `extract-images`, `metadata`, `pdf-to-audio`
+6. **Security & Privacy (`security`):** `encrypt`, `unlock`, `fingerprint`, `auto-redact`, `redaction-checker`, `privacy-scanner`
+7. **OCR & Smart (`smart`):** `ocr`, `compare` (Visual + Text Diff), `repair`
 8. **Business (`business`):** `gst-invoice`, `pos-bill`, `gst-filing`
+9. **Collaborate & Share (`collab`):** `p2p-share`, `collab-whiteboard`
 
 ---
 
