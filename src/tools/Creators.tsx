@@ -436,3 +436,665 @@ export function CreatePdf() {
     </div>
   );
 }
+
+// ---------- Resume Builder ----------
+
+type ResumeTemplate = 'modern' | 'classic' | 'minimal';
+
+interface ExperienceItem {
+  id: string;
+  company: string;
+  role: string;
+  dates: string;
+  bullets: string;
+}
+
+interface EducationItem {
+  id: string;
+  school: string;
+  degree: string;
+  dates: string;
+  details: string;
+}
+
+interface ResumeData {
+  name: string;
+  role: string;
+  email: string;
+  phone: string;
+  location: string;
+  website: string;
+  summary: string;
+  experience: ExperienceItem[];
+  education: EducationItem[];
+  skills: string;
+}
+
+const DEFAULT_RESUME: ResumeData = {
+  name: 'Aarav Mehta',
+  role: 'Senior Frontend Engineer',
+  email: 'aarav.mehta@example.com',
+  phone: '+91 98765 43210',
+  location: 'Bengaluru, India',
+  website: 'github.com/aaravmehta',
+  summary:
+    'Frontend engineer with 6+ years of experience building privacy-first web applications, local-first document tools, and accessible design systems in TypeScript and React.',
+  experience: [
+    {
+      id: 'exp-1',
+      company: 'Inkgraft Labs',
+      role: 'Staff Frontend Engineer',
+      dates: '2023 – Present',
+      bullets:
+        'Architected 100% client-side PDF editing and OCR pipelines using WebAssembly and Canvas.\nReduced bundle load time by 42% with route-level code splitting and self-hosted workers.',
+    },
+    {
+      id: 'exp-2',
+      company: 'Verve Systems',
+      role: 'Frontend Engineer',
+      dates: '2020 – 2023',
+      bullets:
+        'Led migration of core dashboard to React 18 and strict TypeScript.\nBuilt reusable accessible form and table primitives used across 14 product modules.',
+    },
+  ],
+  education: [
+    {
+      id: 'edu-1',
+      school: 'National Institute of Technology',
+      degree: 'B.Tech in Computer Science',
+      dates: '2016 – 2020',
+      details: 'CGPA: 8.9 / 10 · Focus on Human-Computer Interaction and Compilers',
+    },
+  ],
+  skills: 'TypeScript, React, Tailwind CSS, WebAssembly, PDF-lib, Canvas API, Accessibility, Vite',
+};
+
+function wrapPlainText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+  const words = safeText(text).split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (font.widthOfTextAtSize(candidate, size) > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : [''];
+}
+
+async function renderResumePdf(data: ResumeData, template: ResumeTemplate): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  if (data.name.trim()) doc.setTitle(`${data.name.trim()} — Resume`);
+
+  const useSerif = template === 'classic';
+  const reg = await doc.embedFont(useSerif ? StandardFonts.TimesRoman : StandardFonts.Helvetica);
+  const bold = await doc.embedFont(useSerif ? StandardFonts.TimesRomanBold : StandardFonts.HelveticaBold);
+  const italic = await doc.embedFont(useSerif ? StandardFonts.TimesRomanItalic : StandardFonts.HelveticaOblique);
+
+  const [W, H] = [595.28, 841.89];
+  const M = template === 'minimal' ? 54 : 46;
+  const maxW = W - 2 * M;
+
+  const ink = rgb(0.11, 0.12, 0.14);
+  const muted = rgb(0.4, 0.43, 0.48);
+  const accent =
+    template === 'modern'
+      ? rgb(0.13, 0.36, 0.66)
+      : template === 'classic'
+        ? rgb(0.16, 0.16, 0.18)
+        : rgb(0.32, 0.35, 0.4);
+  const ruleColor = template === 'modern' ? rgb(0.82, 0.87, 0.94) : rgb(0.82, 0.83, 0.86);
+
+  let page = doc.addPage([W, H]);
+  let y = H - M;
+
+  const ensure = (needed: number) => {
+    if (y - needed < M) {
+      page = doc.addPage([W, H]);
+      y = H - M;
+    }
+  };
+
+  if (template === 'modern') {
+    page.drawRectangle({ x: 0, y: H - 10, width: W, height: 10, color: accent });
+  }
+
+  // Header
+  const nameText = safeText(data.name.trim() || 'Your Name');
+  const nameSize = template === 'minimal' ? 21 : 23;
+  const nameW = bold.widthOfTextAtSize(nameText, nameSize);
+  const nameX = template === 'classic' ? Math.max(M, (W - nameW) / 2) : M;
+  y -= nameSize;
+  page.drawText(nameText, { x: nameX, y, size: nameSize, font: bold, color: ink });
+
+  if (data.role.trim()) {
+    const roleText = safeText(data.role.trim());
+    const roleSize = 11.5;
+    const roleW = reg.widthOfTextAtSize(roleText, roleSize);
+    const roleX = template === 'classic' ? Math.max(M, (W - roleW) / 2) : M;
+    y -= 16;
+    page.drawText(roleText, {
+      x: roleX,
+      y,
+      size: roleSize,
+      font: template === 'classic' ? italic : reg,
+      color: template === 'modern' ? accent : muted,
+    });
+  }
+
+  const contactParts = [data.email, data.phone, data.location, data.website]
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (contactParts.length > 0) {
+    const contactText = safeText(contactParts.join('  •  '));
+    const contactLines = wrapPlainText(contactText, reg, 9.5, maxW);
+    for (const line of contactLines) {
+      y -= 14;
+      const cw = reg.widthOfTextAtSize(line, 9.5);
+      const cx = template === 'classic' ? Math.max(M, (W - cw) / 2) : M;
+      page.drawText(line, { x: cx, y, size: 9.5, font: reg, color: muted });
+    }
+  }
+
+  y -= 10;
+  page.drawLine({
+    start: { x: M, y },
+    end: { x: W - M, y },
+    thickness: template === 'modern' ? 1.2 : 0.7,
+    color: template === 'modern' ? accent : ruleColor,
+  });
+
+  const drawSectionHeading = (label: string) => {
+    ensure(28);
+    y -= template === 'minimal' ? 18 : 15;
+    const title = template === 'minimal' || template === 'modern' ? label.toUpperCase() : label;
+    const size = template === 'minimal' ? 9.5 : 11;
+    page.drawText(title, { x: M, y, size, font: bold, color: accent });
+    if (template !== 'minimal') {
+      y -= 4;
+      page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.6, color: ruleColor });
+    }
+    y -= 6;
+  };
+
+  // Summary
+  if (data.summary.trim()) {
+    drawSectionHeading('Summary');
+    for (const line of wrapPlainText(data.summary.trim(), reg, 10, maxW)) {
+      ensure(14);
+      y -= 14;
+      page.drawText(line, { x: M, y, size: 10, font: reg, color: ink });
+    }
+  }
+
+  // Experience
+  if (data.experience.length > 0) {
+    drawSectionHeading('Experience');
+    for (const exp of data.experience) {
+      ensure(34);
+      y -= 13;
+      const leftTitle = safeText(`${exp.role || 'Role'}${exp.company ? ` · ${exp.company}` : ''}`);
+      page.drawText(leftTitle, { x: M, y, size: 10.5, font: bold, color: ink });
+
+      if (exp.dates.trim()) {
+        const dText = safeText(exp.dates.trim());
+        const dW = italic.widthOfTextAtSize(dText, 9.5);
+        page.drawText(dText, { x: W - M - dW, y, size: 9.5, font: italic, color: muted });
+      }
+
+      const bullets = exp.bullets
+        .split('\n')
+        .map((b) => b.trim())
+        .filter(Boolean);
+      for (const bullet of bullets) {
+        const lines = wrapPlainText(bullet, reg, 9.8, maxW - 14);
+        lines.forEach((line, idx) => {
+          ensure(13.5);
+          y -= 13.5;
+          if (idx === 0) {
+            page.drawText('•', { x: M + 3, y, size: 9.8, font: reg, color: muted });
+          }
+          page.drawText(line, { x: M + 14, y, size: 9.8, font: reg, color: ink });
+        });
+      }
+      y -= 4;
+    }
+  }
+
+  // Education
+  if (data.education.length > 0) {
+    drawSectionHeading('Education');
+    for (const edu of data.education) {
+      ensure(28);
+      y -= 13;
+      const leftTitle = safeText(`${edu.degree || 'Degree'}${edu.school ? ` · ${edu.school}` : ''}`);
+      page.drawText(leftTitle, { x: M, y, size: 10.5, font: bold, color: ink });
+
+      if (edu.dates.trim()) {
+        const dText = safeText(edu.dates.trim());
+        const dW = italic.widthOfTextAtSize(dText, 9.5);
+        page.drawText(dText, { x: W - M - dW, y, size: 9.5, font: italic, color: muted });
+      }
+
+      if (edu.details.trim()) {
+        for (const line of wrapPlainText(edu.details.trim(), reg, 9.5, maxW)) {
+          ensure(13);
+          y -= 13;
+          page.drawText(line, { x: M, y, size: 9.5, font: reg, color: muted });
+        }
+      }
+      y -= 4;
+    }
+  }
+
+  // Skills
+  if (data.skills.trim()) {
+    drawSectionHeading('Skills');
+    for (const line of wrapPlainText(data.skills.trim(), reg, 10, maxW)) {
+      ensure(14);
+      y -= 14;
+      page.drawText(line, { x: M, y, size: 10, font: reg, color: ink });
+    }
+  }
+
+  return doc.save();
+}
+
+function escapeLatex(value: string): string {
+  return value
+    .replace(/\\/g, '\\textbackslash{}')
+    .replace(/([&%$#_{}])/g, '\\$1')
+    .replace(/~/g, '\\textasciitilde{}')
+    .replace(/\^/g, '\\textasciicircum{}');
+}
+
+function buildResumeLatex(data: ResumeData, template: ResumeTemplate): string {
+  const contact = [data.email, data.phone, data.location, data.website]
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map(escapeLatex)
+    .join(' $\\cdot$ ');
+
+  const fontPkg = template === 'classic' ? '\\usepackage{mathptmx}' : '\\usepackage[default]{lato}';
+  const headerAlign = template === 'classic' ? '\\begin{center}' : '\\begin{flushleft}';
+  const headerEnd = template === 'classic' ? '\\end{center}' : '\\end{flushleft}';
+
+  const expTex = data.experience
+    .map((exp) => {
+      const bullets = exp.bullets
+        .split('\n')
+        .map((b) => b.trim())
+        .filter(Boolean)
+        .map((b) => `  \\item ${escapeLatex(b)}`)
+        .join('\n');
+      return `\\textbf{${escapeLatex(exp.role)}} --- ${escapeLatex(exp.company)} \\hfill \\textit{${escapeLatex(exp.dates)}}
+\\begin{itemize}[leftmargin=1.4em, itemsep=2pt, topsep=3pt]
+${bullets || '  \\item '}
+\\end{itemize}`;
+    })
+    .join('\n\n');
+
+  const eduTex = data.education
+    .map(
+      (edu) =>
+        `\\textbf{${escapeLatex(edu.degree)}} --- ${escapeLatex(edu.school)} \\hfill \\textit{${escapeLatex(edu.dates)}}${
+          edu.details.trim() ? `\n\\\\ {\\small ${escapeLatex(edu.details.trim())}}` : ''
+        }`,
+    )
+    .join('\n\n');
+
+  return `% Generated by inkgraft Resume Builder (${template} template)
+\\documentclass[11pt,a4paper]{article}
+\\usepackage[margin=0.7in]{geometry}
+\\usepackage[T1]{fontenc}
+${fontPkg}
+\\usepackage{enumitem}
+\\usepackage{titlesec}
+\\usepackage[hidelinks]{hyperref}
+\\pagestyle{empty}
+
+\\titleformat{\\section}{\\large\\bfseries\\uppercase}{}{0em}{}[\\titlerule]
+\\titlespacing*{\\section}{0pt}{10pt}{6pt}
+
+\\begin{document}
+
+${headerAlign}
+  {\\LARGE\\bfseries ${escapeLatex(data.name.trim() || 'Your Name')}}\\\\[4pt]
+  ${data.role.trim() ? `{\\large ${escapeLatex(data.role.trim())}}\\\\[4pt]\n` : ''}${contact ? `  {\\small ${contact}}` : ''}
+${headerEnd}
+
+${data.summary.trim() ? `\\section*{Summary}\n${escapeLatex(data.summary.trim())}\n` : ''}
+${data.experience.length > 0 ? `\\section*{Experience}\n${expTex}\n` : ''}
+${data.education.length > 0 ? `\\section*{Education}\n${eduTex}\n` : ''}
+${data.skills.trim() ? `\\section*{Skills}\n${escapeLatex(data.skills.trim())}\n` : ''}
+
+\\end{document}
+`;
+}
+
+export function ResumeBuilder() {
+  const [template, setTemplate] = useState<ResumeTemplate>('modern');
+  const [data, setData] = useState<ResumeData>(DEFAULT_RESUME);
+  const [preview, setPreview] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [done, setDone] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  const allText = [
+    data.name,
+    data.role,
+    data.email,
+    data.phone,
+    data.location,
+    data.website,
+    data.summary,
+    data.skills,
+    ...data.experience.flatMap((e) => [e.company, e.role, e.dates, e.bullets]),
+    ...data.education.flatMap((e) => [e.school, e.degree, e.dates, e.details]),
+  ].join(' ');
+  const bad = unsupportedChars(allText.replace(/[\n\r\t]/g, ''));
+
+  useEffect(() => {
+    let alive = true;
+    const t = setTimeout(async () => {
+      try {
+        const bytes = await renderResumePdf(data, template);
+        const doc = await openPdf(bytes);
+        const canvas = await renderPage(doc, 1, { width: 520 });
+        void doc.loadingTask.destroy();
+        if (alive) {
+          setPreview(canvas.toDataURL('image/jpeg', 0.85));
+          setError(undefined);
+        }
+      } catch (e) {
+        if (alive) setError((e as Error).message);
+      }
+    }, 260);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [data, template]);
+
+  const slug = (data.name.trim() || 'resume').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+  const exportPdf = async () => {
+    setBusy(true);
+    try {
+      const bytes = await renderResumePdf(data, template);
+      const outName = `${slug}-resume.pdf`;
+      download(bytes, outName);
+      const doc = await openPdf(bytes);
+      const pages = doc.numPages;
+      void doc.loadingTask.destroy();
+      setDone(`${pages} page(s) · ${formatBytes(bytes.length)} · ${outName}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportTex = () => {
+    const tex = buildResumeLatex(data, template);
+    const outName = `${slug}-resume.tex`;
+    download(new Blob([tex], { type: 'application/x-tex;charset=utf-8' }), outName, 'application/x-tex');
+    setDone(`LaTeX source · ${formatBytes(tex.length)} · ${outName}`);
+  };
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-end gap-4 rounded-2xl border border-line bg-surface p-4">
+          <Group label="Template">
+            <Segmented
+              id="resume-tpl"
+              value={template}
+              onChange={setTemplate}
+              options={[
+                { value: 'modern', label: 'Modern' },
+                { value: 'classic', label: 'Classic' },
+                { value: 'minimal', label: 'Minimal' },
+              ]}
+            />
+          </Group>
+
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={exportTex}>Export .tex</Button>
+            <Button busy={busy} onClick={exportPdf}>Export PDF</Button>
+          </div>
+        </div>
+
+        {/* Header */}
+        <div className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+          <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Header</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Full Name">
+              <input value={data.name} onChange={(e) => setData({ ...data, name: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Role / Title">
+              <input value={data.role} onChange={(e) => setData({ ...data, role: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Email">
+              <input value={data.email} onChange={(e) => setData({ ...data, email: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Phone">
+              <input value={data.phone} onChange={(e) => setData({ ...data, phone: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Location">
+              <input value={data.location} onChange={(e) => setData({ ...data, location: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Website / GitHub">
+              <input value={data.website} onChange={(e) => setData({ ...data, website: e.target.value })} className={inputCls} />
+            </Field>
+          </div>
+        </div>
+
+        {/* Summary */}
+        <div className="space-y-2 rounded-2xl border border-line bg-surface p-4">
+          <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Summary</h3>
+          <textarea
+            value={data.summary}
+            onChange={(e) => setData({ ...data, summary: e.target.value })}
+            rows={3}
+            className={`${inputCls} resize-y`}
+          />
+        </div>
+
+        {/* Experience */}
+        <div className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Experience</h3>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setData({
+                  ...data,
+                  experience: [
+                    ...data.experience,
+                    { id: uid(), company: '', role: '', dates: '', bullets: '' },
+                  ],
+                })
+              }
+            >
+              <Plus className="size-3.5" />Add role
+            </Button>
+          </div>
+
+          {data.experience.map((exp) => (
+            <div key={exp.id} className="space-y-2.5 rounded-xl border border-line bg-bg p-3">
+              <div className="flex items-center justify-between gap-2">
+                <input
+                  value={exp.role}
+                  onChange={(e) =>
+                    setData({
+                      ...data,
+                      experience: data.experience.map((x) => (x.id === exp.id ? { ...x, role: e.target.value } : x)),
+                    })
+                  }
+                  placeholder="Role"
+                  className={`${inputCls} flex-1`}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setData({ ...data, experience: data.experience.filter((x) => x.id !== exp.id) })
+                  }
+                  aria-label="Remove experience"
+                  className="rounded-lg p-1.5 text-rose-400 hover:bg-surface-2"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  value={exp.company}
+                  onChange={(e) =>
+                    setData({
+                      ...data,
+                      experience: data.experience.map((x) => (x.id === exp.id ? { ...x, company: e.target.value } : x)),
+                    })
+                  }
+                  placeholder="Company"
+                  className={inputCls}
+                />
+                <input
+                  value={exp.dates}
+                  onChange={(e) =>
+                    setData({
+                      ...data,
+                      experience: data.experience.map((x) => (x.id === exp.id ? { ...x, dates: e.target.value } : x)),
+                    })
+                  }
+                  placeholder="Dates (e.g. 2022 – Present)"
+                  className={inputCls}
+                />
+              </div>
+              <textarea
+                value={exp.bullets}
+                onChange={(e) =>
+                  setData({
+                    ...data,
+                    experience: data.experience.map((x) => (x.id === exp.id ? { ...x, bullets: e.target.value } : x)),
+                  })
+                }
+                rows={3}
+                placeholder="One achievement bullet per line…"
+                className={`${inputCls} resize-y text-[13px]`}
+              />
+            </div>
+          ))}
+        </div>
+
+        {/* Education */}
+        <div className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Education</h3>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setData({
+                  ...data,
+                  education: [
+                    ...data.education,
+                    { id: uid(), school: '', degree: '', dates: '', details: '' },
+                  ],
+                })
+              }
+            >
+              <Plus className="size-3.5" />Add education
+            </Button>
+          </div>
+
+          {data.education.map((edu) => (
+            <div key={edu.id} className="space-y-2.5 rounded-xl border border-line bg-bg p-3">
+              <div className="flex items-center justify-between gap-2">
+                <input
+                  value={edu.degree}
+                  onChange={(e) =>
+                    setData({
+                      ...data,
+                      education: data.education.map((x) => (x.id === edu.id ? { ...x, degree: e.target.value } : x)),
+                    })
+                  }
+                  placeholder="Degree"
+                  className={`${inputCls} flex-1`}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setData({ ...data, education: data.education.filter((x) => x.id !== edu.id) })
+                  }
+                  aria-label="Remove education"
+                  className="rounded-lg p-1.5 text-rose-400 hover:bg-surface-2"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  value={edu.school}
+                  onChange={(e) =>
+                    setData({
+                      ...data,
+                      education: data.education.map((x) => (x.id === edu.id ? { ...x, school: e.target.value } : x)),
+                    })
+                  }
+                  placeholder="School / University"
+                  className={inputCls}
+                />
+                <input
+                  value={edu.dates}
+                  onChange={(e) =>
+                    setData({
+                      ...data,
+                      education: data.education.map((x) => (x.id === edu.id ? { ...x, dates: e.target.value } : x)),
+                    })
+                  }
+                  placeholder="Dates"
+                  className={inputCls}
+                />
+              </div>
+              <input
+                value={edu.details}
+                onChange={(e) =>
+                  setData({
+                    ...data,
+                    education: data.education.map((x) => (x.id === edu.id ? { ...x, details: e.target.value } : x)),
+                  })
+                }
+                placeholder="GPA, honors, or coursework (optional)"
+                className={inputCls}
+              />
+            </div>
+          ))}
+        </div>
+
+        {/* Skills */}
+        <div className="space-y-2 rounded-2xl border border-line bg-surface p-4">
+          <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Skills</h3>
+          <input
+            value={data.skills}
+            onChange={(e) => setData({ ...data, skills: e.target.value })}
+            placeholder="Comma-separated skills…"
+            className={inputCls}
+          />
+        </div>
+
+        {bad.length > 0 && (
+          <p className="text-[13px] text-amber-400">
+            The built-in PDF fonts can’t draw {bad.slice(0, 4).join(' ')} — those characters will show as “?”.
+          </p>
+        )}
+        <ErrorNote error={error} />
+        <Done show={!!done} title="Exported — downloading" detail={done} onAgain={() => setDone(undefined)} />
+      </div>
+
+      <PreviewPane url={preview} />
+    </div>
+  );
+}
