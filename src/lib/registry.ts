@@ -4,10 +4,11 @@ import {
   LayoutGrid, RotateCw, FlipHorizontal2, Grid2x2, Crop, FileArchive, PenLine, Signature, ClipboardList, EyeOff, Droplets,
   Hash, ListOrdered, PanelTop, Stamp, Contrast, NotebookPen, Image, FileText, FileCode2, FileType, Table, FileImage,
   Type, Images, Tags, AudioLines, Lock, KeyRound, Fingerprint, ShieldCheck, ScanSearch, Columns2, Wrench, Receipt,
-  Calculator, FolderCheck,
+  Calculator, FolderCheck, BookOpen, Briefcase, FilePlus2, FileSpreadsheet, Presentation, FileCheck2, ShieldAlert,
+  Share2, PenTool, FileCode, Archive,
 } from 'lucide-react';
 
-export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'smart' | 'business';
+export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'smart' | 'business' | 'collab';
 
 export interface Tool {
   id: string;
@@ -31,6 +32,7 @@ export const CATEGORIES: { id: CategoryId; name: string }[] = [
   { id: 'security', name: 'Security & Privacy' },
   { id: 'smart', name: 'OCR & Smart' },
   { id: 'business', name: 'Business' },
+  { id: 'collab', name: 'Collaborate & Share' },
 ];
 
 const t = (id: string, name: string, desc: string, category: CategoryId, icon: LucideIcon, ready = false, extra: Partial<Tool> = {}): Tool =>
@@ -59,7 +61,7 @@ export const TOOLS: Tool[] = [
   t('sign', 'Sign PDF', 'Draw or type your signature and place it anywhere on the page.', 'edit', Signature, true, { keywords: 'signature autograph' }),
   t('watermark', 'Add Watermark', 'Stamp text across your pages — angle, size and opacity your way.', 'edit', Droplets, true),
   t('page-numbers', 'Add Page Numbers', 'Number pages with your choice of position, format and start.', 'edit', Hash, true),
-  t('edit-pdf', 'Edit PDF', 'Add text, shapes and images to any PDF.', 'edit', PenLine, true),
+  t('edit-pdf', 'Edit PDF & Add Signature', 'Edit existing PDF text in-place or in reflowable Document Mode, plus add text, images, and signatures.', 'edit', PenLine, true, { keywords: 'edit text document docx signature' }),
   t('fill-form', 'Fill PDF Form', 'Fill a fillable PDF and lock the answers in.', 'edit', ClipboardList, true),
   t('redact', 'Redact PDF', 'Permanently remove sensitive text and areas.', 'edit', EyeOff, true),
   t('bates', 'Bates Numbering', 'Stamp sequential Bates numbers across documents.', 'edit', ListOrdered, true),
@@ -67,14 +69,31 @@ export const TOOLS: Tool[] = [
   t('flatten', 'Flatten PDF', 'Make forms and annotations permanent.', 'edit', Stamp, true),
   t('invert', 'Invert Colours', 'Dark, sepia or high-contrast versions of a PDF.', 'edit', Contrast, true),
   t('handwriting', 'Text to Handwriting', 'Turn typed text into realistic handwritten notes.', 'edit', NotebookPen, true),
+  t('pdf-to-handwriting', 'PDF to Handwriting', 'Turn a PDF or typed text into realistic handwritten notes.', 'edit', NotebookPen, true, { keywords: 'handwriting notes pdf' }),
+  t('handwriting-to-pdf', 'Handwriting to PDF', 'Convert handwritten pages to typed text, keeping the original layout.', 'edit', ScanText, true, { keywords: 'ocr handwriting scan' }),
+  t('thumbmark', 'Thumbmark Maker', 'Photograph or upload a thumbprint and get a clean transparent PNG for forms.', 'edit', Fingerprint, true, { keywords: 'thumbprint fingerprint transparent png' }),
 
   t('images-to-pdf', 'Images to PDF', 'Turn JPG, PNG and WebP images into one PDF.', 'to-pdf', Image, true, { keywords: 'jpg png photo convert' }),
+  t('word-to-pdf', 'Word to PDF', 'Convert .doc and .docx files to PDF with clean formatting.', 'to-pdf', FileText, true, { keywords: 'doc docx word convert' }),
+  t('excel-to-pdf', 'Excel to PDF', 'Convert spreadsheets (.xlsx, .xls) to formatted PDF tables.', 'to-pdf', FileSpreadsheet, true, { keywords: 'xlsx xls spreadsheet convert' }),
+  t('pptx-to-pdf', 'PowerPoint to PDF', 'Convert .pptx presentations to PDF — no upload, 100% private.', 'to-pdf', Presentation, true, { keywords: 'ppt pptx slides presentation convert' }),
   t('txt-to-pdf', 'Text to PDF', 'Convert plain-text files into clean PDFs.', 'to-pdf', FileText, true),
   t('md-to-pdf', 'Markdown to PDF', 'Convert Markdown into a nicely typeset PDF.', 'to-pdf', FileCode2, true),
   t('html-to-pdf', 'HTML to PDF', 'Convert HTML files into PDFs.', 'to-pdf', FileType, true),
-  t('csv-to-pdf', 'CSV to PDF', 'Turn a CSV file into a formatted table PDF.', 'to-pdf', Table, true),
+  t('csv-to-pdf', 'CSV ↔ PDF Converter', 'Convert CSV to formatted PDFs or extract tables from PDFs back to CSV.', 'to-pdf', Table, true, { keywords: 'csv table extract' }),
+  t('create-pdf', 'Create PDF', 'Write rich text with headings, lists, and images — export as PDF.', 'to-pdf', FilePlus2, true, { keywords: 'editor compose write' }),
+  t('resume-builder', 'Resume Builder', 'Build a resume from a template, then export a PDF or LaTeX source.', 'to-pdf', Briefcase, true, { keywords: 'cv latex resume template' }),
+  t('ebook-to-pdf', 'eBook to PDF', 'Convert EPUB, TXT & HTML eBooks to beautifully typeset PDFs.', 'to-pdf', BookOpen, true, { keywords: 'epub ebook convert' }),
 
   t('pdf-to-images', 'PDF to JPG / PNG', 'Export every page as a high-quality image, zipped.', 'from-pdf', FileImage, true, { keywords: 'jpg png image export convert' }),
+  t('pdf-to-tiff', 'PDF to TIFF', 'Convert every page of a PDF into one multi-page TIFF at 150–300 DPI.', 'from-pdf', FileImage, true, { keywords: 'tiff multipage image' }),
+  t('pdf-to-word', 'PDF to Word', 'Convert PDF to editable .docx files — no upload, 100% private.', 'from-pdf', FileText, true, { keywords: 'docx word convert' }),
+  t('pdf-to-excel', 'PDF to Excel', 'Extract tables and positioned data from PDFs into XLSX spreadsheets.', 'from-pdf', FileSpreadsheet, true, { keywords: 'xlsx excel table' }),
+  t('pdf-to-pptx', 'PDF to PowerPoint', 'Convert PDF to editable .pptx presentations — 100% local.', 'from-pdf', Presentation, true, { keywords: 'pptx slides powerpoint' }),
+  t('pdf-to-markdown', 'PDF to Markdown', 'Convert PDF headings, lists, and paragraphs into clean Markdown.', 'from-pdf', FileCode, true, { keywords: 'md markdown export' }),
+  t('pdf-to-html', 'PDF to HTML', 'Convert PDF to pixel-accurate or semantic HTML.', 'from-pdf', FileCode2, true, { keywords: 'html web export' }),
+  t('pdf-to-epub', 'PDF to EPUB', 'Convert PDFs into portable EPUB eBook files for any e-reader.', 'from-pdf', BookOpen, true, { keywords: 'epub ebook reader' }),
+  t('pdf-to-pdfa', 'PDF to PDF/A', 'Archive-grade PDF/A-1b or PDF/A-2b with embedded XMP & sRGB OutputIntent.', 'from-pdf', Archive, true, { keywords: 'pdfa archive iso compliance' }),
   t('extract-text', 'Extract Text', 'Copy out all the text of a PDF.', 'from-pdf', Type, true),
   t('extract-images', 'Extract Images', 'Pull out the embedded images at original quality.', 'from-pdf', Images, true),
   t('metadata', 'Edit Metadata', 'Read and rewrite title, author, subject and keywords.', 'from-pdf', Tags, true),
@@ -84,14 +103,19 @@ export const TOOLS: Tool[] = [
   t('unlock', 'Remove Password', 'Remove the password from a PDF you can open.', 'security', KeyRound, true, { keywords: 'decrypt unlock password' }),
   t('fingerprint', 'File Fingerprint', 'SHA-256 and SHA-1 hashes to check a file is unchanged.', 'security', Fingerprint, true),
   t('auto-redact', 'Auto-Redact PII', 'Find and remove Aadhaar, PAN, card numbers, emails and phones.', 'security', ShieldCheck, true),
+  t('redaction-checker', 'Redaction Checker', 'Check whether blacked-out text in a PDF is really gone or still recoverable.', 'security', FileCheck2, true, { keywords: 'redact verify audit' }),
+  t('privacy-scanner', 'Privacy Risk Scanner', 'Detect Aadhaar, PAN, card numbers & hidden metadata, and export a scrubbed PDF.', 'security', ShieldAlert, true, { keywords: 'pii privacy metadata scan' }),
 
   t('ocr', 'Searchable PDF (OCR)', 'Add a hidden text layer to scanned PDFs so you can search and copy.', 'smart', ScanSearch, true, { keywords: 'ocr text recognize searchable' }),
-  t('compare', 'Compare PDFs', 'See two PDFs side by side with the differences highlighted.', 'smart', Columns2, true),
+  t('compare', 'Compare PDFs', 'Compare two PDFs side-by-side with both visual pixel diff and line-by-line text diff.', 'smart', Columns2, true, { keywords: 'diff compare text visual' }),
   t('repair', 'Repair PDF', 'Rebuild damaged or broken PDF files.', 'smart', Wrench, true),
 
   t('gst-invoice', 'GST Invoice', 'Create GST tax invoices with CGST, SGST, IGST and HSN codes.', 'business', Receipt, true),
   t('pos-bill', 'POS Bill', 'Quick shop bills with products, GST and thermal-printer layout.', 'business', Calculator, true),
   t('gst-filing', 'GST Filing Prep', 'Compress and split PDFs to fit GST portal upload limits.', 'business', FolderCheck, true),
+
+  t('p2p-share', 'P2P File Share', 'Send any file directly to another browser over WebRTC — no server, no upload.', 'collab', Share2, true, { keywords: 'webrtc share p2p transfer' }),
+  t('collab-whiteboard', 'Collab Whiteboard', 'Real-time P2P WebRTC drawing and annotation canvas — no server, no upload.', 'collab', PenTool, true, { keywords: 'whiteboard draw webrtc collab' }),
 ];
 
 export const toolById = (id: string) => TOOLS.find((x) => x.id === id);
