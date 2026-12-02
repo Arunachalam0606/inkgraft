@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Button, Done, Dropzone, ErrorNote, Group, Segmented } from '../components/ui';
-import { PreviewPane } from '../components/pages';
-import { download, formatBytes, openPdf, renderPage } from '../lib/pdf';
+import { Copy } from 'lucide-react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented } from '../components/ui';
+import { PreviewPane, useSinglePdf } from '../components/pages';
+import { baseName, download, formatBytes, openPdf, renderPage } from '../lib/pdf';
 import { inline, parseCsv, parseMarkdown, render, textBlocks, type Block } from '../lib/compose';
 import { unsupportedChars } from '../lib/ops';
 
@@ -108,7 +110,199 @@ export function TextConvert({ kind }: { kind: Kind }) {
   );
 }
 
+type PdfTextItem = { str: string; transform: number[]; width: number; height: number; dir: string; fontName: string; hasEOL: boolean };
+
+function escapeCsvCell(value: string): string {
+  const clean = value.replace(/\r?\n/g, ' ').trim();
+  if (/[",\n\r]/.test(clean)) {
+    return `"${clean.replace(/"/g, '""')}"`;
+  }
+  return clean;
+}
+
+async function extractCsvFromPdf(doc: PDFDocumentProxy): Promise<{ csv: string; rowCount: number; colCount: number }> {
+  const allRows: { x: number; text: string }[][] = [];
+
+  for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
+    const page = await doc.getPage(pageNo);
+    const content = await page.getTextContent();
+    const items = content.items.filter(
+      (it): it is PdfTextItem => 'str' in it && typeof it.str === 'string' && it.str.trim().length > 0,
+    );
+    page.cleanup();
+
+    const yGroups: { y: number; items: PdfTextItem[] }[] = [];
+    for (const item of items) {
+      const y = item.transform[5];
+      const size = Math.max(6, Math.hypot(item.transform[0], item.transform[1]) || item.height || 10);
+      const group = yGroups.find((g) => Math.abs(g.y - y) <= Math.max(2.5, size * 0.3));
+      if (group) group.items.push(item);
+      else yGroups.push({ y, items: [item] });
+    }
+
+    yGroups.sort((a, b) => b.y - a.y);
+
+    for (const group of yGroups) {
+      group.items.sort((a, b) => a.transform[4] - b.transform[4]);
+      const cells: { x: number; text: string }[] = [];
+      let curX = 0;
+      let curText = '';
+      let prevEndX: number | undefined;
+
+      for (const item of group.items) {
+        const x = item.transform[4];
+        const size = Math.max(6, Math.hypot(item.transform[0], item.transform[1]) || item.height || 10);
+        const w = item.width > 0 ? item.width : item.str.length * size * 0.5;
+        if (prevEndX === undefined) {
+          curX = x;
+          curText = item.str;
+        } else if (x - prevEndX > Math.max(8, size * 0.85)) {
+          cells.push({ x: curX, text: curText.trim() });
+          curX = x;
+          curText = item.str;
+        } else {
+          if (x - prevEndX > size * 0.2 && !curText.endsWith(' ') && !item.str.startsWith(' ')) {
+            curText += ' ';
+          }
+          curText += item.str;
+        }
+        prevEndX = x + w;
+      }
+      if (curText.trim()) cells.push({ x: curX, text: curText.trim() });
+      if (cells.length > 0) allRows.push(cells);
+    }
+  }
+
+  // Cluster column X positions across all rows
+  const colCenters: number[] = [];
+  for (const row of allRows) {
+    for (const cell of row) {
+      const matchIdx = colCenters.findIndex((cx) => Math.abs(cx - cell.x) <= 14);
+      if (matchIdx === -1) colCenters.push(cell.x);
+    }
+  }
+  colCenters.sort((a, b) => a - b);
+
+  const colCount = Math.max(1, colCenters.length);
+  const grid = allRows.map((row) => {
+    const outRow = Array.from({ length: colCount }, () => '');
+    for (const cell of row) {
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      colCenters.forEach((cx, idx) => {
+        const dist = Math.abs(cx - cell.x);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = idx;
+        }
+      });
+      outRow[bestIdx] = outRow[bestIdx] ? `${outRow[bestIdx]} ${cell.text}` : cell.text;
+    }
+    return outRow.map(escapeCsvCell).join(',');
+  });
+
+  return { csv: grid.join('\n'), rowCount: allRows.length, colCount };
+}
+
+function PdfToCsv() {
+  const { pdf, error, open, reset, setError } = useSinglePdf();
+  const [csv, setCsv] = useState('');
+  const [stats, setStats] = useState<{ rows: number; cols: number }>();
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setCsv('');
+    setStats(undefined);
+    if (!pdf) return;
+    let alive = true;
+    setBusy(true);
+    void (async () => {
+      try {
+        const res = await extractCsvFromPdf(pdf.doc);
+        if (alive) {
+          setCsv(res.csv);
+          setStats({ rows: res.rowCount, cols: res.colCount });
+          setError(undefined);
+        }
+      } catch (e) {
+        if (alive) setError((e as Error).message);
+      } finally {
+        if (alive) setBusy(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [pdf, setError]);
+
+  if (!pdf) return <><Dropzone onFiles={([f]) => open(f)} /><ErrorNote error={error} /></>;
+
+  const downloadCsv = () => {
+    download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${baseName(pdf.file.name)}.csv`, 'text/csv');
+  };
+
+  return (
+    <div className="space-y-4">
+      <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={reset} />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button busy={busy} disabled={!csv.trim()} onClick={downloadCsv}>Download .csv</Button>
+        <Button
+          variant="ghost"
+          disabled={!csv.trim() || busy}
+          onClick={async () => {
+            await navigator.clipboard.writeText(csv);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          <Copy className="size-4" />
+          {copied ? 'Copied' : 'Copy CSV'}
+        </Button>
+        {stats && (
+          <span className="ml-auto text-[13px] text-faint">
+            {stats.rows} rows · {stats.cols} columns
+          </span>
+        )}
+      </div>
+
+      <ErrorNote error={error} />
+
+      {csv && (
+        <textarea
+          value={csv}
+          onChange={(e) => setCsv(e.target.value)}
+          spellCheck={false}
+          aria-label="Extracted CSV"
+          className="h-80 w-full resize-y rounded-2xl border border-line-strong bg-bg p-4 font-mono text-[12.5px] leading-relaxed outline-none focus:border-accent"
+        />
+      )}
+    </div>
+  );
+}
+
 export const Txt = () => <TextConvert kind="txt" />;
 export const Md = () => <TextConvert kind="md" />;
 export const Html = () => <TextConvert kind="html" />;
-export const Csv = () => <TextConvert kind="csv" />;
+
+export function Csv() {
+  const [dir, setDir] = useState<'csv-to-pdf' | 'pdf-to-csv'>('csv-to-pdf');
+  return (
+    <div className="space-y-6">
+      <Group label="Direction">
+        <Segmented
+          id="csv-dir"
+          value={dir}
+          onChange={setDir}
+          options={[
+            { value: 'csv-to-pdf', label: 'CSV → PDF' },
+            { value: 'pdf-to-csv', label: 'PDF → CSV' },
+          ]}
+        />
+      </Group>
+
+      {dir === 'csv-to-pdf' ? <TextConvert kind="csv" /> : <PdfToCsv />}
+    </div>
+  );
+}
+
+export const CsvToPdf = Csv;
