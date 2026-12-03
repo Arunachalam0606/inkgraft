@@ -34,6 +34,7 @@
   --color-action: var(--action);
   --color-action-ink: var(--action-ink);
   --color-paper: var(--paper);
+  --color-desk: var(--desk);
   --color-paper-ink: var(--paper-ink);
   --color-success: var(--mint-deep);
   --color-warning: var(--warning);
@@ -98,6 +99,7 @@
   --pine-2: #124a37;
   --mint-deep: #0b8a55;
   --mint-wash: #a1ffcb66;
+  --desk: #ececec;
   --accent-fg: #ffffff;
   --action: #0d1f17;
   --action-ink: #ffffff;
@@ -125,6 +127,7 @@
   --pine-2: #103626;
   --mint-deep: #a1ffcb;
   --mint-wash: #a1ffcb24;
+  --desk: #141c18;
   --accent-fg: #0d1f17;
   --action: #a1ffcb;
   --action-ink: #0d1f17;
