@@ -5,10 +5,10 @@ import {
   Hash, ListOrdered, PanelTop, Stamp, Contrast, NotebookPen, Image, FileText, FileCode2, FileType, Table, FileImage,
   Type, Images, Tags, AudioLines, Lock, KeyRound, Fingerprint, ShieldCheck, ScanSearch, Columns2, Wrench, Receipt,
   Calculator, FolderCheck, BookOpen, Briefcase, FilePlus2, FileSpreadsheet, Presentation, FileCheck2, ShieldAlert,
-  Share2, PenTool, FileCode, Archive,
+  Share2, PenTool, FileCode, Archive, Sparkles, MessageSquareText,
 } from 'lucide-react';
 
-export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'smart' | 'business' | 'collab';
+export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'ai' | 'smart' | 'business' | 'collab';
 
 export interface Tool {
   id: string;
@@ -30,6 +30,7 @@ export const CATEGORIES: { id: CategoryId; name: string }[] = [
   { id: 'to-pdf', name: 'Convert → PDF' },
   { id: 'from-pdf', name: 'Convert → Other' },
   { id: 'security', name: 'Security & Privacy' },
+  { id: 'ai', name: 'AI Tools' },
   { id: 'smart', name: 'OCR & Smart' },
   { id: 'business', name: 'Business' },
   { id: 'collab', name: 'Collaborate & Share' },
@@ -105,6 +106,9 @@ export const TOOLS: Tool[] = [
   t('auto-redact', 'Auto-Redact PII', 'Find and remove Aadhaar, PAN, card numbers, emails and phones.', 'security', ShieldCheck, true),
   t('redaction-checker', 'Redaction Checker', 'Check whether blacked-out text in a PDF is really gone or still recoverable.', 'security', FileCheck2, true, { keywords: 'redact verify audit' }),
   t('privacy-scanner', 'Privacy Risk Scanner', 'Detect Aadhaar, PAN, card numbers & hidden metadata, and export a scrubbed PDF.', 'security', ShieldAlert, true, { keywords: 'pii privacy metadata scan' }),
+
+  t('ai-summarize', 'AI PDF Summarizer', 'Summarize a PDF on your device — with your browser’s built-in AI when it has one, otherwise a private extractive summary.', 'ai', Sparkles, false, { keywords: 'summary summarise tldr key points abstract gemini nano' }),
+  t('ai-chat', 'Chat with PDF', 'Ask questions about a PDF and get answers with page citations — retrieved and answered on this device.', 'ai', MessageSquareText, false, { keywords: 'ask question qa search chatbot rag prompt' }),
 
   t('ocr', 'Searchable PDF (OCR)', 'Add a hidden text layer to scanned PDFs so you can search and copy.', 'smart', ScanSearch, true, { keywords: 'ocr text recognize searchable' }),
   t('compare', 'Compare PDFs', 'Compare two PDFs side-by-side with both visual pixel diff and line-by-line text diff.', 'smart', Columns2, true, { keywords: 'diff compare text visual' }),
