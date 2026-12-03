@@ -5,7 +5,7 @@ import {
   Hash, ListOrdered, PanelTop, Stamp, Contrast, NotebookPen, Image, FileText, FileCode2, FileType, Table, FileImage,
   Type, Images, Tags, AudioLines, Lock, KeyRound, Fingerprint, ShieldCheck, ScanSearch, Columns2, Wrench, Receipt,
   Calculator, FolderCheck, BookOpen, Briefcase, FilePlus2, FileSpreadsheet, Presentation, FileCheck2, ShieldAlert,
-  Share2, PenTool, FileCode, Archive,
+  Share2, PenTool, FileCode, Archive, ScanLine,
 } from 'lucide-react';
 
 export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'smart' | 'business' | 'collab';
@@ -41,6 +41,7 @@ const t = (id: string, name: string, desc: string, category: CategoryId, icon: L
 export const TOOLS: Tool[] = [
   t('scan-editor', 'Scan Editor', 'Edit text in scanned PDFs using letters cloned from the scan itself — same typeface, same ink, same tilt.', 'scan', ScanText, true, { href: '/editor/', keywords: 'inkgraft edit scanned ocr font replace date' }),
   t('scan-document', 'Scan Document', 'Use your camera to scan a document, straighten it and save it as a PDF.', 'scan', Camera, true),
+  t('scan-copy', 'Make Scanned Copy', 'Turn a PDF, Word file or images into a realistic scanner copy — tilt, paper tone, grain — with text kept crisp.', 'scan', ScanLine, true, { keywords: 'scanner scanned look photocopy fake scan print' }),
   t('workflow', 'Workflow Builder', 'Chain several tools — compress, watermark, number — and run them in one go.', 'scan', Workflow, true),
 
   t('merge', 'Merge PDFs', 'Combine several PDFs into one, in the order you choose.', 'pages', Files, true, { keywords: 'combine join' }),

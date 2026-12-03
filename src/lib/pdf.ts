@@ -30,6 +30,15 @@ export async function renderPage(doc: PDFDocumentProxy, pageNo: number, opts: { 
   return canvas;
 }
 
+/** RGBA pixels of a canvas, and back. */
+export const pixels = (c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+export function toCanvas(img: { data: Uint8ClampedArray; width: number; height: number }) {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  c.getContext('2d')!.putImageData(new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, img.width, img.height), 0, 0);
+  return c;
+}
+
 export const readBytes = (file: File) => file.arrayBuffer().then((b) => new Uint8Array(b));
 
 export function download(data: Uint8Array | Blob, name: string, type = 'application/pdf') {
