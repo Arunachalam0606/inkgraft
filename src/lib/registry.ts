@@ -5,7 +5,7 @@ import {
   Hash, ListOrdered, PanelTop, Stamp, Contrast, NotebookPen, Image, FileText, FileCode2, FileType, Table, FileImage,
   Type, Images, Tags, AudioLines, Lock, KeyRound, Fingerprint, ShieldCheck, ScanSearch, Columns2, Wrench, Receipt,
   Calculator, FolderCheck, BookOpen, Briefcase, FilePlus2, FileSpreadsheet, Presentation, FileCheck2, ShieldAlert,
-  Share2, PenTool, FileCode, Archive,
+  Share2, PenTool, FileCode, Archive, ScanLine, Bookmark, HardDrive,
 } from 'lucide-react';
 
 export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'smart' | 'business' | 'collab';
@@ -45,6 +45,9 @@ export const TOOLS: Tool[] = [
 
   t('merge', 'Merge PDFs', 'Combine several PDFs into one, in the order you choose.', 'pages', Files, true, { keywords: 'combine join' }),
   t('split', 'Split PDF', 'Cut a PDF into separate files by page ranges or every N pages.', 'pages', Scissors, true, { keywords: 'separate ranges' }),
+  t('split-by-text', 'Split PDF by Text', 'Start a new file at every page that contains a phrase.', 'pages', ScanLine, true, { keywords: 'separate phrase keyword search divide' }),
+  t('split-by-bookmarks', 'Split PDF by Bookmarks', 'Save each bookmarked section as its own PDF, named after the bookmark.', 'pages', Bookmark, true, { keywords: 'outline chapters sections divide' }),
+  t('split-by-size', 'Split PDF by Size', 'Cut a PDF into parts that each stay under a size limit in MB.', 'pages', HardDrive, true, { keywords: 'mb limit upload divide' }),
   t('compress', 'Compress PDF', 'Shrink a PDF by re-encoding its pages at the quality you pick.', 'pages', Minimize2, true, { keywords: 'reduce size smaller' }),
   t('organize', 'Organize Pages', 'Drag to reorder, rotate or remove pages, with live thumbnails.', 'pages', LayoutGrid, true, { keywords: 'reorder sort arrange' }),
   t('rotate', 'Rotate PDF', 'Rotate every page, or just the ones you pick, by 90°, 180° or 270°.', 'pages', RotateCw, true),
