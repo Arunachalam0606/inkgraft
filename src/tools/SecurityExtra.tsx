@@ -1,10 +1,11 @@
 import * as pdfjs from 'pdfjs-dist';
 import { AlertTriangle, ChevronLeft, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
+import { PDFDocument } from '@cantoo/pdf-lib';
 import { Button, Done, Dropzone, ErrorNote, FileChip } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, renderPage } from '../lib/pdf';
+import { scrubMetadata } from '../lib/scrubMeta';
 import { findPii, type PiiKind } from '../lib/pii';
 import { ocrWorker, ocrWords, rasterize, textWords, type FRect } from '../lib/raster';
 
@@ -530,13 +531,7 @@ export function PrivacyScanner() {
       });
 
       if (scrubMeta) {
-        outDoc.setTitle('');
-        outDoc.setAuthor('');
-        outDoc.setSubject('');
-        outDoc.setKeywords([]);
-        outDoc.setCreator('');
-        outDoc.setProducer('');
-        outDoc.catalog.delete(PDFName.of('Metadata'));
+        scrubMetadata(outDoc);
       }
 
       const saved = await outDoc.save();

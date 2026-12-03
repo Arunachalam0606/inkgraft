@@ -1,6 +1,7 @@
 // Phase 2 page/document operations (pdf-lib, no DOM) — tested in tests/ops2.test.ts.
 import { PDFDocument, PDFName, PDFRawStream, PDFDict, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import { load, unsupportedChars } from './ops.ts';
+import { scrubMetadata } from './scrubMeta.ts';
 
 /** Alternate pages: A1 B1 A2 B2 … ; leftovers are appended. `reverseB` handles a back-sides scan made in reverse. */
 export async function interleave(a: Uint8Array, b: Uint8Array, reverseB = false) {
@@ -109,10 +110,11 @@ export async function readMeta(bytes: Uint8Array): Promise<Meta & { created?: st
 }
 export async function writeMeta(bytes: Uint8Array, m: Meta, scrub = false) {
   const d = await PDFDocument.load(bytes, { updateMetadata: false });
+  if (scrub) scrubMetadata(d); // drops XMP; the fields below are then the user's own values
   d.setTitle(m.title); d.setAuthor(m.author); d.setSubject(m.subject);
   d.setKeywords(m.keywords.split(',').map((k) => k.trim()).filter(Boolean));
   d.setCreator(m.creator); d.setProducer(m.producer);
-  if (scrub) { d.setCreationDate(new Date(0)); d.setModificationDate(new Date(0)); d.catalog.delete(PDFName.of('Metadata')); }
+  if (scrub) { d.setCreationDate(new Date(0)); d.setModificationDate(new Date(0)); }
   else d.setModificationDate(new Date());
   return d.save();
 }
