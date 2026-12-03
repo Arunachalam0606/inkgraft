@@ -1,13 +1,15 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { Camera, ImagePlus, RotateCw, Trash2, X } from 'lucide-react';
+import { Camera, Crop, ImagePlus, RotateCw, ScanSearch, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { Button, Done, ErrorNote, Group, Segmented } from '../components/ui';
-import { download, formatBytes } from '../lib/pdf';
-import { enhance, warp, type Pt } from '../lib/warp';
+import { Button, Done, ErrorNote } from '../components/ui';
+import { FilterPanel } from '../components/Filters';
+import { download, formatBytes, pixels, toCanvas } from '../lib/pdf';
+import { warp, type Pt } from '../lib/warp';
+import { detectPage } from '../lib/edges';
+import { ORIGINAL, applyFilter, isBinary, type FilterSet, type Img } from '../lib/filters';
 
-type Mode = 'color' | 'gray' | 'doc';
-interface Shot { id: number; img: HTMLCanvasElement; corners: Pt[]; mode: Mode; rotate: number; thumb: string }
+interface Shot { id: number; img: HTMLCanvasElement; corners: Pt[]; found: boolean; filter: FilterSet; rotate: number; thumb: string }
 let sid = 0;
 const MAX = 2000; // longest side kept from a photo: enough for 150 DPI A4, light on memory
 
@@ -17,15 +19,15 @@ const fromSource = (src: CanvasImageSource, w: number, h: number) => {
   c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
   return c;
 };
-const defaultCorners = (c: HTMLCanvasElement): Pt[] => { const ix = c.width * 0.06, iy = c.height * 0.06; return [[ix, iy], [c.width - ix, iy], [c.width - ix, c.height - iy], [ix, c.height - iy]]; };
+const AUTO: FilterSet = { ...ORIGINAL, id: 'auto' };
+const fullFrame = (c: HTMLCanvasElement): Pt[] => [[0, 0], [c.width, 0], [c.width, c.height], [0, c.height]];
 
-/** Straighten, clean up and rotate one shot into an A4-shaped canvas. */
-function render(s: Shot, W = 1240, H = 1754) {
-  const ctx = s.img.getContext('2d')!;
-  const src = ctx.getImageData(0, 0, s.img.width, s.img.height);
-  const px = enhance(warp(src, s.corners, W, H), W, H, s.mode);
-  const flat = document.createElement('canvas'); flat.width = W; flat.height = H;
-  flat.getContext('2d')!.putImageData(new ImageData(px, W, H), 0, 0);
+/** Straighten one shot into an A4-shaped image. */
+const straighten = (s: Shot, W: number, H: number): Img => ({ data: warp(pixels(s.img), s.corners, W, H), width: W, height: H });
+
+/** Filter and rotate a straightened shot. */
+function finish(s: Shot, img: Img) {
+  const flat = toCanvas(applyFilter(img, s.filter, img.width / 2480)), W = img.width, H = img.height;
   if (!(s.rotate % 360)) return flat;
   const side = s.rotate % 180 !== 0, out = document.createElement('canvas');
   out.width = side ? H : W; out.height = side ? W : H;
@@ -33,13 +35,16 @@ function render(s: Shot, W = 1240, H = 1754) {
   return out;
 }
 
+const SIDES = ['top', 'right', 'bottom', 'left'];
+
 function CornerEditor({ shot, onChange }: { shot: Shot; onChange: (c: Pt[]) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const url = useRef(shot.img.toDataURL('image/jpeg', 0.8));
-  const drag = (i: number) => (e: React.PointerEvent) => {
+  /** Drag corner(s) `idx` by the pointer's movement: one index for a corner, two for an edge. */
+  const drag = (idx: number[]) => (e: React.PointerEvent) => {
     e.preventDefault();
-    const r = ref.current!.getBoundingClientRect(), kx = shot.img.width / r.width, ky = shot.img.height / r.height;
-    const mv = (m: PointerEvent) => onChange(shot.corners.map((p, k) => (k === i ? [Math.min(shot.img.width, Math.max(0, (m.clientX - r.left) * kx)), Math.min(shot.img.height, Math.max(0, (m.clientY - r.top) * ky))] : p)) as Pt[]);
+    const r = ref.current!.getBoundingClientRect(), kx = shot.img.width / r.width, ky = shot.img.height / r.height, start = shot.corners, x0 = e.clientX, y0 = e.clientY;
+    const mv = (m: PointerEvent) => onChange(start.map((p, k) => (idx.includes(k) ? [Math.min(shot.img.width, Math.max(0, p[0] + (m.clientX - x0) * kx)), Math.min(shot.img.height, Math.max(0, p[1] + (m.clientY - y0) * ky))] : p)) as Pt[]);
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
@@ -51,8 +56,12 @@ function CornerEditor({ shot, onChange }: { shot: Shot; onChange: (c: Pt[]) => v
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 size-full">
         <polygon points={poly} fill="rgb(124 147 255 / 0.14)" stroke="#7c93ff" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />
       </svg>
+      {shot.corners.map((p, i) => { const q = shot.corners[(i + 1) % 4], [x, y] = pct([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); return (
+        <button key={`e${i}`} onPointerDown={drag([i, (i + 1) % 4])} aria-label={`Edge ${SIDES[i]}`}
+          className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-accent/80 shadow-lg active:cursor-grabbing ${i % 2 ? 'h-9 w-4' : 'h-4 w-9'}`} style={{ left: `${x}%`, top: `${y}%` }} />
+      ); })}
       {shot.corners.map((p, i) => { const [x, y] = pct(p); return (
-        <button key={i} onPointerDown={drag(i)} aria-label={`Corner ${['top left', 'top right', 'bottom right', 'bottom left'][i]}`}
+        <button key={i} onPointerDown={drag([i])} aria-label={`Corner ${['top left', 'top right', 'bottom right', 'bottom left'][i]}`}
           className="absolute size-7 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-accent shadow-lg active:cursor-grabbing" style={{ left: `${x}%`, top: `${y}%` }} />
       ); })}
     </div>
@@ -64,6 +73,7 @@ export function Scanner() {
   const [cur, setCur] = useState<number>();
   const [cam, setCam] = useState<MediaStream>();
   const [preview, setPreview] = useState<string>();
+  const [flat, setFlat] = useState<Img>();
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -74,12 +84,16 @@ export function Scanner() {
   useEffect(() => { if (video.current && cam) video.current.srcObject = cam; }, [cam]);
   useEffect(() => () => cam?.getTracks().forEach((t) => t.stop()), [cam]);
   useEffect(() => {
-    if (!shot) { setPreview(undefined); return; }
-    const t = setTimeout(() => setPreview(render(shot, 620, 877).toDataURL('image/jpeg', 0.85)), 120);
+    if (!shot) { setPreview(undefined); setFlat(undefined); return; }
+    const t = setTimeout(() => { const img = straighten(shot, 620, 877); setFlat(img); setPreview(finish(shot, img).toDataURL('image/jpeg', 0.85)); }, 120);
     return () => clearTimeout(t);
   }, [shot]);
 
-  const add = (c: HTMLCanvasElement) => { const s: Shot = { id: sid++, img: c, corners: defaultCorners(c), mode: 'doc', rotate: 0, thumb: c.toDataURL('image/jpeg', 0.5) }; setShots((x) => [...x, s]); setCur(s.id); };
+  const add = (c: HTMLCanvasElement) => {
+    const { corners, found } = detectPage(pixels(c)), id = sid++;
+    // a new page takes the filter of the previous one, so "same filter on every page" stays true
+    setShots((x) => [...x, { id, img: c, corners, found, filter: x.at(-1)?.filter ?? AUTO, rotate: 0, thumb: c.toDataURL('image/jpeg', 0.5) }]); setCur(id);
+  };
   const startCam = async () => {
     setError(undefined);
     try { setCam(await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })); }
@@ -94,8 +108,8 @@ export function Scanner() {
     try {
       const doc = await PDFDocument.create();
       for (const s of shots) {
-        const c = render(s);
-        const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', s.mode === 'color' ? 0.82 : 0.75));
+        const c = finish(s, straighten(s, 1240, 1754));
+        const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', isBinary(s.filter) ? 0.75 : 0.82));
         const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
         const [w, h] = c.width > c.height ? [841.89, 595.28] : [595.28, 841.89];
         doc.addPage([w, h]).drawImage(img, { x: 0, y: 0, width: w, height: h });
@@ -135,22 +149,26 @@ export function Scanner() {
       {shot && (
         <div className="grid gap-6 lg:grid-cols-2">
           <div>
-            <p className="mb-2 text-[13px] text-muted">Drag the four corners onto the edges of the paper</p>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <Button variant="ghost" onClick={() => upd(detectPage(pixels(shot.img)))}><ScanSearch className="size-4" />Auto-detect</Button>
+              <Button variant="ghost" onClick={() => upd({ corners: fullFrame(shot.img), found: false })}><Crop className="size-4" />No crop</Button>
+            </div>
+            <p className="mb-2 text-[13px] text-muted" aria-live="polite">{shot.found ? 'Page edges found — drag a corner or an edge to adjust' : 'Using the whole photo — drag the corners or edges onto the paper, or try Auto-detect.'}</p>
             <CornerEditor key={shot.id} shot={shot} onChange={(corners) => upd({ corners })} />
           </div>
           <div className="space-y-4">
             <div className="flex flex-wrap items-end gap-3">
-              <Group label="Filter"><Segmented id="scan-mode" value={shot.mode} onChange={(mode) => upd({ mode })} options={[{ value: 'doc', label: 'Document' }, { value: 'gray', label: 'Grey' }, { value: 'color', label: 'Colour' }]} /></Group>
               <Button variant="ghost" onClick={() => upd({ rotate: shot.rotate + 90 })}><RotateCw className="size-4" />Rotate</Button>
               <Button variant="ghost" onClick={() => { setShots((all) => all.filter((x) => x.id !== shot.id)); setCur(shots.find((x) => x.id !== shot.id)?.id); }}><Trash2 className="size-4" />Remove</Button>
             </div>
             <div className="grid min-h-[300px] place-items-center rounded-2xl border border-line bg-surface-2 p-3">
               {preview ? <img src={preview} alt="Straightened page" className="max-h-[70vh] rounded shadow-lg" /> : <span className="size-6 animate-pulse rounded-full bg-line-strong" />}
             </div>
+            <FilterPanel page={flat} filters={shots.map((s) => s.filter)} cur={shots.indexOf(shot)} onChange={(fs) => setShots((all) => all.map((s, i) => ({ ...s, filter: fs[i] })))} />
           </div>
         </div>
       )}
-      {!shots.length && !cam && <p className="text-[14px] text-muted">Photograph each page flat on a darker surface, then fine-tune the corners. Everything — the camera feed included — stays on this device.</p>}
+      {!shots.length && !cam && <p className="text-[14px] text-muted">Photograph each page flat on a darker surface — the page edges are found automatically and you can fine-tune them. Everything — the camera feed included — stays on this device.</p>}
       <Done show={!!done} title="Scanned — downloading" detail={done} onAgain={() => { setShots([]); setCur(undefined); setDone(undefined); }} />
     </div>
   );
