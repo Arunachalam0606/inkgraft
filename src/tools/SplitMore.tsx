@@ -40,8 +40,8 @@ export function SplitByText() {
     }} />;
 }
 
-function OutlineOptions({ pdf, entries, onEntries, depth, onDepth }: { pdf: LoadedPdf; entries?: OutlineEntry[]; onEntries: (e: OutlineEntry[]) => void; depth: number; onDepth: (d: number) => void }) {
-  useEffect(() => { void readOutline(pdf.doc).then(onEntries); }, [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
+function OutlineOptions({ pdf, entries, onEntries, depth, onDepth }: { pdf: LoadedPdf; entries?: OutlineEntry[]; onEntries: (e?: OutlineEntry[]) => void; depth: number; onDepth: (d: number) => void }) {
+  useEffect(() => { onEntries(undefined); void readOutline(pdf.doc).then(onEntries); }, [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!entries) return <p className="text-[13px] text-muted">Reading bookmarks…</p>;
   if (!entries.length) return <p className="text-[14px] text-rose-400" role="alert">This PDF has no bookmarks (outline), so there is nothing to split by. Try Split by Text or Split PDF instead.</p>;
   const levels = Math.max(...entries.map((e) => e.depth));
