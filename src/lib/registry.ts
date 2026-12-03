@@ -62,7 +62,7 @@ export const TOOLS: Tool[] = [
   t('zip', 'PDFs to ZIP', 'Bundle many PDFs into one ZIP archive.', 'pages', FileArchive, true),
 
   t('sign', 'Sign PDF', 'Draw or type your signature and place it anywhere on the page.', 'edit', Signature, true, { keywords: 'signature autograph' }),
-  t('watermark', 'Add Watermark', 'Stamp text across your pages — angle, size and opacity your way.', 'edit', Droplets, true),
+  t('watermark', 'Add Watermark', 'Stamp text or an image (logo, seal) on your pages — tiled or placed, angle and opacity your way.', 'edit', Droplets, true, { keywords: 'logo image stamp text' }),
   t('page-numbers', 'Add Page Numbers', 'Number pages with your choice of position, format and start.', 'edit', Hash, true),
   t('edit-pdf', 'Edit PDF & Add Signature', 'Edit existing PDF text in-place or in reflowable Document Mode, plus add text, images, and signatures.', 'edit', PenLine, true, { keywords: 'edit text document docx signature' }),
   t('fill-form', 'Fill PDF Form', 'Fill a fillable PDF and lock the answers in.', 'edit', ClipboardList, true),
