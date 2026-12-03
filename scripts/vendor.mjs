@@ -19,4 +19,6 @@ for (const pkg of FONT_PKGS) {
     if (/-(latin|latin-ext|tamil)-(400-normal|700-normal|400-italic)\.woff2$/.test(f)) copy(`node_modules/@fontsource/${pkg}/files/${f}`, `${out}/fonts/${f}`);
   }
 }
+// ONNX Runtime for the on-device LLM / Whisper worker; transformers.js would otherwise fetch these from jsDelivr.
+for (const ext of ['mjs', 'wasm']) copy(`node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.${ext}`, `${out}/ort/ort-wasm-simd-threaded.asyncify.${ext}`);
 console.log('vendor: copied runtime libraries to', out);

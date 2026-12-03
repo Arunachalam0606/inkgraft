@@ -1,4 +1,5 @@
 // On-device extractive summarizer: sentence splitting, TF-IDF + TextRank, position bias. Pure TS, no DOM.
+import { scriptRuns, UNSPACED } from './script.ts';
 
 export type SummaryLength = 'short' | 'medium' | 'long';
 
@@ -14,13 +15,43 @@ export function stem(w: string): string {
   return w;
 }
 
-/** Lower-cased, stop-word-free, stemmed word list. */
+/** Units and currency written many ways in real documents ("sq. ft.", "sqft", "square feet", "sft") fold to one token. */
+const UNITS: [RegExp, string][] = [
+  [/(?<![\p{L}\p{N}])(?:sq(?:uare)?\.?\s*(?:ft|feet|foot)\.?|sft|ft2)(?![\p{L}])/gu, ' sqft '],
+  [/(?<![\p{L}\p{N}])(?:sq(?:uare)?\.?\s*(?:mtrs?|mts?|m|metres?|meters?)\.?|sqm|m2)(?![\p{L}\p{N}])/gu, ' sqm '],
+  [/(?<![\p{L}\p{N}])(?:sq(?:uare)?\.?\s*(?:yds?|yards?)\.?|sqyds?)(?![\p{L}])/gu, ' sqyd '],
+  [/(?<![\p{L}\p{N}])(?:kms?|kilomet(?:er|re)s?)(?![\p{L}])/gu, ' km '],
+  [/(?<![\p{L}\p{N}])(?:lakhs?|lacs?)(?![\p{L}])/gu, ' lakh '],
+  [/(?<![\p{L}\p{N}])(?:crores?|cr\.?)(?![\p{L}])/gu, ' crore '],
+  [/₹|(?<![\p{L}\p{N}])(?:rs\.?|inr)(?![\p{L}])/gu, ' inr '],
+  [/\$|(?<![\p{L}\p{N}])usd(?![\p{L}])/gu, ' usd '], [/€/g, ' eur '], [/£/g, ' gbp '],
+  [/%|(?<![\p{L}\p{N}])per\s?cent(?![\p{L}])/gu, ' percent '],
+];
+export const foldUnits = (lower: string) => UNITS.reduce((t, [re, to]) => t.replace(re, to), lower);
+
+/** A number ("1,200", "12.5", "9:30", "2024-25") or a run of letters, marks and digits in any script. */
+const WORD = /\p{N}+(?:[.,:/-]\p{N}+)*(?![\p{L}\p{M}])|[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}]+)?/gu;
+
+/**
+ * Lower-cased search terms for any script. Words split where the script changes ("iPhoneகள்" -> "iphone", "கள்");
+ * numbers keep their decimals and drop thousands separators; Latin words lose stop words and get a light stem;
+ * scripts written without spaces (Chinese, Japanese, Thai…) become overlapping character bigrams.
+ */
 export function tokenize(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.toLowerCase().matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}]+)?/gu)) {
-    const w = m[0].replace(/['’]s$/, '');
-    if (w.length < 2 || STOP.has(w)) continue;
-    out.push(stem(w));
+  for (const m of foldUnits(text.normalize('NFKC').toLowerCase()).matchAll(WORD)) {
+    if (/^\p{N}/u.test(m[0]) && !/[\p{L}\p{M}]/u.test(m[0])) { out.push(m[0].replace(/,(?=\d{2,3}\b)/g, '').replace(/\.0+$/, '')); continue; }
+    for (const run of scriptRuns(m[0])) {
+      const w = run.text.replace(/['’]s$/, '');
+      if (UNSPACED.has(run.script)) {
+        const chars = [...w];
+        if (chars.length === 1) out.push(w);
+        for (let i = 0; i + 1 < chars.length; i++) out.push(chars[i] + chars[i + 1]);
+      } else if (run.script === 'Latin' || run.script === 'Common') {
+        if (w.length < 2 || STOP.has(w)) continue;
+        out.push(stem(w));
+      } else out.push(w);
+    }
   }
   return out;
 }
@@ -47,7 +78,9 @@ export function splitSentences(text: string): string[] {
     }
     if (cur) blocks.push(cur);
     for (const block of blocks) {
-      const re = /[.!?…]+["'”’)\]]*\s+(?=["'“‘(\[]?[\p{Lu}\p{N}])/gu;
+      // Latin needs a capital after the stop ("e.g. this" is not a boundary); caseless scripts (\p{Lo}) accept any letter.
+      // Danda, Arabic and CJK full stops end a sentence on their own.
+      const re = /[.!?…؟]+["'”’)\]]*\s+(?=["'“‘(\[]?[\p{Lu}\p{N}\p{Lo}])|[।॥。！？]+["'”’)\]]*\s*/gu;
       let start = 0;
       for (let m = re.exec(block); m; m = re.exec(block)) {
         const end = m.index + m[0].length;

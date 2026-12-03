@@ -5,7 +5,7 @@ import {
   Hash, ListOrdered, PanelTop, Stamp, Contrast, NotebookPen, Image, FileText, FileCode2, FileType, Table, FileImage,
   Type, Images, Tags, AudioLines, Lock, KeyRound, Fingerprint, ShieldCheck, ScanSearch, Columns2, Wrench, Receipt,
   Calculator, FolderCheck, BookOpen, Briefcase, FilePlus2, FileSpreadsheet, Presentation, FileCheck2, ShieldAlert,
-  Share2, PenTool, FileCode, Archive, ScanLine, Bookmark, HardDrive, LockOpen, Sparkles, MessageSquareText, SlidersHorizontal,
+  Share2, PenTool, FileCode, Archive, ScanLine, Bookmark, HardDrive, LockOpen, Sparkles, MessageSquareText, SlidersHorizontal, FileAudio,
 } from 'lucide-react';
 
 export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'ai' | 'smart' | 'business' | 'collab';
@@ -90,6 +90,7 @@ export const TOOLS: Tool[] = [
   t('create-pdf', 'Create PDF', 'Write rich text with headings, lists, and images — export as PDF.', 'to-pdf', FilePlus2, true, { keywords: 'editor compose write' }),
   t('resume-builder', 'Resume Builder', 'Build a resume from a template, then export a PDF or LaTeX source.', 'to-pdf', Briefcase, true, { keywords: 'cv latex resume template' }),
   t('ebook-to-pdf', 'eBook to PDF', 'Convert EPUB, TXT & HTML eBooks to beautifully typeset PDFs.', 'to-pdf', BookOpen, true, { keywords: 'epub ebook convert' }),
+  t('audio-to-pdf', 'Audio to PDF', 'Transcribe a recording on your device with Whisper, edit the text, and save it as a PDF with optional timestamps.', 'to-pdf', FileAudio, true, { keywords: 'transcribe transcript speech whisper mp3 m4a wav voice meeting lecture podcast' }),
 
   t('pdf-to-images', 'PDF to JPG / PNG', 'Export every page as a high-quality image, zipped.', 'from-pdf', FileImage, true, { keywords: 'jpg png image export convert' }),
   t('pdf-to-tiff', 'PDF to TIFF', 'Convert every page of a PDF into one multi-page TIFF at 150–300 DPI.', 'from-pdf', FileImage, true, { keywords: 'tiff multipage image' }),
