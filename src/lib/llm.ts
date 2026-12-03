@@ -38,7 +38,7 @@ const msgTokens = (m: Msg[]) => m.reduce((n, x) => n + estimateTokens(x.content)
  * Prompt budget. Qwen2.5 accepts 32k tokens, but in a browser tab the KV cache and prefill time grow with every token,
  * so inputs are kept to a few thousand tokens: fast on integrated GPUs and well inside the window.
  */
-export const BUDGET = { input: 3000, summaryOut: { short: 160, medium: 280, long: 450 } as Record<SummaryLength, number>, notesOut: 220, chatOut: 400 };
+export const BUDGET = { input: 3000, summaryOut: { short: 160, medium: 280, long: 450 } as Record<SummaryLength, number>, notesOut: 220, chatOut: 300 };
 
 const LENGTH_WORDS: Record<SummaryLength, string> = { short: '2-3 sentences', medium: 'one paragraph of 4-6 sentences', long: 'two or three paragraphs' };
 const POINTS: Record<SummaryLength, string> = { short: '3 bullet points', medium: '5-7 bullet points', long: '8-12 bullet points' };
@@ -94,8 +94,12 @@ export function bulletItems(out: string): string[] {
   return out.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/\*\*(.+?)\*\*/g, '$1'));
 }
 
-/** Small local models need the citation format and "no preamble" spelled out; the built-in AI keeps its own prompt. */
-export const CHAT_SYSTEM = 'You answer questions about a PDF using only the passages you are given. Answer directly in a few sentences, with no preamble. After each fact, cite its page in square brackets, like [p.3]. If the passages do not contain the answer, say you could not find it in the document. Never invent information.';
+/**
+ * Small local models need the citation format spelled out with an example; the built-in AI keeps its own prompt.
+ * Tried on Llama 3.2 1B (WebGPU): without the example it cites "(p.1)" or "page p.1"; dropping the "could not find" line
+ * from the user prompt made it invent answers, so that line stays even though it is sometimes appended needlessly.
+ */
+export const CHAT_SYSTEM = 'You answer questions about a PDF using only the numbered passages you are given. Reply in one to four sentences, with no preamble and no notes. End each sentence with the page it came from in square brackets, exactly like this: "Revenue rose 5% [p.2]." Only if no passage is relevant, reply: "I could not find that in the document."';
 
 export interface ChatTurn { question: string; answer: string }
 

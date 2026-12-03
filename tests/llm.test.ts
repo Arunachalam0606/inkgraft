@@ -78,4 +78,5 @@ test('chatMessages keeps the newest history that fits and always the question wi
 
 test('citations in a generated answer map to supplied pages only', () => {
   assert.deepEqual(extractCitations('Revenue grew [p.2]; costs fell [p. 5, p.9].', [2, 5]), [2, 5]);
+  assert.deepEqual(extractCitations('Revenue grew 12% (p.3). Risks (page 1) remain (see 2024).', [1, 3]), [3, 1]);
 });

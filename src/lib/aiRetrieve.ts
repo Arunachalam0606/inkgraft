@@ -104,11 +104,14 @@ export function buildPrompt(question: string, hits: Hit[]): string {
 
 export const SYSTEM_PROMPT = 'You answer questions about a PDF document using only the passages you are given. Be concise and factual. Never invent information.';
 
-/** Page numbers the model cited as `[p.3]` / `[p. 3]` / `[p.3, p.5]`, in order of first mention, limited to pages we supplied. */
+/** A page citation in square brackets or parentheses: `[p.3]`, `(p. 3)`, `[p.3, p.5]`, `(page 2)`. Small models mix both. */
+export const CITATION = /[[(]([^\])]*\bp(?:p|age|ages)?\.?\s*\d[^\])]*)[\])]/gi;
+
+/** Page numbers the model cited as `[p.3]` / `(p. 3)` / `[p.3, p.5]`, in order of first mention, limited to pages we supplied. */
 export function extractCitations(answer: string, allowed: Iterable<number>): number[] {
   const ok = new Set(allowed);
   const seen: number[] = [];
-  for (const m of answer.matchAll(/\[([^\]]*\bp(?:p|age|ages)?\.?\s*\d[^\]]*)\]/gi)) {
+  for (const m of answer.matchAll(CITATION)) {
     for (const n of m[1].matchAll(/\d+/g)) {
       const page = Number(n[0]);
       if (ok.has(page) && !seen.includes(page)) seen.push(page);
