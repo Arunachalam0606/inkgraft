@@ -93,6 +93,8 @@ export interface PageTextAnalysis {
   fonts: Map<string, PdfFontModel>;
   content: Uint8Array;
   ops: ContentOp[];
+  /** page-space origin and font id of every glyph, to match pdf.js text items to fonts */
+  glyphOrigins: [number, number, string][];
 }
 
 const TEXT_COPY_KEYS = ['ActualText', 'Alt', 'E'];
@@ -308,7 +310,8 @@ export function analyzePageText(
       bold: font.bold, italic: font.italic, serif: font.serif, mono: font.mono,
     });
   });
-  return { page: pageIndex + 1, items, runs, fonts, content, ops };
+  const glyphOrigins = shows.flatMap((s) => s.glyphs.map((g) => [...apply(s.m, g.x, s.state.rise), s.font.id] as [number, number, string]));
+  return { page: pageIndex + 1, items, runs, fonts, content, ops, glyphOrigins };
 }
 
 interface Segment { show: ShowOp; from: number; to: number; along: number; end: number; perp: number; angle: number; size: number }
@@ -387,8 +390,8 @@ export interface ItemEdit {
 export interface ReplacementFont {
   /** resource name registered on the page */
   key: string;
-  /** glyphs for a piece of text, widths in 1/1000 em, or null if this font cannot draw it */
-  encode(text: string): FontGlyph[] | null;
+  /** one glyph per character (widths in 1/1000 em), null where this font cannot draw it */
+  encode(text: string): (FontGlyph | null)[];
   twoByte: boolean;
   /** true when every original glyph keeps its width (a look-alike built on the original), so kerning can be kept */
   sameMetrics: boolean;
@@ -428,7 +431,7 @@ export function layoutEdit(run: ItemRun, text: string, style: GroupStyle, align?
   const st = anchor.state;
   const font = style.font;
   const twoByte = font ? font.twoByte : anchor.font.twoByte;
-  const enc = (str: string): (FontGlyph | null)[] => (font ? font.encode(str) ?? [...str].map(() => null) : [...str].map((ch) => anchor.font.encodeChar(ch)));
+  const enc = (str: string): (FontGlyph | null)[] => (font ? font.encode(str) : [...str].map((ch) => anchor.font.encodeChar(ch)));
   const placed: Placed[] = [];
   const missing = new Set<string>();
   const scale = style.size / st.size;
@@ -788,4 +791,16 @@ export async function applyTextEdits(
   }
   dropOrphans(doc, orphans);
   return outcomes;
+}
+
+/** Map pdf.js font ids (loadedName) to our font ids by where their text items start on the page. */
+export function matchPdfjsFonts(analysis: PageTextAnalysis, items: { fontName: string; transform: number[] }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const it of items) {
+    if (out.has(it.fontName)) continue;
+    const [x, y] = [it.transform[4], it.transform[5]];
+    const hit = analysis.glyphOrigins.find(([gx, gy]) => Math.abs(gx - x) < 0.5 && Math.abs(gy - y) < 0.5);
+    if (hit) out.set(it.fontName, hit[2]);
+  }
+  return out;
 }

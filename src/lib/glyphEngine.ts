@@ -176,6 +176,35 @@ export function widthRatio(orig: Lookup, donor: Lookup, chars = 'abcdeghnopsuxyz
   return median(r) ?? 1;
 }
 
+/**
+ * How alike two fonts' shapes are (0..1): ink overlap along horizontal scanlines of the glyphs both have,
+ * after scaling the donor to the original's advance widths.
+ */
+export function shapeSimilarity(orig: Lookup, donor: Lookup, hScale: number, chars = 'aeonsdhHEOR0123'): number {
+  const scores: number[] = [];
+  for (const ch of chars) {
+    const a = orig(ch), b = donor(ch);
+    const ba = a && bbox(a), bb = b && bbox(b);
+    if (!a || !b || !ba || !bb) continue;
+    const top = Math.max(ba.y1, 1);
+    const sy = top / Math.max(bb.y1, 1);
+    let inter = 0, union = 0;
+    for (let k = 1; k < 10; k++) {
+      const y = (top * k) / 10;
+      const sa = scan(a, 'y', y);
+      const sb = scan(b, 'y', y / sy).map(([x0, x1]) => [x0 * hScale, x1 * hScale] as [number, number]);
+      const len = (sp: [number, number][]) => sp.reduce((n, [x0, x1]) => n + x1 - x0, 0);
+      let both = 0;
+      for (const [p0, p1] of sa) for (const [q0, q1] of sb) both += Math.max(0, Math.min(p1, q1) - Math.max(p0, q0));
+      inter += both;
+      union += len(sa) + len(sb) - both;
+    }
+    if (union > 0) scores.push(inter / union);
+    if (scores.length >= 8) break;
+  }
+  return scores.length ? scores.reduce((x, y) => x + y, 0) / scores.length : 0.5;
+}
+
 /** Fill unknown target metrics from the donor's, scaled by whatever ratio is known. */
 function completeTarget(from: FontMetrics, to: FontMetrics): Required<FontMetrics> {
   const ratio = (to.cap && from.cap ? to.cap / from.cap : undefined) ?? (to.xh && from.xh ? to.xh / from.xh : undefined) ?? (to.asc && from.asc ? to.asc / from.asc : undefined) ?? 1;

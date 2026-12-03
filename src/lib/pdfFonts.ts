@@ -332,7 +332,8 @@ export function readPdfFont(ctx: PDFContext, dict: PDFDict, id: string, probe?: 
     [...uniMap.keys()].sort((a, b) => a - b).forEach((cid) => {
       const u = unicodeOf(cid);
       // a zero-width glyph that is not a space is almost always absent from a subset
-      const exists = probe?.has(cid) ?? ((widths.get(cid) ?? dw) > 0 || /\s/.test(u));
+      const known = probe?.has(cid);
+      const exists = known !== undefined ? known || /\s/.test(u) : (widths.get(cid) ?? dw) > 0 || /\s/.test(u);
       if (u && !rev.has(u) && exists) rev.set(u, cid);
     });
     return {
@@ -394,7 +395,7 @@ export function readPdfFont(ctx: PDFContext, dict: PDFDict, id: string, probe?: 
     const u = unicodeOf(code);
     if (!u) return false;
     const known = probe?.has(code);
-    if (known !== undefined) return known;
+    if (known !== undefined) return known || /\s/.test(u); // a space has no outline
     if (isType3) return !!charProcs?.get(PDFName.of(names.get(code) ?? ''));
     if (!program) return !builtinSymbol || !!toUni?.map.has(code); // viewer supplies every glyph of a non-embedded font
     if (toUni && toUni.map.size && !toUni.map.has(code)) return false;
