@@ -124,8 +124,8 @@ export const TOOLS: Tool[] = [
   t('pos-bill', 'POS Bill', 'Quick shop bills with products, GST and thermal-printer layout.', 'business', Calculator, true),
   t('gst-filing', 'GST Filing Prep', 'Compress and split PDFs to fit GST portal upload limits.', 'business', FolderCheck, true),
 
-  t('p2p-share', 'P2P File Share', 'Send any file directly to another browser over WebRTC — no server, no upload.', 'collab', Share2, true, { keywords: 'webrtc share p2p transfer' }),
-  t('collab-whiteboard', 'Collab Whiteboard', 'Real-time P2P WebRTC drawing and annotation canvas — no server, no upload.', 'collab', PenTool, true, { keywords: 'whiteboard draw webrtc collab' }),
+  t('p2p-share', 'P2P File Share', 'Send any file directly to another browser over WebRTC. It goes straight between browsers and nothing is uploaded.', 'collab', Share2, true, { keywords: 'webrtc share p2p transfer' }),
+  t('collab-whiteboard', 'Collab Whiteboard', 'Real-time P2P WebRTC drawing and annotation canvas. Strokes go straight between browsers and nothing is uploaded.', 'collab', PenTool, true, { keywords: 'whiteboard draw webrtc collab' }),
 ];
 
 export const toolById = (id: string) => TOOLS.find((x) => x.id === id);
