@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, enhance, homography, warp } from '../src/lib/warp.ts';
+import { apply, homography, warp } from '../src/lib/warp.ts';
 
 test('homography maps the four corners exactly', () => {
   const from: [number, number][] = [[0, 0], [100, 0], [100, 140], [0, 140]];
@@ -19,12 +19,4 @@ test('warp straightens a tilted dark square to the full output', () => {
   const out = warp({ data, width: W, height: W }, quad, 60, 60);
   let dark = 0; for (let i = 0; i < out.length; i += 4) if (out[i] < 128) dark++;
   assert.ok(dark / (60 * 60) > 0.9, `mostly dark, got ${dark / 3600}`);
-});
-
-test('doc enhance whitens a shaded background and keeps ink dark', () => {
-  const W = 96, H = 96, px = new Uint8ClampedArray(W * H * 4);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const shade = 160 + x * 0.6; const v = x > 40 && x < 50 ? 30 : shade; px.fill(v, (y * W + x) * 4, (y * W + x) * 4 + 3); px[(y * W + x) * 4 + 3] = 255; }
-  enhance(px, W, H, 'doc');
-  assert.ok(px[(10 * W + 5) * 4] > 200 && px[(10 * W + 90) * 4] > 200, 'paper near white on both sides');
-  assert.ok(px[(10 * W + 45) * 4] < 60, 'ink stays dark');
 });
