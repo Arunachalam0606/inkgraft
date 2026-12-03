@@ -392,7 +392,7 @@ export interface ItemEdit {
   dx?: number;
   dy?: number;
   /** how to draw this line when its font lacks glyphs, or an open font the user picked for it */
-  font?: { kind: 'lookalike' } | { kind: 'open'; family: string };
+  font?: { kind: 'lookalike' } | { kind: 'open'; family: string; whole?: boolean };
 }
 
 /** A font used to draw an edited line when the original font lacks glyphs (see the fallback tiers). */
@@ -406,6 +406,11 @@ export interface ReplacementFont {
   sameMetrics: boolean;
   /** shaped glyph run for a whole string (complex scripts), or null if the font can't shape it */
   shape?(text: string): FontGlyph[] | null;
+  /**
+   * 'all': the whole line is drawn with this font (a look-alike, or a font the user picked for the line).
+   * 'missing': only words the line's own font can't draw or shape use it; everything else keeps the own font.
+   */
+  scope: 'all' | 'missing';
 }
 
 interface GroupStyle {
@@ -446,13 +451,16 @@ export function layoutEdit(run: ItemRun, text: string, style: GroupStyle, align?
   const placed: Placed[] = [];
   const missing = new Set<string>();
   const scale = style.size / st.size;
-  const metricsKept = Math.abs(scale - 1) < 1e-6 && Math.abs(style.tc - st.tc) < 1e-9 && (!font || font.sameMetrics) && (!align || align === 'left');
-  const spaceGlyph = enc(' ')[0];
+  // mixing: the line keeps its own font; words it can't draw (or shape) switch to `font`
+  const mixing = !!font && font.scope === 'missing' && !font.sameMetrics;
+  const own: GroupStyle = { ...style, font: null };
+  const metricsKept = Math.abs(scale - 1) < 1e-6 && Math.abs(style.tc - st.tc) < 1e-9 && (!font || font.sameMetrics || mixing) && (!align || align === 'left');
+  const spaceGlyph = mixing ? anchor.font.encodeChar(' ') : enc(' ')[0];
 
   const put = (str: string, x: number, keep?: Element): number => {
-    if (!font && keep?.show && keep.gi !== undefined) {
+    if ((!font || mixing) && keep?.show && keep.gi !== undefined) {
       const g = keep.show.glyphs[keep.gi];
-      placed.push({ bytes: g.bytes, width: g.width, x, style });
+      placed.push({ bytes: g.bytes, width: g.width, x, style: mixing ? own : style });
       return x + keep.adv;
     }
     let cx = x;
@@ -466,7 +474,33 @@ export function layoutEdit(run: ItemRun, text: string, style: GroupStyle, align?
     });
     return keep ? x + keep.adv : cx;
   };
+  const ownWord = (word: string) => [...word].map((ch) => (needsShaping(ch) ? null : anchor.font.encodeChar(ch)));
+  const placeRun = (glyphs: FontGlyph[], x: number, gs: GroupStyle, wide: boolean) => {
+    for (const g of glyphs) {
+      placed.push({ bytes: g.bytes, width: g.width, x: x + ((g.xOffset ?? 0) / 1000) * gs.size * st.th, style: gs });
+      x += advOf(g, gs.size, gs.tc, st.tw, st.th, wide);
+    }
+    return x;
+  };
   const setMiddle = (str: string, x: number) => {
+    if (mixing) {
+      for (const tok of str.split(/(\s+)/)) {
+        if (!tok) continue;
+        if (/^\s+$/.test(tok)) {
+          for (const ch of tok) {
+            const sp = ch === ' ' ? spaceGlyph : null;
+            x = sp ? placeRun([sp], x, own, anchor.font.twoByte) : x + run.spaceAdv * scale;
+          }
+          continue;
+        }
+        const mine = ownWord(tok);
+        if (mine.every(Boolean)) { x = placeRun(mine as FontGlyph[], x, own, anchor.font.twoByte); continue; }
+        const theirs = font!.shape ? font!.shape(tok) : font!.encode(tok);
+        if (!theirs || theirs.some((g) => !g)) { [...tok].forEach((c) => missing.add(c)); continue; }
+        x = placeRun(theirs as FontGlyph[], x, style, font!.twoByte);
+      }
+      return x;
+    }
     for (const ch of str) {
       if (/\s/.test(ch) && (!spaceGlyph || ch !== ' ')) x += run.spaceAdv * scale + (style.tc - st.tc) * st.th;
       else x = put(ch, x);
@@ -475,7 +509,7 @@ export function layoutEdit(run: ItemRun, text: string, style: GroupStyle, align?
   };
 
   const x0 = el.length ? el[0].x : 0;
-  if (font?.shape) {
+  if (font?.shape && !mixing) {
     const shaped = font.shape(text);
     let x = x0;
     if (!shaped) [...text].forEach((c) => c.trim() && missing.add(c));
@@ -536,13 +570,13 @@ const sameStyle = (a: GroupStyle | null, b: GroupStyle | null) => a === b || JSO
 function emitOp(op: ShowOp, glyphs: Placed[]): string {
   const st = op.state;
   const out: string[] = op.prefix ? [op.prefix] : [];
+  // runs of same-style glyphs in reading order, so extraction and copy/paste keep the text's order
   const groups: { style: GroupStyle | null; list: Placed[] }[] = [];
-  for (const g of glyphs) {
-    const grp = groups.find((x) => sameStyle(x.style, g.style));
-    if (grp) grp.list.push(g);
+  for (const g of [...glyphs].sort((a, b) => a.x - b.x)) {
+    const last = groups[groups.length - 1];
+    if (last && sameStyle(last.style, g.style)) last.list.push(g);
     else groups.push({ style: g.style, list: [g] });
   }
-  groups.sort((a, b) => (a.style === null ? -1 : b.style === null ? 1 : 0));
   // all positions are along the operator's baseline, in text-space units from its origin
   let cur = 0;
   const kOrig = st.size * st.th;
@@ -619,7 +653,7 @@ export const editChanges = (item: TextRunItem, e: ItemEdit): boolean =>
   (e.opacity !== undefined && Math.abs(e.opacity - item.opacity) > 1e-3) ||
   (e.letterSpacing !== undefined && Math.abs(e.letterSpacing - item.charSpacing) > 1e-3) ||
   (!!e.align && e.align !== 'left') || (!!e.bold && !item.bold) || (!!e.italic && !item.italic) ||
-  !!e.underline || !!e.strike || !!e.dx || !!e.dy || e.font?.kind === 'open';
+  !!e.underline || !!e.strike || !!e.dx || !!e.dy || (e.font?.kind === 'open' && !!e.font.whole);
 
 /** Characters of `text` the line's original font cannot draw (drives the consent dialog). */
 export function missingGlyphs(analysis: PageTextAnalysis, id: string, text: string): string[] {

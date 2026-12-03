@@ -127,7 +127,7 @@ test('open tier: a font the user picked is used even when the original has the g
   doc0.addPage([400, 200]).drawText('Hello', { x: 30, y: 100, size: 18, font: helv });
   const doc = await PDFDocument.load(await doc0.save());
   const [item] = analyzePageText(doc, 0).items;
-  const choices = new Map([[item.fontId, { kind: 'open' as const, family: 'Lato' }]]);
+  const choices = new Map([[item.fontId, { kind: 'open' as const, family: 'Lato', whole: true }]]);
   const [outcome] = await applyEditsWithFonts(doc, new Map([[item.id, { text: 'Hello there' }]]), { src: { loadFile }, choices });
   assert.equal(outcome.tier, 'open');
   const after = await inspect(await doc.save());
@@ -142,7 +142,7 @@ test('complex scripts: a Tamil vowel sign needs shaping, so the edit goes to Not
   seed.addPage([400, 200]).drawText('X', { x: 30, y: 100, size: 24, font: helv });
   const fixture = await PDFDocument.load(await seed.save());
   const [x] = analyzePageText(fixture, 0).items;
-  await applyEditsWithFonts(fixture, new Map([[x.id, { text: 'வணக்கம்', font: { kind: 'open', family: 'Noto Sans Tamil' } }]]), { src: { loadFile } });
+  await applyEditsWithFonts(fixture, new Map([[x.id, { text: 'வணக்கம்', font: { kind: 'open', family: 'Noto Sans Tamil', whole: true } }]]), { src: { loadFile } });
   const bytes = await fixture.save();
   const doc = await PDFDocument.load(bytes);
   const analysis = analyzePageText(doc, 0);
@@ -159,4 +159,20 @@ test('complex scripts: a Tamil vowel sign needs shaping, so the edit goes to Not
   const after = await inspect(await doc.save());
   assert.ok(after.text.includes('க'), after.text);
   assert.match(after.fontOf('க')!, /NotoSansTamil/);
+});
+
+test('mixed scripts on one line: English keeps its own font, the new Tamil word gets Noto Sans Tamil', async () => {
+  const doc0 = await PDFDocument.create();
+  const helv = await doc0.embedFont(StandardFonts.Helvetica);
+  doc0.addPage([500, 200]).drawText('Hello world', { x: 30, y: 100, size: 20, font: helv });
+  const doc = await PDFDocument.load(await doc0.save());
+  const [item] = analyzePageText(doc, 0).items;
+  const [outcome] = await applyEditsWithFonts(doc, new Map([[item.id, { text: 'Hello வணக்கம் world' }]]), { src: { loadFile } });
+  assert.equal(outcome.result, 'replacement');
+  assert.equal(outcome.label, 'Noto Sans Tamil');
+  const after = await inspect(await doc.save());
+  assert.equal(after.fontOf('Hello'), 'Helvetica', 'English keeps the original font');
+  assert.equal(after.fontOf('world'), 'Helvetica');
+  assert.match(after.fontOf('வ')!, /NotoSansTamil/);
+  assert.ok(after.text.replace(/\s/g, '').includes('Hello'));
 });

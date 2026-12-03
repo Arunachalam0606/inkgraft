@@ -442,7 +442,8 @@ export async function applyEditsWithFonts(doc: PDFDocument, edits: Map<string, I
       if (!item?.editable) continue;
       const text = e.text ?? item.text;
       const choice = choiceOf(item.fontId, e);
-      if (!text || (choice?.kind !== 'open' && !missingGlyphs(analysis, id, text).length)) continue;
+      const whole = choice?.kind === 'open' && !!choice.whole;
+      if (!text || (!whole && !missingGlyphs(analysis, id, text).length)) continue;
       const key = keyOf(item.fontId, e);
       const need = needs.get(key) ?? { model: cache.get(item.fontId)!, chars: new Set<string>(), texts: [], choice };
       [...text].forEach((c) => need.chars.add(c));
@@ -466,8 +467,10 @@ export async function applyEditsWithFonts(doc: PDFDocument, edits: Map<string, I
     const res = rewritePageText(doc, analysis, list, (item, missing) => {
       const e = list.get(item.id) ?? {};
       const b = built.get(keyOf(item.fontId, e));
-      if (!b || (!missing.length && choiceOf(item.fontId, e)?.kind !== 'open')) return null;
-      return replacementFont(b, addPageFont(doc, page - 1, b.ref));
+      const choice = choiceOf(item.fontId, e);
+      const whole = choice?.kind === 'open' && !!choice.whole;
+      if (!b || (!missing.length && !whole)) return null;
+      return replacementFont(b, addPageFont(doc, page - 1, b.ref), whole || b.tier === 'lookalike' ? 'all' : 'missing');
     }, orphans);
     for (const o of res) {
       const item = analysis.items.find((it) => it.id === o.id)!;
@@ -479,9 +482,10 @@ export async function applyEditsWithFonts(doc: PDFDocument, edits: Map<string, I
   return outcomes;
 }
 
-function replacementFont(b: BuiltFont, key: string): ReplacementFont {
+function replacementFont(b: BuiltFont, key: string, scope: ReplacementFont['scope']): ReplacementFont {
   return {
     key,
+    scope,
     twoByte: false,
     sameMetrics: b.sameMetrics,
     shape: b.shape,
