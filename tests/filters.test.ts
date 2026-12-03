@@ -34,6 +34,14 @@ test('B&W and Eco give only pure black and white, ink black and shaded paper whi
   }
 });
 
+test('B&W keeps a solid mid-grey box solid (no hollow outline)', () => {
+  const w = 300, h = 300, data = new Uint8ClampedArray(w * h * 4).fill(245);
+  for (let y = 100; y < 160; y++) for (let x = 60; x < 240; x++) data.set([210, 45, 55], (y * w + x) * 4); // red, luma ~ 100
+  const out = applyFilter({ data, width: w, height: h }, f('bw'));
+  assert.equal(px(out, 150, 130)[0], 0, 'box middle black');
+  assert.equal(px(out, 150, 40)[0], 255, 'paper white');
+});
+
 test('grayscale has equal channels; sepia is warm', () => {
   const g = applyFilter(page(), f('gray'));
   for (let i = 0; i < g.data.length; i += 4) assert.ok(Math.abs(g.data[i] - g.data[i + 2]) <= 1);

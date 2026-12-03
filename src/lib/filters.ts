@@ -59,7 +59,8 @@ export function gauss(p: Float32Array, w: number, h: number, sigma: number) {
 
 /**
  * Adaptive (Bradley) threshold of a luminance plane: a pixel is ink when it is `t` darker than the mean of its
- * neighbourhood. Very dark pixels are always ink (so solid fills stay solid), very light ones always paper.
+ * neighbourhood. Pixels darker than about half the paper level are always ink (so solid fills stay solid instead of
+ * turning into outlines), very light ones always paper.
  */
 export function threshold(g: Float32Array, w: number, h: number, t = 0.15, win = Math.max(9, Math.round(Math.min(w, h) / 20))) {
   const W = w + 1, I = new Uint32Array(W * (h + 1)); // integral image; 255 * 9 MP still fits in 32 bits
@@ -67,20 +68,27 @@ export function threshold(g: Float32Array, w: number, h: number, t = 0.15, win =
     let row = 0;
     for (let x = 0; x < w; x++) { row += Math.round(g[y * w + x]); I[(y + 1) * W + x + 1] = I[y * W + x + 1] + row; }
   }
-  const out = new Uint8ClampedArray(w * h), r = win >> 1;
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < g.length; i++) hist[Math.min(255, Math.max(0, Math.round(g[i])))]++;
+  let paper = 255;
+  for (let c = 0, acc = 0; c < 256; c++) if ((acc += hist[c]) >= g.length * 0.9) { paper = c; break; }
+  const dark = 0.55 * paper, out = new Uint8ClampedArray(w * h), r = win >> 1;
   for (let y = 0; y < h; y++) {
     const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
     for (let x = 0; x < w; x++) {
       const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
       const mean = (I[y1 * W + x1] - I[y0 * W + x1] - I[y1 * W + x0] + I[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
       const v = g[y * w + x];
-      out[y * w + x] = v < 70 || (v < mean * (1 - t) && v < 220) ? 0 : 255;
+      out[y * w + x] = v < dark || (v < mean * (1 - t) && v < 220) ? 0 : 255;
     }
   }
   return out;
 }
 
-/** Local paper brightness per pixel: 90th percentile of luminance on a coarse grid, bilinearly upsampled. */
+/**
+ * Local paper brightness per pixel: 90th percentile of luminance on a coarse grid (a cell far darker than its
+ * neighbours is a solid dark box, not shaded paper, and takes their level), bilinearly upsampled.
+ */
 function paperLevel(g: Float32Array, w: number, h: number) {
   const T = Math.max(16, Math.round(Math.max(w, h) / 40)), gw = Math.ceil(w / T), gh = Math.ceil(h / T), grid = new Float32Array(gw * gh);
   const step = Math.max(1, Math.round(T / 24)), hist = new Uint32Array(256);
@@ -91,6 +99,12 @@ function paperLevel(g: Float32Array, w: number, h: number) {
     let v = 255;
     for (let c = 0, acc = 0; c < 256; c++) if ((acc += hist[c]) >= n * 0.9) { v = c; break; }
     grid[ty * gw + tx] = Math.max(40, v);
+  }
+  const lvl = grid.slice();
+  for (let ty = 0; ty < gh; ty++) for (let tx = 0; tx < gw; tx++) {
+    let m = 0;
+    for (let y = Math.max(0, ty - 2); y <= Math.min(gh - 1, ty + 2); y++) for (let x = Math.max(0, tx - 2); x <= Math.min(gw - 1, tx + 2); x++) m = Math.max(m, lvl[y * gw + x]);
+    if (lvl[ty * gw + tx] < 0.75 * m) grid[ty * gw + tx] = m; // far darker than nearby paper: ink, not shadow
   }
   const bg = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
