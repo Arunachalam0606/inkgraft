@@ -53,6 +53,35 @@ export async function watermark(bytes: Uint8Array, o: WatermarkOpts) {
   return doc.save();
 }
 
+export type ImagePosition = 'center' | 'tiled' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export interface ImageWatermarkOpts { opacity: number; scale: number; angle: number; position: ImagePosition } // scale = image width as a fraction of the page width
+
+/** A PNG or JPG stamped on every page — once (centre or a corner) or tiled across it — semi-transparent, optionally rotated about its own centre. */
+export async function imageWatermark(bytes: Uint8Array, image: Uint8Array, o: ImageWatermarkOpts) {
+  const doc = await load(bytes);
+  const isPng = image[0] === 0x89 && image[1] === 0x50, isJpg = image[0] === 0xff && image[1] === 0xd8;
+  if (!isPng && !isJpg) throw new Error('The watermark must be a PNG or JPG image.');
+  const img = await (isPng ? doc.embedPng(image) : doc.embedJpg(image));
+  const rad = (o.angle * Math.PI) / 180;
+  for (const page of doc.getPages()) {
+    const { width: pw, height: ph } = page.getSize();
+    const fit = Math.min((pw * o.scale) / img.width, ph / img.height);
+    const w = img.width * fit, h = img.height * fit, m = Math.min(pw, ph) * 0.04;
+    const at = (cx: number, cy: number) => page.drawImage(img, {
+      x: cx - (Math.cos(rad) * w) / 2 + (Math.sin(rad) * h) / 2, y: cy - (Math.sin(rad) * w) / 2 - (Math.cos(rad) * h) / 2,
+      width: w, height: h, opacity: o.opacity, rotate: degrees(o.angle),
+    });
+    if (o.position === 'tiled') {
+      const gx = w * 1.5, gy = h * 1.8;
+      for (let cy = gy / 2, row = 0; cy < ph + gy / 2; cy += gy, row++) for (let cx = (row % 2 ? gx : gx / 2); cx < pw + gx / 2; cx += gx) at(cx, cy);
+    } else {
+      const [v, hz] = o.position === 'center' ? ['mid', 'mid'] : o.position.split('-');
+      at(hz === 'left' ? m + w / 2 : hz === 'right' ? pw - m - w / 2 : pw / 2, v === 'top' ? ph - m - h / 2 : v === 'bottom' ? m + h / 2 : ph / 2);
+    }
+  }
+  return doc.save();
+}
+
 export type Corner = 'bottom-center' | 'bottom-right' | 'bottom-left' | 'top-center' | 'top-right' | 'top-left';
 export interface NumberOpts { position: Corner; format: string; start: number; size: number; margin: number; skipFirst?: boolean }
 

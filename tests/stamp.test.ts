@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { formatNumber, pageNumbers, watermark } from '../src/lib/ops.ts';
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { formatNumber, imageWatermark, pageNumbers, watermark } from '../src/lib/ops.ts';
 
 async function blank(n: number) { const d = await PDFDocument.create(); for (let i = 0; i < n; i++) d.addPage([300, 400]); return d.save(); }
 async function texts(bytes: Uint8Array) {
@@ -44,4 +44,38 @@ test('stampImage draws the image only on the chosen pages', async () => {
   assert.equal(await ops(1), 0);
   assert.ok((await ops(2)) > 0);
   assert.equal(await ops(3), 0);
+});
+
+// 8x4 solid-red PNG and its JPEG conversion
+const PNG = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAAEUlEQVR4nGM4ISeHFTFQTwIAbv4ggUBHKgEAAAAASUVORK5CYII=', 'base64'));
+const JPG = Uint8Array.from(Buffer.from('/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAACKADAAQAAAABAAAABAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgABAAIAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8A+Q6KKK/Cz/VQ/9k=', 'base64'));
+/** Final matrix [a, b, c, d, x, y] of each image drawn on page 1 (pdf-lib emits translate, rotate and scale as separate cm ops). */
+async function images(bytes: Uint8Array) {
+  const ops = await (await (await getDocument({ data: bytes.slice() }).promise).getPage(1)).getOperatorList();
+  const out: number[][] = [], stack: number[][] = []; let m = [1, 0, 0, 1, 0, 0];
+  ops.fnArray.forEach((fn: number, i: number) => {
+    const [a, b, c, d, e, f] = ops.argsArray[i] ?? [];
+    if (fn === OPS.save) stack.push(m);
+    else if (fn === OPS.restore) m = stack.pop() ?? m;
+    else if (fn === OPS.transform) m = [a * m[0] + b * m[2], a * m[1] + b * m[3], c * m[0] + d * m[2], c * m[1] + d * m[3], e * m[0] + f * m[2] + m[4], e * m[1] + f * m[3] + m[5]];
+    else if (fn === OPS.paintImageXObject) out.push(m);
+  });
+  return out;
+}
+
+test('image watermark: PNG and JPG are placed at the centre and corners', async () => {
+  const src = await blank(2);
+  const place = async (position: any, image = PNG) => images(await imageWatermark(src, image, { opacity: 0.3, scale: 0.5, angle: 0, position }));
+  assert.deepEqual((await place('center'))[0].map(Math.round), [150, 0, 0, 75, 75, 163]);
+  assert.deepEqual((await place('top-right', JPG))[0].map(Math.round), [150, 0, 0, 75, 138, 313]);
+  assert.deepEqual((await place('bottom-left'))[0].slice(4).map(Math.round), [12, 12]);
+  assert.equal((await PDFDocument.load(await imageWatermark(src, PNG, { opacity: 0.3, scale: 0.5, angle: 30, position: 'center' }))).getPageCount(), 2);
+});
+
+test('image watermark: tiling repeats it across the page; rotation turns the matrix; bad files are rejected', async () => {
+  const src = await blank(1);
+  assert.ok((await images(await imageWatermark(src, PNG, { opacity: 0.2, scale: 0.3, angle: 0, position: 'tiled' }))).length > 6);
+  const [a, b] = (await images(await imageWatermark(src, PNG, { opacity: 0.2, scale: 0.5, angle: 90, position: 'center' })))[0];
+  assert.equal(Math.round(a), 0); assert.equal(Math.round(b), 150);
+  await assert.rejects(() => imageWatermark(src, new Uint8Array([1, 2, 3, 4]), { opacity: 1, scale: 0.5, angle: 0, position: 'center' }), /PNG or JPG/);
 });
