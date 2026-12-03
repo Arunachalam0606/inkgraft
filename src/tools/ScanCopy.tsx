@@ -1,7 +1,7 @@
 import { Dices } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented } from '../components/ui';
+import { Button, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, inputCls } from '../components/ui';
 import { BeforeAfter, FilterPanel, useFilterPages } from '../components/Filters';
 import { applyFilter } from '../lib/filters';
 import { PRESETS, scanLook, type PresetId, type ScanLook } from '../lib/scanLook';
@@ -111,23 +111,21 @@ export function ScanCopy() {
             {EFFECTS.map(({ key, label, max = 1, unit }) => (
               <label key={key} className="block text-[13px] text-muted">
                 {label} · {unit ? `${look[key].toFixed(1)}${unit}` : Math.round(look[key] * 100)}
-                <input type="range" min={0} max={max} step={max / 20} value={look[key]} onChange={(e) => tweak({ [key]: +e.target.value })} className="mt-1 w-full accent-[var(--accent)]" />
+                <input type="range" min={0} max={max} step={max / 20} value={look[key]} onChange={(e) => tweak({ [key]: +e.target.value })} className="mt-1 w-full" />
               </label>
             ))}
             <label className={`block text-[13px] text-muted ${look.mode === 'bw' ? 'opacity-40' : ''}`}>
               JPEG quality · {Math.round(quality * 100)}
-              <input type="range" min={0.4} max={0.95} step={0.05} value={quality} disabled={look.mode === 'bw'} onChange={(e) => { setQuality(+e.target.value); setPreset('custom'); }} className="mt-1 w-full accent-[var(--accent)]" />
+              <input type="range" min={0.4} max={0.95} step={0.05} value={quality} disabled={look.mode === 'bw'} onChange={(e) => { setQuality(+e.target.value); setPreset('custom'); }} className="mt-1 w-full" />
             </label>
           </div>
           <div className="flex items-end gap-2">
-            <label className="block text-[13px] text-muted">Seed
-              <input type="number" min={0} value={seed} onChange={(e) => setSeed(Math.max(0, Math.floor(+e.target.value) || 0))} className="mt-1 block w-28 rounded-xl border border-line-strong bg-bg px-3 py-2 text-[14px] text-fg outline-none focus:border-accent" />
-            </label>
+            <div className="w-32"><Field label="Seed"><input type="number" min={0} value={seed} onChange={(e) => setSeed(Math.max(0, Math.floor(+e.target.value) || 0))} className={inputCls} /></Field></div>
             <Button variant="ghost" onClick={() => setSeed(Math.floor(Math.random() * 1e6))}><Dices className="size-4" />Shuffle</Button>
           </div>
           <p className="rounded-xl bg-surface-2 p-3 text-[12.5px] text-muted">The copy is image-only, like a real scan: its text can’t be selected or searched. Tick below to add an invisible text layer (OCR, English, slower).</p>
           <label className="flex items-center gap-2 text-[13px]">
-            <input type="checkbox" checked={ocr} onChange={(e) => setOcr(e.target.checked)} className="accent-[var(--accent)]" />Keep searchable text
+            <input type="checkbox" checked={ocr} onChange={(e) => setOcr(e.target.checked)} />Keep searchable text
           </label>
           <Button busy={busy} onClick={run} className="w-full">Make scanned copy · {pages.length} page{pages.length > 1 ? 's' : ''}</Button>
           {status && <p aria-live="polite" className="text-[12px] text-muted">{status}</p>}

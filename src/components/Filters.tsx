@@ -100,14 +100,14 @@ export function FilterPanel({ page, filters, cur, onChange }: { page?: Img; filt
         {SLIDERS.map(({ key, label, min }) => (
           <label key={key} className="block text-[13px] text-muted">
             {label} · {Math.round(f[key] * 100)}
-            <input type="range" min={min} max={1} step={0.05} value={f[key]} onChange={(e) => set({ ...f, [key]: +e.target.value })} className="mt-1 w-full accent-[var(--accent)]" />
+            <input type="range" min={min} max={1} step={0.05} value={f[key]} onChange={(e) => set({ ...f, [key]: +e.target.value })} className="mt-1 w-full" />
           </label>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-4 text-[13px] text-muted">
         {filters.length > 1 && (
           <label className="inline-flex items-center gap-2">
-            <input type="checkbox" checked={same} onChange={(e) => { setSame(e.target.checked); if (e.target.checked) onChange(filters.map(() => f)); }} className="accent-[var(--accent)]" />
+            <input type="checkbox" checked={same} onChange={(e) => { setSame(e.target.checked); if (e.target.checked) onChange(filters.map(() => f)); }} />
             Same filter on every page
           </label>
         )}
