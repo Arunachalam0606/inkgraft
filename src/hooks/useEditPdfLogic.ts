@@ -134,7 +134,7 @@ const sampleBackgroundHex = (
   return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
 };
 
-const readImageAsPng = async (
+export const readImageAsPng = async (
   file: File,
 ): Promise<{ png: Uint8Array; url: string; width: number; height: number }> => {
   const bitmap = await createImageBitmap(file);
