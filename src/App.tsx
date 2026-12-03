@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { REPO_URL } from './lib/site';
 import { Menu, X } from 'lucide-react';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
@@ -69,8 +70,8 @@ export default function App() {
           </motion.div>
         </AnimatePresence>
         <footer className="border-t border-line px-6 py-8 text-[13px] text-faint sm:px-10">
-          inkgraft runs entirely in your browser — files are processed on your device and never uploaded. ·{' '}
-          <a className="underline decoration-line-strong underline-offset-4 hover:text-fg" href="https://github.com/Arunachalam0606/inkgraft" target="_blank" rel="noreferrer">Open source</a>
+          inkgraft runs entirely in your browser — files are processed on your device and never uploaded.{REPO_URL && <>{' '}·{' '}
+          <a className="underline decoration-line-strong underline-offset-4 hover:text-fg" href={REPO_URL} target="_blank" rel="noreferrer">Open source</a></>}
         </footer>
       </main>
 
