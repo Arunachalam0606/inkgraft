@@ -85,7 +85,7 @@ export function FilterPanel({ page, filters, cur, onChange }: { page?: Img; filt
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar" role="radiogroup" aria-label="Filter">
+      <div className="flex flex-wrap gap-2.5" role="radiogroup" aria-label="Filter">
         {FILTERS.map(({ id, label }, i) => (
           <button key={id} role="radio" aria-checked={f.id === id} onClick={() => set({ ...f, id })}
             className={`w-[76px] shrink-0 overflow-hidden rounded-lg border-2 text-left transition-colors ${f.id === id ? 'border-accent' : 'border-transparent hover:border-line-strong'}`}>
