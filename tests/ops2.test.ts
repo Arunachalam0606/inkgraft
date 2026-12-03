@@ -67,7 +67,15 @@ test('sizeReport adds up to the file size; splitBySize respects the limit', asyn
   const b = await doc(Array.from({ length: 6 }, (_, i) => `P${i}`));
   const r = await sizeReport(b);
   assert.equal(r.parts.images + r.parts.fonts + r.parts.content + r.parts.other, r.total);
-  const parts = await splitBySize(b, Math.ceil(b.length / 2));
+  const { parts, groups, oversized } = await splitBySize(b, Math.ceil(b.length / 2));
+  assert.deepEqual(groups.flat(), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(oversized, []);
   assert.ok(parts.length >= 2 && parts.every((p) => p.length <= Math.ceil(b.length / 2)));
   assert.equal((await Promise.all(parts.map(async (p) => (await PDFDocument.load(p)).getPageCount()))).reduce((a, c) => a + c, 0), 6);
+});
+
+test('splitBySize reports a single page larger than the limit', async () => {
+  const { parts, oversized } = await splitBySize(await doc(['a', 'b']), 10);
+  assert.equal(parts.length, 2);
+  assert.deepEqual(oversized, [0, 1]);
 });
