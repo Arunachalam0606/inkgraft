@@ -108,7 +108,7 @@ export const TOOLS: Tool[] = [
   t('privacy-scanner', 'Privacy Risk Scanner', 'Detect Aadhaar, PAN, card numbers & hidden metadata, and export a scrubbed PDF.', 'security', ShieldAlert, true, { keywords: 'pii privacy metadata scan' }),
 
   t('ai-summarize', 'AI PDF Summarizer', 'Summarize a PDF on your device — with your browser’s built-in AI when it has one, otherwise a private extractive summary.', 'ai', Sparkles, true, { keywords: 'summary summarise tldr key points abstract gemini nano' }),
-  t('ai-chat', 'Chat with PDF', 'Ask questions about a PDF and get answers with page citations — retrieved and answered on this device.', 'ai', MessageSquareText, false, { keywords: 'ask question qa search chatbot rag prompt' }),
+  t('ai-chat', 'Chat with PDF', 'Ask questions about a PDF and get answers with page citations — retrieved and answered on this device.', 'ai', MessageSquareText, true, { keywords: 'ask question qa search chatbot rag prompt' }),
 
   t('ocr', 'Searchable PDF (OCR)', 'Add a hidden text layer to scanned PDFs so you can search and copy.', 'smart', ScanSearch, true, { keywords: 'ocr text recognize searchable' }),
   t('compare', 'Compare PDFs', 'Compare two PDFs side-by-side with both visual pixel diff and line-by-line text diff.', 'smart', Columns2, true, { keywords: 'diff compare text visual' }),

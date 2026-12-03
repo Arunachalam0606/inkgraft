@@ -55,8 +55,8 @@ export interface Hit {
   score: number;
 }
 
-/** Okapi BM25 (k1 1.5, b 0.75). Passages sharing no term with the query are never returned. */
-export function search(index: Bm25Index, query: string, k = 4): Hit[] {
+/** Okapi BM25 (k1 1.5, b 0.75). Passages sharing no term with the query are never returned, nor ones scoring under `minRatio` of the best. */
+export function search(index: Bm25Index, query: string, k = 4, minRatio = 0.3): Hit[] {
   const terms = [...new Set(tokenize(query))];
   const N = index.passages.length;
   const hits: Hit[] = [];
@@ -71,7 +71,8 @@ export function search(index: Bm25Index, query: string, k = 4): Hit[] {
     }
     if (score > 0) hits.push({ passage, score });
   });
-  return hits.sort((a, b) => b.score - a.score || a.passage.id - b.passage.id).slice(0, k);
+  hits.sort((a, b) => b.score - a.score || a.passage.id - b.passage.id);
+  return hits.filter((h) => h.score >= hits[0].score * minRatio).slice(0, k);
 }
 
 export interface Segment { text: string; hit: boolean }

@@ -61,3 +61,11 @@ test('extractCitations reads [p.N] forms and ignores pages that were not supplie
   assert.deepEqual(extractCitations('Forty were hired [p.2]. Revenue grew [p. 1, p.3] and [page 9].', [1, 2, 3]), [2, 1, 3]);
   assert.deepEqual(extractCitations('No citations here, only [brackets] and 42.', [1, 2]), []);
 });
+
+test('search drops passages that only weakly match the best one', () => {
+  const index = buildIndex(chunkPages(pages));
+  const hits = search(index, 'engineers revenue');
+  assert.equal(hits[0].passage.page, 2);
+  assert.ok(hits.every((h) => h.score >= hits[0].score * 0.3));
+  assert.equal(search(index, 'engineers revenue', 4, 0).length, 3); // every passage with a shared term
+});

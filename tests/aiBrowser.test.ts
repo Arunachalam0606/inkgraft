@@ -44,6 +44,7 @@ test('summarizeWithSession maps then reduces when text exceeds the quota', async
 
 test('placeholder output from a model-less Chromium is rejected, not shown as a summary', async () => {
   assert.throws(() => checkOutput('Model not available in Chromium'), /no model/);
+  assert.throws(() => checkOutput('On-device model is not available in Chromium, this API is just echoing back the input:\nabc'), /no model/);
   assert.throws(() => checkOutput('   '), /no model/);
   assert.equal(checkOutput('A real summary.'), 'A real summary.');
   const stub: SummarizerSession = { destroy() {}, summarize: async () => 'Model not available in Chromium' };

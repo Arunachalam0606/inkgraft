@@ -78,9 +78,9 @@ export function createChatModel(api: LanguageModelApi, systemPrompt: string, o: 
   return api.create({ initialPrompts: [{ role: 'system', content: systemPrompt }], expectedInputs: LANG, expectedOutputs: LANG, monitor: monitor(o.onProgress), signal: o.signal });
 }
 
-/** Chromium builds without Google's model expose the API but answer with this placeholder as if it were a result. */
+/** Chromium builds without Google's model expose the API but answer with a placeholder ("Model not available…", or an echo of the prompt) as if it were a result. */
 export function checkOutput(out: string): string {
-  if (!out.trim() || /^model not available/i.test(out.trim())) throw new Error('this browser exposes the API but has no model installed');
+  if (!out.trim() || /^(on-device )?model (is )?not available/i.test(out.trim())) throw new Error('this browser exposes the API but has no model installed');
   return out;
 }
 
