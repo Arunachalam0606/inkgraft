@@ -27,6 +27,14 @@ export interface FontGlyph {
 
 export type FontProgramKind = 'FontFile' | 'FontFile2' | 'FontFile3' | null;
 
+/** What the embedded font program itself says about a code (e.g. read from pdf.js's converted font). */
+export interface FontProgramProbe {
+  /** does the program have a real glyph for this code? undefined = unknown */
+  has(code: number): boolean | undefined;
+  /** the program's own glyph name for this code (CFF charset / post table), if it has one */
+  glyphName?(code: number): string | undefined;
+}
+
 export interface PdfFontModel {
   id: string;
   subtype: string;
@@ -267,8 +275,14 @@ function standardFor(name: string, bold: boolean, italic: boolean): StandardFont
 
 // ---------- font model ----------
 
-/** Build the decode/encode model for a font dictionary. `id` identifies the font across pages (its ref). */
-export function readPdfFont(ctx: PDFContext, dict: PDFDict, id: string): PdfFontModel {
+const nfkc = (s: string) => s.normalize('NFKC');
+
+/**
+ * Build the decode/encode model for a font dictionary. `id` identifies the font across pages (its ref).
+ * Encoding is glyph-exact: a code is only ever emitted for a character when the glyph it draws *is* that
+ * character (by glyph name when the font tells us, else by ToUnicode) and the glyph exists in the program.
+ */
+export function readPdfFont(ctx: PDFContext, dict: PDFDict, id: string, probe?: FontProgramProbe): PdfFontModel {
   const subtype = nameOf(ctx, dict, 'Subtype') ?? 'Type1';
   const baseFont = nameOf(ctx, dict, 'BaseFont') ?? nameOf(ctx, dict, 'Name') ?? id;
   const descendant = subtype === 'Type0' ? firstDescendant(ctx, dict) : undefined;
@@ -306,14 +320,20 @@ export function readPdfFont(ctx: PDFContext, dict: PDFDict, id: string): PdfFont
       encName !== 'Identity-H' ? `encoding ${encName ?? 'embedded CMap'} is not supported` :
       !toUni ? 'font has no ToUnicode map' : undefined;
     const uniMap = toUni?.map ?? new Map<number, string>();
+    const unicodeOf = (cid: number) => {
+      const tu = (uniMap.get(cid) ?? '').normalize('NFC');
+      const named = glyphNameToUnicode(probe?.glyphName?.(cid) ?? '');
+      return named && nfkc(named) !== nfkc(tu) ? named : tu;
+    };
     const glyph = (cid: number): FontGlyph => ({
-      bytes: Uint8Array.of(cid >> 8, cid & 0xff), code: cid, unicode: (uniMap.get(cid) ?? '').normalize('NFC'), width: widths.get(cid) ?? dw,
+      bytes: Uint8Array.of(cid >> 8, cid & 0xff), code: cid, unicode: unicodeOf(cid), width: widths.get(cid) ?? dw,
     });
     const rev = new Map<string, number>();
     [...uniMap.keys()].sort((a, b) => a - b).forEach((cid) => {
-      const u = uniMap.get(cid)!.normalize('NFC');
-      // a glyph with zero width that is not a space is almost always absent from a subset
-      if (!rev.has(u) && ((widths.get(cid) ?? dw) > 0 || /\s/.test(u))) rev.set(u, cid);
+      const u = unicodeOf(cid);
+      // a zero-width glyph that is not a space is almost always absent from a subset
+      const exists = probe?.has(cid) ?? ((widths.get(cid) ?? dw) > 0 || /\s/.test(u));
+      if (u && !rev.has(u) && exists) rev.set(u, cid);
     });
     return {
       ...common, twoByte: true, unsupported,
@@ -360,10 +380,21 @@ export function readPdfFont(ctx: PDFContext, dict: PDFDict, id: string): PdfFont
     if (stdMetrics) return stdMetrics.getWidthOfGlyph(names.get(code) ?? '') ?? 0;
     return missingWidth * wScale;
   };
-  const unicodeOf = (code: number) => (toUni?.map.get(code) ?? glyphNameToUnicode(names.get(code) ?? '')).normalize('NFC');
+  // Which glyph does a code draw? Glyph names are authoritative except in symbolic TrueType (cmap (3,0) decides).
+  const trustNames = subtype !== 'TrueType' || !symbolic || !program;
+  const glyphNameFor = (code: number) =>
+    probe?.glyphName?.(code) || (trustNames && (diffCodes.has(code) || base !== 'none') ? names.get(code) ?? '' : '');
+  const unicodeOf = (code: number) => {
+    const tu = (toUni?.map.get(code) ?? '').normalize('NFC');
+    const named = glyphNameToUnicode(glyphNameFor(code)).normalize('NFC');
+    // a ToUnicode that disagrees with the glyph's own name is wrong for editing: we edit what is drawn
+    return named && tu && nfkc(named) === nfkc(tu) ? tu : named || tu;
+  };
   const present = (code: number): boolean => {
     const u = unicodeOf(code);
     if (!u) return false;
+    const known = probe?.has(code);
+    if (known !== undefined) return known;
     if (isType3) return !!charProcs?.get(PDFName.of(names.get(code) ?? ''));
     if (!program) return !builtinSymbol || !!toUni?.map.has(code); // viewer supplies every glyph of a non-embedded font
     if (toUni && toUni.map.size && !toUni.map.has(code)) return false;
@@ -371,10 +402,17 @@ export function readPdfFont(ctx: PDFContext, dict: PDFDict, id: string): PdfFont
     return widthOf(code) > 0 || /\s/.test(u);
   };
   const glyph = (code: number): FontGlyph => ({ bytes: Uint8Array.of(code), code, unicode: unicodeOf(code), width: widthOf(code) });
+  // prefer codes whose glyph name is exactly the character, then ToUnicode-only codes, then variants (".sc", ".alt")
+  const rank = (c: number) => {
+    const n = glyphNameFor(c);
+    return !n ? 1 : n.includes('.') ? 2 : 0;
+  };
   const rev = new Map<string, number>();
   for (let c = 0; c < 256; c++) {
     const u = unicodeOf(c);
-    if (u && !rev.has(u) && present(c)) rev.set(u, c);
+    if (!u || !present(c)) continue;
+    const prev = rev.get(u);
+    if (prev === undefined || rank(c) < rank(prev)) rev.set(u, c);
   }
   const unsupported = builtinSymbol && !toUni ? 'symbol font without a Unicode map' : rev.size === 0 ? 'font has no Unicode mapping' : undefined;
   return {

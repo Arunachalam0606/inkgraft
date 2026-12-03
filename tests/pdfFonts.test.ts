@@ -97,3 +97,32 @@ test('glyph names map to Unicode, font names are cleaned', () => {
   assert.equal(cleanFontName('ABCDEF+Calibri-Bold'), 'Calibri Bold');
   assert.equal(cleanFontName('TimesNewRomanPS-BoldMT'), 'Times New Roman Bold');
 });
+
+test('regression: neighbouring Differences codes for "o" and "zero" never swap ("4\'0\\"ft." stays a zero)', async () => {
+  const doc = await PDFDocument.create();
+  const ctx = doc.context;
+  const font = (differences: unknown[], cmap: string) =>
+    readPdfFont(ctx, ctx.obj({
+      Type: 'Font', Subtype: 'Type1', BaseFont: 'QWERTY+Georgia', FirstChar: 48, Widths: [560, 610],
+      Encoding: { Type: 'Encoding', Differences: differences },
+      FontDescriptor: { Type: 'FontDescriptor', Flags: 34, FontFile3: ctx.stream(new Uint8Array(4)) },
+      // a sloppy producer's ToUnicode that labels the "o" glyph as zero
+      ToUnicode: ctx.register(ctx.stream(latin1(`1 begincodespacerange <00> <FF> endcodespacerange ${cmap} endcmap`))),
+    }) as PDFDict, 'x');
+
+  const both = font([48, 'o', 'zero'], '2 beginbfchar <30> <0030> <31> <0030> endbfchar');
+  assert.equal(both.encodeChar('0')?.code, 49, 'typing 0 must use the zero glyph');
+  assert.equal(both.encodeChar('o')?.code, 48);
+  assert.deepEqual(both.decode(Uint8Array.of(48, 49)).map((g) => g.unicode), ['o', '0'], 'decode what is drawn');
+
+  const onlyO = font([48, 'o'], '1 beginbfchar <30> <0030> endbfchar');
+  assert.equal(onlyO.encodeChar('0'), null, 'no zero glyph: must go to the missing-glyph flow, never "o"');
+
+  // the embedded program is the final word on which glyphs exist
+  const probed = readPdfFont(ctx, ctx.obj({
+    Type: 'Font', Subtype: 'Type1', BaseFont: 'QWERTY+Georgia', FirstChar: 48, Widths: [560, 610],
+    Encoding: { Type: 'Encoding', Differences: [48, 'o', 'zero'] },
+    FontDescriptor: { Type: 'FontDescriptor', Flags: 34, FontFile3: ctx.stream(new Uint8Array(4)) },
+  }) as PDFDict, 'y', { has: (code) => code !== 49 });
+  assert.equal(probed.encodeChar('0'), null);
+});
