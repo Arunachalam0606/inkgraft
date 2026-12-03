@@ -7,6 +7,7 @@ import { OPS, getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { latin1 } from '../src/lib/pdfContent.ts';
 import { analyzePageText, applyTextEdits, readPageContent, type ItemEdit } from '../src/lib/pdfTextEdit.ts';
+import { fileContains } from './fileScan.ts';
 
 const LIBERATION = readFileSync('node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf');
 
@@ -203,4 +204,45 @@ test('inspector styles are written natively: size, colour, opacity, spacing, ali
   assert.equal(again.text, 'Styled line');
   assert.ok(Math.abs(again.size - 18) < 1e-6);
   assert.equal(again.color, '#cc0000');
+});
+
+test('deleted/replaced text leaves the whole file: no orphaned streams, no /ActualText copies', async () => {
+  const bytes = await samplePdf();
+  const items = await itemsOf(bytes);
+  const out = await edit(bytes, {
+    [items.find((i) => i.text === 'Annual Report 2026')!.id]: { text: 'Annual Report 2027' },
+    [items.find((i) => i.text === 'CODE_REF')!.id]: { text: '' },
+  });
+  assert.ok(await fileContains(bytes, 'CODE_REF'), 'precondition: the original file has it');
+  assert.equal(await fileContains(out.bytes, 'CODE_REF'), null);
+  assert.equal(await fileContains(out.bytes, 'Annual Report 2026'), null);
+
+  // tagged content: the marked-content /ActualText would keep a copy of the deleted words
+  const tagged = await rawPage(
+    ['/Span <</ActualText (SECRET-42) /MCID 0>> BDC BT /F1 12 Tf 72 500 Td (SECRET-42) Tj ET EMC', 'BT /F1 12 Tf 72 400 Td (Public line) Tj ET'],
+    { F1: StandardFonts.Helvetica },
+  );
+  assert.ok(await fileContains(tagged, 'SECRET-42'));
+  const secret = (await itemsOf(tagged)).find((i) => i.text === 'SECRET-42')!;
+  const cleaned = await edit(tagged, { [secret.id]: { text: '' } });
+  assert.equal(await fileContains(cleaned.bytes, 'SECRET-42'), null);
+  assert.ok((await pdfjsText(cleaned.bytes)).text.includes('Public line'));
+  assert.match(await rawContent(cleaned.bytes), /\/Span <<\/MCID 0>> BDC/, 'structure kept, text copy dropped');
+});
+
+test('a content stream shared with another page is kept for that page', async () => {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const ctx = doc.context;
+  const shared = ctx.register(ctx.flateStream(latin1('BT /F1 14 Tf 72 700 Td (Shared header) Tj ET')));
+  for (let i = 0; i < 2; i++) {
+    const page = doc.addPage([400, 800]);
+    page.node.normalizedEntries().Font.set(PDFName.of('F1'), font.ref);
+    page.node.set(PDFName.of('Contents'), shared);
+  }
+  const bytes = await doc.save();
+  const [item] = await itemsOf(bytes, 0);
+  const out = await edit(bytes, { [item.id]: { text: 'Edited header' } });
+  assert.ok((await pdfjsText(out.bytes, 1)).text.includes('Edited header'));
+  assert.ok((await pdfjsText(out.bytes, 2)).text.includes('Shared header'), 'page 2 still uses the shared stream');
 });

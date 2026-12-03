@@ -1,6 +1,6 @@
 // True in-place text editing: interpret a page's content stream, group show operators into editable lines,
 // and rewrite those operators (never cover them) when the user edits, restyles or deletes text. Pure: no DOM.
-import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, type PDFContext, type PDFDocument, type PDFPage } from '@cantoo/pdf-lib';
+import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream, type PDFContext, type PDFDocument, type PDFObject, type PDFPage } from '@cantoo/pdf-lib';
 
 import { fmtNum, hexString, latin1, nameToken, parseContent, serializeOp, type ContentOp, type PdfStr, type PdfValue } from './pdfContent.ts';
 import { readPdfFont, streamBytes, type FontGlyph, type FontProgramProbe, type PdfFontModel } from './pdfFonts.ts';
@@ -39,6 +39,8 @@ interface ShowOp {
   advance: number;
   /** operators that must survive a rewrite (`'` → T*, `"` → Tw Tc T*) */
   prefix: string;
+  /** enclosing BDC operators whose inline properties carry a text copy (/ActualText, /Alt, /E) */
+  marked: number[];
 }
 
 interface Element {
@@ -93,6 +95,7 @@ export interface PageTextAnalysis {
   ops: ContentOp[];
 }
 
+const TEXT_COPY_KEYS = ['ActualText', 'Alt', 'E'];
 const isStr = (v: PdfValue): v is PdfStr => !!v && typeof v === 'object' && !Array.isArray(v) && v.type === 'string';
 const num = (v: PdfValue | undefined, d = 0) => (typeof v === 'number' ? v : d);
 const hex2 = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0');
@@ -169,6 +172,8 @@ export function analyzePageText(
   let tm: Mat = IDENTITY;
   let tlm: Mat = IDENTITY;
   const shows: ShowOp[] = [];
+  // marked-content nesting; entries are BDC op indexes with a text copy in their properties, or -1
+  const mc: number[] = [];
 
   const nextLine = (tx: number, ty: number) => { tlm = mul([1, 0, 0, 1, tx, ty], tlm); tm = tlm; };
   const show = (index: number, parts: PdfValue[], prefix: string) => {
@@ -186,7 +191,7 @@ export function analyzePageText(
         x += adv;
       }
     }
-    shows.push({ index, font, state: { ...gs }, tm, tlm, m: mul(tm, gs.ctm), glyphs, advance: x, prefix });
+    shows.push({ index, font, state: { ...gs }, tm, tlm, m: mul(tm, gs.ctm), glyphs, advance: x, prefix, marked: mc.filter((k) => k >= 0) });
     tm = mul(translate(x), tm);
   };
 
@@ -212,6 +217,15 @@ export function analyzePageText(
         break;
       }
       case 'BT': tm = IDENTITY; tlm = IDENTITY; break;
+      case 'BMC': mc.push(-1); break;
+      case 'BDC': {
+        const props = a[1];
+        const copy = props && typeof props === 'object' && !Array.isArray(props) && props.type === 'dict' &&
+          TEXT_COPY_KEYS.some((k) => props.entries.has(k));
+        mc.push(copy ? i : -1);
+        break;
+      }
+      case 'EMC': mc.pop(); break;
       case 'Tf': gs.fontKey = (a[0] as { name?: string })?.name ?? ''; gs.size = num(a[1]); break;
       case 'Tc': gs.tc = num(a[0]); break;
       case 'Tw': gs.tw = num(a[0]); break;
@@ -583,6 +597,8 @@ export function rewritePageText(
   analysis: PageTextAnalysis,
   edits: Map<string, ItemEdit>,
   fontFor?: (item: TextRunItem, missing: string[]) => ReplacementFont | null,
+  /** collect replaced stream refs here instead of dropping them now (for batching across pages) */
+  orphans?: PDFRef[],
 ): EditOutcome[] {
   const ctx = doc.context;
   const pageIndex = analysis.page - 1;
@@ -652,14 +668,26 @@ export function rewritePageText(
   }
   for (const op of added.keys()) touched.set(op.index, op);
 
-  const pieces: Uint8Array[] = [];
-  let at = 0;
-  for (const op of [...touched.values()].sort((p, q) => p.index - q.index)) {
-    const range = analysis.ops[op.index];
+  // replacement text per operator index: rewritten show operators, plus marked-content properties around them
+  // stripped of their copies of the old text (/ActualText etc. would otherwise keep it extractable)
+  const replaced = new Map<number, string>();
+  for (const op of touched.values()) {
     const kept: Placed[] = op.glyphs
       .filter((_, gi) => !removed.has(`${op.index}:${gi}`))
       .map((g) => ({ bytes: g.bytes, width: g.width, x: g.x, style: null }));
-    pieces.push(analysis.content.subarray(at, range.start), latin1(emitOp(op, [...kept, ...(added.get(op) ?? [])])));
+    replaced.set(op.index, emitOp(op, [...kept, ...(added.get(op) ?? [])]));
+    for (const bdc of op.marked) {
+      const [tag, props] = analysis.ops[bdc].args;
+      if (!props || typeof props !== 'object' || Array.isArray(props) || props.type !== 'dict') continue;
+      const entries = new Map([...props.entries].filter(([k]) => !TEXT_COPY_KEYS.includes(k)));
+      replaced.set(bdc, serializeOp('BDC', [tag, { type: 'dict', entries }]));
+    }
+  }
+  const pieces: Uint8Array[] = [];
+  let at = 0;
+  for (const index of [...replaced.keys()].sort((p, q) => p - q)) {
+    const range = analysis.ops[index];
+    pieces.push(analysis.content.subarray(at, range.start), latin1(replaced.get(index)!));
     at = range.end;
   }
   pieces.push(analysis.content.subarray(at));
@@ -668,8 +696,38 @@ export function rewritePageText(
   let o = 0;
   for (const p of pieces) { bytes.set(p, o); o += p.length; }
 
-  doc.getPage(pageIndex).node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(bytes)));
+  const node = doc.getPage(pageIndex).node;
+  const old = node.get(PDFName.of('Contents'));
+  node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(bytes)));
+  // the replaced streams still hold the old text: unlinked objects are still written by pdf-lib, so drop them
+  const candidates: PDFRef[] = [];
+  const oldResolved = old instanceof PDFRef ? (candidates.push(old), ctx.lookup(old)) : old;
+  if (oldResolved instanceof PDFArray) oldResolved.asArray().forEach((x) => x instanceof PDFRef && candidates.push(x));
+  if (orphans) orphans.push(...candidates);
+  else dropOrphans(doc, candidates);
   return outcomes;
+}
+
+function collectRefs(obj: PDFObject | undefined, into: Set<string>) {
+  if (obj instanceof PDFRef) into.add(obj.toString());
+  else if (obj instanceof PDFArray) obj.asArray().forEach((x) => collectRefs(x, into));
+  else if (obj instanceof PDFDict) obj.values().forEach((x) => collectRefs(x, into));
+  else if (obj instanceof PDFStream) collectRefs(obj.dict, into);
+}
+
+/**
+ * Delete objects (old content streams) that nothing references any more. Streams shared with another page or
+ * a Form XObject stay, because something still points at them.
+ */
+export function dropOrphans(doc: PDFDocument, candidates: PDFRef[]) {
+  if (!candidates.length) return;
+  const ctx = doc.context;
+  const drop = new Set(candidates.map(String));
+  const used = new Set<string>();
+  for (const [ref, obj] of ctx.enumerateIndirectObjects()) if (!drop.has(ref.toString())) collectRefs(obj, used);
+  collectRefs(ctx.trailerInfo.Root, used);
+  collectRefs(ctx.trailerInfo.Info, used);
+  for (const ref of candidates) if (!used.has(ref.toString())) ctx.delete(ref);
 }
 
 function resources(doc: PDFDocument, pageIndex: number, kind: string): PDFDict {
@@ -722,10 +780,12 @@ export async function applyTextEdits(
   }
   const cache = new Map<string, PdfFontModel>();
   const outcomes: EditOutcome[] = [];
+  const orphans: PDFRef[] = [];
   for (const [page, list] of byPage) {
     if (page > doc.getPageCount()) continue;
     const analysis = analyzePageText(doc, page - 1, cache, probes);
-    outcomes.push(...rewritePageText(doc, analysis, list, fontFor && ((item, missing) => fontFor(page, item, missing))));
+    outcomes.push(...rewritePageText(doc, analysis, list, fontFor && ((item, missing) => fontFor(page, item, missing)), orphans));
   }
+  dropOrphans(doc, orphans);
   return outcomes;
 }

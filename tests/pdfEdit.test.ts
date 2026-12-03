@@ -12,6 +12,7 @@ import {
   extractPageTextItems,
 } from '../src/lib/pdfEdit.ts';
 import { analyzePageText, readPageContent } from '../src/lib/pdfTextEdit.ts';
+import { fileContains } from './fileScan.ts';
 
 // Minimal valid 1x1 red PNG
 const TINY_PNG = Uint8Array.from([
@@ -107,7 +108,7 @@ test('applyInPlaceEdits removes replaced/deleted text from the file (no cover bo
   const hex = (t: string) => [...t].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
   for (const gone of ['Annual Report 2026', 'CODE_REF']) {
     assert.ok(!raw.includes(gone), `${gone} left in the content stream`);
-    assert.ok(!raw.toLowerCase().replace(/\s/g, '').includes(hex(gone)), `${gone} left in the content stream (hex)`);
+    assert.ok(!raw.toLowerCase().replace(/\s/g, '').includes(hex(gone)), `${gone} left in the content stream (hex)`);    assert.equal(await fileContains(editedBytes, gone), null, `${gone} left somewhere in the file`);
   }
   assert.ok(!/\bre\b/.test(raw), 'no rectangles painted over text');
 });
