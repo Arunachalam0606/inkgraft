@@ -78,6 +78,12 @@ export function createChatModel(api: LanguageModelApi, systemPrompt: string, o: 
   return api.create({ initialPrompts: [{ role: 'system', content: systemPrompt }], expectedInputs: LANG, expectedOutputs: LANG, monitor: monitor(o.onProgress), signal: o.signal });
 }
 
+/** Chromium builds without Google's model expose the API but answer with this placeholder as if it were a result. */
+export function checkOutput(out: string): string {
+  if (!out.trim() || /^model not available/i.test(out.trim())) throw new Error('this browser exposes the API but has no model installed');
+  return out;
+}
+
 /**
  * Summarize any length of text with one session. Input beyond the model's quota is split on sentence boundaries,
  * each piece is summarized (map), and the joined pieces are summarized again (reduce) until it fits.
@@ -87,13 +93,13 @@ export async function summarizeWithSession(session: SummarizerSession, text: str
   let current = text;
   for (let round = 0; round < 4; round++) {
     const parts = chunkText(current, maxChars);
-    if (parts.length <= 1) return session.summarize(parts[0] ?? current, { signal: o.signal });
+    if (parts.length <= 1) return checkOutput(await session.summarize(parts[0] ?? current, { signal: o.signal }));
     const out: string[] = [];
     for (const [i, part] of parts.entries()) {
       o.onStep?.(i, parts.length);
-      out.push(await session.summarize(part, { signal: o.signal }));
+      out.push(checkOutput(await session.summarize(part, { signal: o.signal })));
     }
     current = out.join('\n\n');
   }
-  return session.summarize(current.slice(0, maxChars), { signal: o.signal }); // pathological: still too long after 4 rounds
+  return checkOutput(await session.summarize(current.slice(0, maxChars), { signal: o.signal })); // pathological: still too long after 4 rounds
 }

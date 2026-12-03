@@ -34,6 +34,7 @@ export const TOOL_UI: Record<string, LazyExoticComponent<ComponentType>> = {
   'n-up': lazy(() => import('./Batch2').then((m) => ({ default: m.NUp }))),
   'flip': lazy(() => import('./Batch2').then((m) => ({ default: m.Flip }))),
   'interleave': lazy(() => import('./Batch2').then((m) => ({ default: m.Interleave }))),
+  'ai-summarize': lazy(() => import('./AiSummarize')),
   merge: lazy(() => import('./Merge')),
   ocr: lazy(() => import('./Ocr')),
   sign: lazy(() => import('./Sign')),

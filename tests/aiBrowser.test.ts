@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getLanguageModel, getSummarizer, summarizeWithSession, summarizerAvailability, type AiHost, type SummarizerSession } from '../src/lib/aiBrowser.ts';
+import { checkOutput, getLanguageModel, getSummarizer, summarizeWithSession, summarizerAvailability, type AiHost, type SummarizerSession } from '../src/lib/aiBrowser.ts';
 
 test('nothing is detected when the APIs are absent (Node, Firefox, Safari)', async () => {
   assert.equal(getSummarizer({}), undefined);
@@ -40,4 +40,12 @@ test('summarizeWithSession maps then reduces when text exceeds the quota', async
   assert.match(out, /^S\(\d+\)$/);
   const short = await summarizeWithSession({ ...session, summarize: async (t) => t.toUpperCase() }, 'Hello there.');
   assert.equal(short, 'HELLO THERE.');
+});
+
+test('placeholder output from a model-less Chromium is rejected, not shown as a summary', async () => {
+  assert.throws(() => checkOutput('Model not available in Chromium'), /no model/);
+  assert.throws(() => checkOutput('   '), /no model/);
+  assert.equal(checkOutput('A real summary.'), 'A real summary.');
+  const stub: SummarizerSession = { destroy() {}, summarize: async () => 'Model not available in Chromium' };
+  await assert.rejects(summarizeWithSession(stub, 'Some text to summarise. More text here.'), /no model/);
 });
