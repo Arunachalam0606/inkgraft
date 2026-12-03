@@ -105,7 +105,7 @@ export const TOOLS: Tool[] = [
   t('encrypt', 'Protect PDF', 'Lock a PDF with a password using strong encryption.', 'security', Lock, true, { keywords: 'password encrypt secure' }),
   t('unlock', 'Remove Password', 'Remove the password from a PDF you can open.', 'security', KeyRound, true, { keywords: 'decrypt unlock password' }),
   t('unlock-restrictions', 'Unlock PDF', 'Remove printing, copying and editing restrictions from a PDF that opens without a password.', 'security', LockOpen, true, { keywords: 'restrictions permissions owner password print copy edit' }),
-  t('fingerprint', 'File Fingerprint', 'SHA-256 and SHA-1 hashes to check a file is unchanged.', 'security', Fingerprint, true),
+  t('fingerprint', 'File Fingerprint', 'SHA-256, SHA-512, SHA-1 and MD5 hashes to check a file is unchanged.', 'security', Fingerprint, true),
   t('auto-redact', 'Auto-Redact PII', 'Find and remove Aadhaar, PAN, card numbers, emails and phones.', 'security', ShieldCheck, true),
   t('redaction-checker', 'Redaction Checker', 'Check whether blacked-out text in a PDF is really gone or still recoverable.', 'security', FileCheck2, true, { keywords: 'redact verify audit' }),
   t('privacy-scanner', 'Privacy Risk Scanner', 'Detect Aadhaar, PAN, card numbers & hidden metadata, and export a scrubbed PDF.', 'security', ShieldAlert, true, { keywords: 'pii privacy metadata scan' }),
