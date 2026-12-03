@@ -8,7 +8,7 @@
  * Shape lock: actions are pills, cards round at 20, fields at 10.
  */
 @theme {
-  --font-sans: 'Host Grotesk Variable', system-ui, sans-serif;
+  --font-sans: 'Host Grotesk Variable', system-ui, 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Arabic', 'Noto Sans Hebrew', 'Noto Sans CJK SC', 'Noto Sans JP', sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace;
   --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
 

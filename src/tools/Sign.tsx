@@ -134,7 +134,7 @@ export default function Sign() {
             : <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Type your name" aria-label="Your name" className={inputCls} />}
           {mode === 'type' && sig && <div className="grid h-24 place-items-center rounded-xl bg-white p-3"><img src={sig.url} alt="Typed signature" className="max-h-full" /></div>}
           <Group label="Ink"><Segmented id="sig-ink" value={ink} onChange={setInk} options={[{ value: 'black', label: 'Black' }, { value: 'blue', label: 'Blue' }]} /></Group>
-          <Button variant="ghost" disabled={!sig} onClick={place} className="w-full"><Plus className="size-4" />Place on page {page}</Button>
+          <Button variant="secondary" disabled={!sig} onClick={place} className="w-full"><Plus className="size-4" />Place on page {page}</Button>
           <Button busy={busy} disabled={!sig || !placed.length} onClick={save} className="w-full">Sign & download</Button>
           <p className="text-[12px] text-faint">A picture of your signature is added to the page. It isn’t a certificate-based digital signature.</p>
         </div>

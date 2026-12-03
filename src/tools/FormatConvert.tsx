@@ -344,7 +344,7 @@ export function PdfToHtml() {
 
         <div className="ml-auto flex flex-wrap gap-2">
           <Button
-            variant="ghost"
+            variant="secondary"
             disabled={!html || busy}
             onClick={async () => {
               if (!html) return;

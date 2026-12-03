@@ -62,7 +62,7 @@ function CopyButton({ value, label = 'Copy code' }: { value: string; label?: str
     setTimeout(() => setCopied(false), 1800);
   };
   return (
-    <Button variant="ghost" onClick={() => void copy()} className="px-3.5 py-1.5 text-[12.5px]">
+    <Button variant="secondary" onClick={() => void copy()} className="px-3.5 py-1.5 text-[12.5px]">
       {copied ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
       {copied ? 'Copied' : label}
     </Button>
@@ -780,15 +780,15 @@ export function CollabWhiteboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button variant="ghost" onClick={handleUndo} disabled={strokes.length === 0} className="px-3 py-1.5 text-[12.5px]">
+          <Button variant="secondary" onClick={handleUndo} disabled={strokes.length === 0} className="px-3 py-1.5 text-[12.5px]">
             <Undo2 className="size-3.5" />
             Undo
           </Button>
-          <Button variant="ghost" onClick={handleClear} disabled={strokes.length === 0} className="px-3 py-1.5 text-[12.5px]">
+          <Button variant="secondary" onClick={handleClear} disabled={strokes.length === 0} className="px-3 py-1.5 text-[12.5px]">
             <Trash2 className="size-3.5" />
             Clear
           </Button>
-          <Button variant="ghost" onClick={() => bgFileRef.current?.click()} className="px-3 py-1.5 text-[12.5px]">
+          <Button variant="secondary" onClick={() => bgFileRef.current?.click()} className="px-3 py-1.5 text-[12.5px]">
             <ImagePlus className="size-3.5" />
             Background
           </Button>
@@ -804,7 +804,7 @@ export function CollabWhiteboard() {
             }}
           />
           <Button
-            variant="ghost"
+            variant="secondary"
             onClick={() => setShowSync((s) => !s)}
             className="px-3 py-1.5 text-[12.5px]"
           >
@@ -915,7 +915,7 @@ export function CollabWhiteboard() {
 
       {/* Export bar */}
       <div className="flex flex-wrap items-center justify-end gap-3">
-        <Button variant="ghost" onClick={() => void exportPng()}>
+        <Button variant="secondary" onClick={() => void exportPng()}>
           <Download className="size-4" />
           Export PNG
         </Button>

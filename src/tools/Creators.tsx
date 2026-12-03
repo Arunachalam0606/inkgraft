@@ -333,13 +333,13 @@ export function CreatePdf() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="ghost" onClick={() => addBlock('h1')}><Plus className="size-3.5" />H1</Button>
-          <Button variant="ghost" onClick={() => addBlock('h2')}><Plus className="size-3.5" />H2</Button>
-          <Button variant="ghost" onClick={() => addBlock('p')}><Plus className="size-3.5" />Paragraph</Button>
-          <Button variant="ghost" onClick={() => addBlock('bullets')}><Plus className="size-3.5" />Bullets</Button>
-          <Button variant="ghost" onClick={() => addBlock('quote')}><Plus className="size-3.5" />Quote</Button>
-          <Button variant="ghost" onClick={() => addBlock('hr')}><Plus className="size-3.5" />Divider</Button>
-          <Button variant="ghost" onClick={() => imgInput.current?.click()}>
+          <Button variant="secondary" onClick={() => addBlock('h1')}><Plus className="size-3.5" />H1</Button>
+          <Button variant="secondary" onClick={() => addBlock('h2')}><Plus className="size-3.5" />H2</Button>
+          <Button variant="secondary" onClick={() => addBlock('p')}><Plus className="size-3.5" />Paragraph</Button>
+          <Button variant="secondary" onClick={() => addBlock('bullets')}><Plus className="size-3.5" />Bullets</Button>
+          <Button variant="secondary" onClick={() => addBlock('quote')}><Plus className="size-3.5" />Quote</Button>
+          <Button variant="secondary" onClick={() => addBlock('hr')}><Plus className="size-3.5" />Divider</Button>
+          <Button variant="secondary" onClick={() => imgInput.current?.click()}>
             <ImagePlus className="size-3.5" />Image
           </Button>
           <input
@@ -864,7 +864,7 @@ export function ResumeBuilder() {
           </Group>
 
           <div className="ml-auto flex flex-wrap gap-2">
-            <Button variant="ghost" onClick={exportTex}>Export .tex</Button>
+            <Button variant="secondary" onClick={exportTex}>Export .tex</Button>
             <Button busy={busy} onClick={exportPdf}>Export PDF</Button>
           </div>
         </div>
@@ -910,7 +910,7 @@ export function ResumeBuilder() {
           <div className="flex items-center justify-between">
             <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Experience</h3>
             <Button
-              variant="ghost"
+              variant="secondary"
               onClick={() =>
                 setData({
                   ...data,
@@ -995,7 +995,7 @@ export function ResumeBuilder() {
           <div className="flex items-center justify-between">
             <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Education</h3>
             <Button
-              variant="ghost"
+              variant="secondary"
               onClick={() =>
                 setData({
                   ...data,

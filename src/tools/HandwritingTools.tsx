@@ -258,7 +258,7 @@ export function PdfToHandwriting() {
               Import text from a PDF or type below
             </span>
             <Button
-              variant="ghost"
+              variant="secondary"
               busy={extracting}
               onClick={() => fileInputRef.current?.click()}
               className="px-3.5 py-1.5 text-[13px]"

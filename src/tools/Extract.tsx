@@ -41,7 +41,7 @@ export function ExtractText() {
         <>
           <div className="mt-6 flex flex-wrap gap-2">
             <Button onClick={() => download(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseName(pdf.file.name)}.txt`, 'text/plain')}>Download .txt</Button>
-            <Button variant="ghost" onClick={async () => { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Copy className="size-4" />{copied ? 'Copied' : 'Copy all'}</Button>
+            <Button variant="secondary" onClick={async () => { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Copy className="size-4" />{copied ? 'Copied' : 'Copy all'}</Button>
             <span className="ml-auto self-center text-[13px] text-faint">{text.split(/\s+/).filter(Boolean).length.toLocaleString()} words</span>
           </div>
           <motion.pre initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-4 max-h-[60vh] overflow-auto rounded-2xl border border-line bg-bg p-5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-muted">{text}</motion.pre>
@@ -166,7 +166,7 @@ export function PdfToAudio() {
         <Group label={`Speed · ${rate}×`}><Segmented id="rate" value={rate} onChange={setRate} options={[0.8, 1, 1.25, 1.5].map((r) => ({ value: r, label: `${r}×` }))} /></Group>
         <div className="flex items-center gap-2">
           {state === 'playing' ? <Button onClick={() => { speechSynthesis.pause(); setState('paused'); }}><Pause className="size-4" />Pause</Button> : <Button onClick={play}><Play className="size-4" />{state === 'paused' ? 'Resume' : `Read from page ${page}`}</Button>}
-          <Button variant="ghost" disabled={state === 'idle'} onClick={() => { stop.current = true; speechSynthesis.cancel(); setState('idle'); }}><Square className="size-4" />Stop</Button>
+          <Button variant="secondary" disabled={state === 'idle'} onClick={() => { stop.current = true; speechSynthesis.cancel(); setState('idle'); }}><Square className="size-4" />Stop</Button>
           {state !== 'idle' && <span className="ml-auto flex items-center gap-2 text-[13px] text-muted"><span className="flex h-4 items-end gap-0.5">{[0, 1, 2, 3].map((i) => <motion.span key={i} className="w-1 rounded-full bg-accent" animate={{ height: state === 'playing' ? ['30%', '100%', '45%'] : '30%' }} transition={{ repeat: Infinity, duration: 0.8, delay: i * 0.12 }} />)}</span>Page {page}</span>}
         </div>
         <p className="text-[12px] text-faint">Browsers don’t let web pages record their speech, so this reads aloud rather than saving an audio file. Scanned PDFs need OCR first.</p>

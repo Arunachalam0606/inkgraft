@@ -247,7 +247,7 @@ function PdfToCsv() {
       <div className="flex flex-wrap items-center gap-3">
         <Button busy={busy} disabled={!csv.trim()} onClick={downloadCsv}>Download .csv</Button>
         <Button
-          variant="ghost"
+          variant="secondary"
           disabled={!csv.trim() || busy}
           onClick={async () => {
             await navigator.clipboard.writeText(csv);

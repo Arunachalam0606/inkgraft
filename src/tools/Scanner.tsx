@@ -108,9 +108,9 @@ export function Scanner() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
-        {cam ? <Button onClick={() => { cam.getTracks().forEach((t) => t.stop()); setCam(undefined); }} variant="ghost"><X className="size-4" />Close camera</Button>
+        {cam ? <Button onClick={() => { cam.getTracks().forEach((t) => t.stop()); setCam(undefined); }} variant="secondary"><X className="size-4" />Close camera</Button>
           : <Button onClick={startCam}><Camera className="size-4" />Use camera</Button>}
-        <Button variant="ghost" onClick={() => files.current?.click()}><ImagePlus className="size-4" />Add photos</Button>
+        <Button variant="secondary" onClick={() => files.current?.click()}><ImagePlus className="size-4" />Add photos</Button>
         <input ref={files} type="file" accept="image/*" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }} />
         {shots.length > 0 && <Button className="ml-auto" busy={busy} onClick={save}>Save PDF · {shots.length} page{shots.length > 1 ? 's' : ''}</Button>}
       </div>
@@ -141,8 +141,8 @@ export function Scanner() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-end gap-3">
               <Group label="Filter"><Segmented id="scan-mode" value={shot.mode} onChange={(mode) => upd({ mode })} options={[{ value: 'doc', label: 'Document' }, { value: 'gray', label: 'Grey' }, { value: 'color', label: 'Colour' }]} /></Group>
-              <Button variant="ghost" onClick={() => upd({ rotate: shot.rotate + 90 })}><RotateCw className="size-4" />Rotate</Button>
-              <Button variant="ghost" onClick={() => { setShots((all) => all.filter((x) => x.id !== shot.id)); setCur(shots.find((x) => x.id !== shot.id)?.id); }}><Trash2 className="size-4" />Remove</Button>
+              <Button variant="secondary" onClick={() => upd({ rotate: shot.rotate + 90 })}><RotateCw className="size-4" />Rotate</Button>
+              <Button variant="secondary" onClick={() => { setShots((all) => all.filter((x) => x.id !== shot.id)); setCur(shots.find((x) => x.id !== shot.id)?.id); }}><Trash2 className="size-4" />Remove</Button>
             </div>
             <div className="grid min-h-[300px] place-items-center rounded-2xl border border-line bg-surface-2 p-3">
               {preview ? <img src={preview} alt="Straightened page" className="max-h-[70vh] rounded shadow-lg" /> : <span className="size-6 animate-pulse rounded-full bg-line-strong" />}

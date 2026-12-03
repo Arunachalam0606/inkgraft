@@ -516,7 +516,7 @@ export function PdfToMarkdown() {
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={handleDownload}>Download .md</Button>
 
-            <Button variant="ghost" onClick={() => void handleCopy()}>
+            <Button variant="secondary" onClick={() => void handleCopy()}>
               {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
               <span>{copied ? 'Copied' : 'Copy Markdown'}</span>
             </Button>

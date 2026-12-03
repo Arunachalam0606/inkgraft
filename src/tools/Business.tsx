@@ -43,7 +43,7 @@ function Items({ items, set, inclusive }: { items: Item[]; set: (i: Item[]) => v
           </motion.div>
         ))}
       </AnimatePresence>
-      <Button variant="ghost" onClick={() => set([...items, blankItem()])}><Plus className="size-4" />Add item</Button>
+      <Button variant="secondary" onClick={() => set([...items, blankItem()])}><Plus className="size-4" />Add item</Button>
     </div>
   );
 }

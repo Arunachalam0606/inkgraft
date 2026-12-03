@@ -38,7 +38,7 @@ export default function Organize() {
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={again} />
       <div className="sticky top-14 z-10 mt-6 flex items-center gap-2 rounded-2xl border border-line bg-surface/90 p-3 backdrop-blur-xl lg:top-2">
         <span className="mr-auto px-2 text-[13px] text-muted">{cards.length} pages · drag to reorder</span>
-        <Button variant="ghost" disabled={!!original} onClick={() => setCards(Array.from({ length: pdf.count }, (_, i) => ({ page: i + 1, rotate: 0 })))}><Undo2 className="size-4" />Reset</Button>
+        <Button variant="secondary" disabled={!!original} onClick={() => setCards(Array.from({ length: pdf.count }, (_, i) => ({ page: i + 1, rotate: 0 })))}><Undo2 className="size-4" />Reset</Button>
         <Button busy={busy} disabled={!!original || !cards.length} onClick={save}>Download</Button>
       </div>
       <ErrorNote error={error} />

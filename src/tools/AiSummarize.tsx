@@ -98,9 +98,9 @@ export default function AiSummarize() {
                 ? <ul className="mt-4 list-disc space-y-2 pl-5 text-[14.5px] leading-relaxed">{result.items.map((i, k) => <li key={k}>{i}</li>)}</ul>
                 : <p className="mt-4 text-[14.5px] leading-relaxed whitespace-pre-wrap">{result.paragraph}</p>}
               <div className="mt-5 flex flex-wrap gap-2">
-                <Button variant="ghost" onClick={async () => { await navigator.clipboard.writeText(body); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Copy className="size-4" />{copied ? 'Copied' : 'Copy'}</Button>
-                <Button variant="ghost" onClick={() => save(false)}>Download .txt</Button>
-                <Button variant="ghost" onClick={() => save(true)}>Download .md</Button>
+                <Button variant="secondary" onClick={async () => { await navigator.clipboard.writeText(body); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Copy className="size-4" />{copied ? 'Copied' : 'Copy'}</Button>
+                <Button variant="secondary" onClick={() => save(false)}>Download .txt</Button>
+                <Button variant="secondary" onClick={() => save(true)}>Download .md</Button>
               </div>
             </motion.div>
           )}

@@ -133,10 +133,10 @@ function RedactTool({ auto }: { auto: boolean }) {
                 <button key={k} aria-pressed={kinds.includes(k)} onClick={() => setKinds((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))}
                   className={`rounded-full border px-3 py-1 text-[12.5px] transition-colors ${kinds.includes(k) ? 'border-accent bg-accent/15 text-fg' : 'border-line text-muted'}`}>{k}</button>))}</div>
             </Group>
-            <Button variant="ghost" onClick={detect} disabled={!!scan} className="w-full">Scan again</Button>
+            <Button variant="secondary" onClick={detect} disabled={!!scan} className="w-full">Scan again</Button>
           </>}
           <div className="flex gap-2"><input value={term} onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && findTerm()} placeholder="Find text to black out" aria-label="Text to redact" className={inputCls} />
-            <Button variant="ghost" onClick={findTerm} disabled={!term.trim() || !!scan}><Search className="size-4" /></Button></div>
+            <Button variant="secondary" onClick={findTerm} disabled={!term.trim() || !!scan}><Search className="size-4" /></Button></div>
           <p className="text-[13px] text-muted">Drag on the page to draw a box. Click a box to switch it off.</p>
           {scan && <p className="text-[13px] text-ink" aria-live="polite">{scan.ocr ? 'Reading scanned' : 'Reading'} page {scan.n} of {pdf.count}…</p>}
           {Object.keys(counts).length > 0 && <ul className="space-y-1 text-[13px]">{Object.entries(counts).map(([k, v]) => <li key={k} className="flex justify-between"><span className="text-muted">{k}</span><span className="tabular-nums">{v}</span></li>)}</ul>}
@@ -261,7 +261,7 @@ function TextDiffView(props: {
             ]}
           />
 
-          <Button variant="ghost" disabled={!diff.lines.length} onClick={() => void handleCopyDiff()}>
+          <Button variant="secondary" disabled={!diff.lines.length} onClick={() => void handleCopyDiff()}>
             {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
             <span>{copied ? 'Copied' : 'Copy diff'}</span>
           </Button>

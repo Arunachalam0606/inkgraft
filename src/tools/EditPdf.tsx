@@ -182,27 +182,27 @@ function InPlaceEditor({
   return (
     <div className="mt-4">
       <div className="sticky top-14 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/90 p-2.5 backdrop-blur-xl lg:top-2">
-        <Button variant="ghost" onClick={handleAddText}>
+        <Button variant="secondary" onClick={handleAddText}>
           <TypeIcon className="size-4" />
           <span>Add Text</span>
         </Button>
 
-        <Button variant="ghost" onClick={handleOpenSig}>
+        <Button variant="secondary" onClick={handleOpenSig}>
           <SignatureIcon className="size-4" />
           <span>Signature</span>
         </Button>
 
-        <Button variant="ghost" onClick={handlePickImage}>
+        <Button variant="secondary" onClick={handlePickImage}>
           <ImagePlusIcon className="size-4" />
           <span>Image</span>
         </Button>
 
-        <Button variant="ghost" onClick={handleAddWhiteout}>
+        <Button variant="secondary" onClick={handleAddWhiteout}>
           <EraserIcon className="size-4" />
           <span>White-out</span>
         </Button>
 
-        <Button variant="ghost" onClick={handleAddHighlight}>
+        <Button variant="secondary" onClick={handleAddHighlight}>
           <HighlighterIcon className="size-4" />
           <span>Highlight</span>
         </Button>
@@ -370,12 +370,12 @@ function ExtractedInspector(props: {
         <span className="max-w-[360px] truncate text-[12px] text-faint">Original: “{item.originalText}”</span>
 
         <div className="ml-auto flex items-center gap-2">
-          <Button variant="ghost" onClick={onReset}>
+          <Button variant="secondary" onClick={onReset}>
             <RotateCcwIcon className="size-3.5" />
             <span>Reset</span>
           </Button>
 
-          <Button variant="ghost" onClick={handleToggleDelete}>
+          <Button variant="secondary" onClick={handleToggleDelete}>
             <Trash2Icon className="size-3.5" />
             <span>{toggleButtonLabel}</span>
           </Button>
@@ -576,7 +576,7 @@ function OverlayInspector(props: {
         <span className="text-[13px] text-muted">White-out box — drag corners to cover an area</span>
       )}
 
-      <Button variant="ghost" className="ml-auto" onClick={onRemove}>
+      <Button variant="secondary" className="ml-auto" onClick={onRemove}>
         <Trash2Icon className="size-4" />
         <span>Remove</span>
       </Button>
@@ -1043,7 +1043,7 @@ function SignatureModal({
         )}
 
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose}>
             <span>Cancel</span>
           </Button>
 
@@ -1082,27 +1082,27 @@ function DocumentEditor({
   return (
     <div className="mt-4">
       <div className="sticky top-14 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/90 p-2.5 backdrop-blur-xl lg:top-2">
-        <Button variant="ghost" onClick={handleAddParagraph}>
+        <Button variant="secondary" onClick={handleAddParagraph}>
           <PenLineIcon className="size-4" />
           <span>+ Paragraph</span>
         </Button>
 
-        <Button variant="ghost" onClick={handleAddHeading}>
+        <Button variant="secondary" onClick={handleAddHeading}>
           <HeadingIcon className="size-4" />
           <span>+ Heading</span>
         </Button>
 
-        <Button variant="ghost" onClick={handleAddList}>
+        <Button variant="secondary" onClick={handleAddList}>
           <ListIcon className="size-4" />
           <span>+ List item</span>
         </Button>
 
-        <Button variant="ghost" onClick={handlePickImage}>
+        <Button variant="secondary" onClick={handlePickImage}>
           <ImagePlusIcon className="size-4" />
           <span>+ Image</span>
         </Button>
 
-        <Button variant="ghost" onClick={handleOpenSig}>
+        <Button variant="secondary" onClick={handleOpenSig}>
           <SignatureIcon className="size-4" />
           <span>+ Signature</span>
         </Button>
@@ -1117,7 +1117,7 @@ function DocumentEditor({
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
-            variant="ghost"
+            variant="secondary"
             busy={logic.busyMode === 'docx'}
             disabled={logic.loading || !logic.totalBlocks}
             onClick={logic.handleExportDocx}

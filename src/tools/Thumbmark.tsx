@@ -251,7 +251,7 @@ export function ThumbmarkMaker() {
           onFiles={([f]) => loadFile(f)}
         />
         <div className="flex justify-center">
-          <Button variant="ghost" onClick={() => void startCamera()}>
+          <Button variant="secondary" onClick={() => void startCamera()}>
             <Camera className="size-4" />
             Capture from Camera
           </Button>
@@ -339,7 +339,7 @@ export function ThumbmarkMaker() {
           Download Transparent PNG
         </Button>
 
-        <Button variant="ghost" onClick={resetAll} className="w-full">
+        <Button variant="secondary" onClick={resetAll} className="w-full">
           <RotateCcw className="size-4" />
           Choose another image
         </Button>
