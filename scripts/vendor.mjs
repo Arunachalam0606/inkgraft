@@ -11,4 +11,12 @@ copy('node_modules/tesseract.js/dist/worker.min.js', `${out}/tesseract/worker.mi
 for (const f of readdirSync('node_modules/tesseract.js-core')) if (/^tesseract-core.*\.(js|wasm)$/.test(f)) copy(`node_modules/tesseract.js-core/${f}`, `${out}/tesseract/core/${f}`);
 copy('node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', `${out}/tesseract/lang/eng.traineddata.gz`);
 copy('node_modules/jspdf/dist/jspdf.umd.min.js', `${out}/jspdf/jspdf.umd.min.js`);
+// open-licence fonts for Edit PDF (picker, metric-compatible substitutes, look-alike donors): src/lib/openFonts.ts
+const FONT_PKGS = ['arimo', 'tinos', 'cousine', 'carlito', 'caladea', 'noto-sans', 'noto-serif', 'roboto', 'open-sans', 'lato', 'inter',
+  'montserrat', 'source-serif-4', 'merriweather', 'eb-garamond', 'pt-serif', 'fira-mono', 'jetbrains-mono', 'caveat', 'noto-sans-tamil'];
+for (const pkg of FONT_PKGS) {
+  for (const f of readdirSync(`node_modules/@fontsource/${pkg}/files`)) {
+    if (/-(latin|latin-ext|tamil)-(400-normal|700-normal|400-italic)\.woff2$/.test(f)) copy(`node_modules/@fontsource/${pkg}/files/${f}`, `${out}/fonts/${f}`);
+  }
+}
 console.log('vendor: copied runtime libraries to', out);

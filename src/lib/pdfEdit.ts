@@ -4,6 +4,8 @@ import type { TextItem, TextMarkedContent, TextStyle } from 'pdfjs-dist/types/sr
 
 import { inline, type Style } from './compose.ts';
 import { load, unsupportedChars } from './ops.ts';
+import { applyEditsWithFonts, type FallbackOptions } from './fontFallback.ts';
+import { applyTextEdits, type EditOutcome, type ItemEdit } from './pdfTextEdit.ts';
 
 export type FontFamilyKind = 'sans-serif' | 'serif' | 'monospace';
 
@@ -29,32 +31,6 @@ export interface ExtractedTextItem extends NormalizedBox {
   origFy: number;
   origFw: number;
   origFh: number;
-  deleted: boolean;
-}
-
-export interface InPlaceTextChange {
-  page: number;
-  originalText: string;
-  text: string;
-  fx: number;
-  fy: number;
-  fw: number;
-  fh: number;
-  origFx: number;
-  origFy: number;
-  origFw: number;
-  origFh: number;
-  baselineRatio: number;
-  fontSize: number;
-  bold: boolean;
-  italic: boolean;
-  fontFamily: FontFamilyKind;
-  color: string;
-  origFontSize: number;
-  origBold: boolean;
-  origItalic: boolean;
-  origFontFamily: FontFamilyKind;
-  coverColor?: [number, number, number];
   deleted: boolean;
 }
 
@@ -340,17 +316,6 @@ export async function extractPageTextItems(
   });
 }
 
-export const hasTextItemChanged = (change: InPlaceTextChange): boolean =>
-  change.deleted ||
-  change.text !== change.originalText ||
-  Math.abs(change.fx - change.origFx) > 0.0015 ||
-  Math.abs(change.fy - change.origFy) > 0.0015 ||
-  Math.abs(change.fontSize - change.origFontSize) > 0.25 ||
-  change.bold !== change.origBold ||
-  change.italic !== change.origItalic ||
-  change.fontFamily !== change.origFontFamily ||
-  change.color.toLowerCase() !== DEFAULT_TEXT_COLOR;
-
 const standardFontFor = (family: FontFamilyKind, bold: boolean, italic: boolean): StandardFonts => {
   if (family === 'monospace') {
     if (bold && italic) return StandardFonts.CourierBoldOblique;
@@ -385,16 +350,20 @@ const createFontResolver = (doc: PDFDocument) => {
 };
 
 /**
- * Apply in-place extracted text replacements/deletions plus free-form overlays directly onto the PDF.
- * Modified or deleted original text items have their exact original bounding boxes covered before writing updated text.
+ * Apply text edits by rewriting the page content streams (old glyphs are removed, not covered; see
+ * pdfTextEdit.ts), then draw free-form overlays (added text, images, white-out, highlights) on top.
+ * `textEdits` is keyed by the ids from `analyzePageText`.
  */
 export async function applyInPlaceEdits(
   bytes: Uint8Array,
   pdfDoc: PDFDocumentProxy,
-  textChanges: InPlaceTextChange[],
+  textEdits: Map<string, ItemEdit>,
   overlays: InPlaceOverlay[],
-): Promise<Uint8Array> {
+  fonts?: FallbackOptions,
+): Promise<{ bytes: Uint8Array; outcomes: EditOutcome[] }> {
   const doc = await load(bytes);
+  // with font sources, lines the original font can't draw get a look-alike / metric / picked font
+  const outcomes = fonts ? await applyEditsWithFonts(doc, textEdits, fonts) : await applyTextEdits(doc, textEdits);
   const pages = doc.getPages();
   const resolveFont = createFontResolver(doc);
 
@@ -407,59 +376,6 @@ export async function applyInPlaceEdits(
     viewportCache.set(pageNumber, vp);
     return vp;
   };
-
-  const activeChanges = textChanges.filter(hasTextItemChanged);
-
-  await activeChanges.reduce<Promise<void>>(async (chain, change) => {
-    await chain;
-    const targetPage = pages[change.page - 1];
-    if (!targetPage) return;
-
-    const vp = await getViewport(change.page);
-    const padX = 1.5;
-    const padY = 1.5;
-    const [ax, ay] = vp.convertToPdfPoint(
-      Math.max(0, change.origFx * vp.width - padX),
-      Math.max(0, change.origFy * vp.height - padY),
-    );
-    const [bx, by] = vp.convertToPdfPoint(
-      Math.min(vp.width, (change.origFx + change.origFw) * vp.width + padX),
-      Math.min(vp.height, (change.origFy + change.origFh) * vp.height + padY),
-    );
-
-    const coverTuple = change.coverColor ?? [1, 1, 1];
-    targetPage.drawRectangle({
-      x: Math.min(ax, bx),
-      y: Math.min(ay, by),
-      width: Math.abs(bx - ax),
-      height: Math.abs(by - ay),
-      color: rgb(coverTuple[0], coverTuple[1], coverTuple[2]),
-    });
-
-    if (change.deleted || !change.text.length) return;
-
-    const font = await resolveFont(change.fontFamily, change.bold, change.italic);
-    const colorTuple = hexToRgbTuple(change.color);
-    const textColor = rgb(colorTuple[0], colorTuple[1], colorTuple[2]);
-    const lineHeight = change.fontSize * 1.2;
-    const startVx = change.fx * vp.width;
-    const startVyBase = (change.fy + change.fh * change.baselineRatio) * vp.height;
-    const safeLines = sanitizeWinAnsi(change.text).split('\n');
-    const rotation = vp.rotation ? degrees(vp.rotation) : undefined;
-
-    safeLines.forEach((line, lineIndex) => {
-      if (!line) return;
-      const [px, py] = vp.convertToPdfPoint(startVx, startVyBase + lineIndex * lineHeight);
-      targetPage.drawText(line, {
-        x: px,
-        y: py,
-        size: change.fontSize,
-        font,
-        color: textColor,
-        rotate: rotation,
-      });
-    });
-  }, Promise.resolve());
 
   await overlays.reduce<Promise<void>>(async (chain, overlay) => {
     await chain;
@@ -525,7 +441,7 @@ export async function applyInPlaceEdits(
     }
   }, Promise.resolve());
 
-  return doc.save();
+  return { bytes: await doc.save(), outcomes };
 }
 
 // ---------- Document Mode Extraction ----------

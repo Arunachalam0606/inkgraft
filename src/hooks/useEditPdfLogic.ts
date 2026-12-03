@@ -10,23 +10,24 @@ import {
 
 import type { LoadedPdf } from '../components/pages';
 
-import { unsupportedChars } from '../lib/ops';
+import type { PDFDocument } from '@cantoo/pdf-lib';
+import type { PageViewport } from 'pdfjs-dist';
+
+import { load, unsupportedChars } from '../lib/ops';
 import { baseName, download, formatBytes, renderPage } from '../lib/pdf';
 import {
   applyInPlaceEdits,
   buildDocxFromDocument,
   buildPdfFromDocument,
   extractDocumentPages,
-  extractPageTextItems,
-  hasTextItemChanged,
   hexToRgbTuple,
   type DocBlock,
   type DocPage,
   type ExtractedTextItem,
   type FontFamilyKind,
   type InPlaceOverlay,
-  type InPlaceTextChange,
 } from '../lib/pdfEdit';
+import { analyzePageText, type ItemEdit, type TextRunItem } from '../lib/pdfTextEdit';
 
 export type EditorMode = 'in-place' | 'document';
 export type OverlayKind = 'text' | 'white' | 'mark' | 'image';
@@ -54,7 +55,29 @@ export interface OriginalItemMeta {
   bold: boolean;
   italic: boolean;
   fontFamily: FontFamilyKind;
+  color: string;
 }
+
+/** A content-stream text line as a box in viewport fractions (what the page editor draws). */
+const runToExtracted = (it: TextRunItem, vp: PageViewport): ExtractedTextItem => {
+  const [ox, oy] = it.origin;
+  const corners = [[0, it.ascent], [it.width, it.ascent], [0, it.descent], [it.width, it.descent]].map(([a, b]) =>
+    vp.convertToViewportPoint(ox + it.dir[0] * a + it.up[0] * b, oy + it.dir[1] * a + it.up[1] * b),
+  );
+  const xs = corners.map((c) => c[0]);
+  const ys = corners.map((c) => c[1]);
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  const h = Math.max(...ys) - top;
+  const [, baseY] = vp.convertToViewportPoint(ox, oy);
+  const box = { fx: left / vp.width, fy: top / vp.height, fw: (Math.max(...xs) - left) / vp.width, fh: h / vp.height };
+  return {
+    id: it.id, page: it.page, originalText: it.text, text: it.text, fontSize: Number(it.size.toFixed(2)),
+    bold: it.bold, italic: it.italic, fontFamily: it.mono ? 'monospace' : it.serif ? 'serif' : 'sans-serif',
+    color: it.color, baselineRatio: h ? (baseY - top) / h : 0.8, deleted: false,
+    ...box, origFx: box.fx, origFy: box.fy, origFw: box.fw, origFh: box.fh,
+  };
+};
 
 export type EditorSelection =
   | { source: 'extracted'; id: string }
@@ -111,7 +134,7 @@ const sampleBackgroundHex = (
   return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
 };
 
-const readImageAsPng = async (
+export const readImageAsPng = async (
   file: File,
 ): Promise<{ png: Uint8Array; url: string; width: number; height: number }> => {
   const bitmap = await createImageBitmap(file);
@@ -213,6 +236,8 @@ export function useInPlaceEditorLogic(
   const textEditorRef = useRef<HTMLTextAreaElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
   const extractedPagesRef = useRef<Set<number>>(new Set());
+  const libDocRef = useRef<Promise<PDFDocument> | undefined>(undefined);
+  const viewportsRef = useRef<Map<number, PageViewport>>(new Map());
 
   const defaultPage = 1;
   const defaultPageW = 612;
@@ -238,35 +263,46 @@ export function useInPlaceEditorLogic(
     return url;
   }, []);
 
-  const toTextChange = useCallback(
-    (item: ExtractedTextItem): InPlaceTextChange => {
+  /** What changed about an existing line, as a content-stream edit (null = untouched). */
+  const toItemEdit = useCallback(
+    (item: ExtractedTextItem): ItemEdit | null => {
       const orig = originalMetaById[item.id];
-      const coverHex = coverById[item.id] ?? '#ffffff';
-      return {
-        ...item,
-        origFontSize: orig?.fontSize ?? item.fontSize,
-        origBold: orig?.bold ?? item.bold,
-        origItalic: orig?.italic ?? item.italic,
-        origFontFamily: orig?.fontFamily ?? item.fontFamily,
-        coverColor: hexToRgbTuple(coverHex),
-      };
+      const edit: ItemEdit = {};
+      if (item.deleted) edit.text = '';
+      else if (item.text !== item.originalText) edit.text = item.text;
+      if (orig && Math.abs(item.fontSize - orig.fontSize) > 0.25) edit.size = item.fontSize;
+      if (orig && item.bold && !orig.bold) edit.bold = true;
+      if (orig && item.italic && !orig.italic) edit.italic = true;
+      if (orig && item.color.toLowerCase() !== orig.color.toLowerCase()) edit.color = item.color;
+      const vp = viewportsRef.current.get(item.page);
+      if (vp && (Math.abs(item.fx - item.origFx) > 0.0015 || Math.abs(item.fy - item.origFy) > 0.0015)) {
+        const [ax, ay] = vp.convertToPdfPoint(item.origFx * vp.width, item.origFy * vp.height);
+        const [bx, by] = vp.convertToPdfPoint(item.fx * vp.width, item.fy * vp.height);
+        edit.dx = bx - ax;
+        edit.dy = by - ay;
+      }
+      return Object.keys(edit).length ? edit : null;
     },
-    [originalMetaById, coverById],
+    [originalMetaById],
   );
 
   const pageItems = useMemo(() => extractedByPage[page] ?? [], [extractedByPage, page]);
   const pageOverlays = useMemo(() => overlays.filter((overlay) => overlay.page === page), [overlays, page]);
 
-  const allModifiedTextChanges = useMemo(
+  const textEdits = useMemo(
     () =>
-      Object.values(extractedByPage)
-        .flat()
-        .map(toTextChange)
-        .filter(hasTextItemChanged),
-    [extractedByPage, toTextChange],
+      new Map(
+        Object.values(extractedByPage)
+          .flat()
+          .flatMap((item) => {
+            const edit = toItemEdit(item);
+            return edit ? [[item.id, edit] as const] : [];
+          }),
+      ),
+    [extractedByPage, toItemEdit],
   );
 
-  const totalChanges = allModifiedTextChanges.length + overlays.length;
+  const totalChanges = textEdits.size + overlays.length;
   const selectedExtracted = useMemo(
     () => (selection?.source === 'extracted' ? pageItems.find((item) => item.id === selection.id) : undefined),
     [selection, pageItems],
@@ -276,18 +312,14 @@ export function useInPlaceEditorLogic(
     [selection, overlays],
   );
 
-  const unsupportedList = useMemo(() => {
-    const overlayBad = overlays.flatMap((overlay) =>
-      overlay.kind === 'text' ? unsupportedChars(overlay.text ?? '') : [],
-    );
-    const extractedBad = allModifiedTextChanges.flatMap((change) =>
-      change.deleted ? [] : unsupportedChars(change.text),
-    );
-    return Array.from(new Set([...overlayBad, ...extractedBad]));
-  }, [overlays, allModifiedTextChanges]);
+  // added text boxes use the built-in fonts; edits to existing text use the page's own fonts
+  const unsupportedList = useMemo(
+    () => Array.from(new Set(overlays.flatMap((overlay) => (overlay.kind === 'text' ? unsupportedChars(overlay.text ?? '') : [])))),
+    [overlays],
+  );
 
   const scalePxPerPt = boxW / Math.max(1, pageW);
-  const isItemDirty = useCallback((item: ExtractedTextItem) => hasTextItemChanged(toTextChange(item)), [toTextChange]);
+  const isItemDirty = useCallback((item: ExtractedTextItem) => toItemEdit(item) !== null, [toItemEdit]);
 
   const updateExtractedItem = (id: string, patch: Partial<ExtractedTextItem>) => {
     setExtractedByPage((prev) => ({
@@ -308,7 +340,7 @@ export function useInPlaceEditorLogic(
       bold: orig?.bold ?? item.bold,
       italic: orig?.italic ?? item.italic,
       fontFamily: orig?.fontFamily ?? item.fontFamily,
-      color: '#15171c',
+      color: orig?.color ?? item.color,
       deleted: false,
     });
   };
@@ -400,7 +432,12 @@ export function useInPlaceEditorLogic(
         png: overlay.img?.png,
       }));
 
-      const out = await applyInPlaceEdits(pdf.bytes, pdf.doc, allModifiedTextChanges, overlayInputs);
+      const { bytes: out, outcomes } = await applyInPlaceEdits(pdf.bytes, pdf.doc, textEdits, overlayInputs);
+      const blocked = outcomes.filter((o) => o.result === 'unavailable');
+      if (blocked.length) {
+        const chars = [...new Set(blocked.flatMap((o) => o.missing))].join(' ');
+        throw new Error(`This PDF's own font has no glyph for ${chars}, so ${blocked.length} edited line(s) can't be written in that font yet.`);
+      }
       const outName = `${baseName(pdf.file.name)}-edited.pdf`;
       download(out, outName);
       onDone(`${totalChanges} change${totalChanges === 1 ? '' : 's'} applied · ${formatBytes(out.length)} · ${outName}`);
@@ -441,6 +478,8 @@ export function useInPlaceEditorLogic(
 
   useEffect(() => {
     extractedPagesRef.current.clear();
+    viewportsRef.current.clear();
+    libDocRef.current = undefined;
     setPage(1);
     setExtractedByPage({});
     setOriginalMetaById({});
@@ -464,7 +503,10 @@ export function useInPlaceEditorLogic(
         setPageUrl(canvas.toDataURL('image/jpeg', 0.9));
 
         if (!extractedPagesRef.current.has(page)) {
-          const items = await extractPageTextItems(pdfPage, page);
+          libDocRef.current ??= load(pdf.bytes);
+          const analysis = analyzePageText(await libDocRef.current, page - 1);
+          viewportsRef.current.set(page, vp);
+          const items = analysis.items.filter((it) => it.editable).map((it) => runToExtracted(it, vp));
           if (!alive) return;
 
           extractedPagesRef.current.add(page);
@@ -477,6 +519,7 @@ export function useInPlaceEditorLogic(
                   bold: item.bold,
                   italic: item.italic,
                   fontFamily: item.fontFamily,
+                  color: item.color,
                 },
               ] as const,
           );

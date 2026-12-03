@@ -5,10 +5,10 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 /** Open a PDF for rendering. pdf.js 5 has no eval path (CVE-2024-4367 class), and the CSP forbids 'unsafe-eval' anyway. */
-export function openPdf(data: ArrayBuffer | Uint8Array, password?: string): Promise<PDFDocumentProxy> {
+export function openPdf(data: ArrayBuffer | Uint8Array, password?: string, opts: { fontExtraProperties?: boolean } = {}): Promise<PDFDocumentProxy> {
   // pdf.js transfers (detaches) the buffer it is given: hand it a copy so callers keep theirs
   const bytes = data instanceof Uint8Array ? data.slice() : new Uint8Array(data.slice(0));
-  return pdfjs.getDocument({ data: bytes, password }).promise;
+  return pdfjs.getDocument({ data: bytes, password, ...opts }).promise;
 }
 
 export const PasswordError = pdfjs.PasswordResponses;
