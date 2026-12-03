@@ -4,9 +4,10 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { Button, Dropzone, ErrorNote, FileChip, Thumb, inputCls } from '../components/ui';
 import { ScanLamp } from '../components/ScanLamp';
 import { useSinglePdf } from '../components/pages';
-import { buildIndex, buildPrompt, chunkPages, CITATION, extractCitations, highlight, search, SYSTEM_PROMPT, type Hit } from '../lib/aiRetrieve';
+import { buildIndex, buildPrompt, chunkPages, CITATION, extractCitations, highlight, isGeneralQuestion, search, selectContext, SYSTEM_PROMPT, type Hit } from '../lib/aiRetrieve';
+import { summarizeExtractive } from '../lib/aiSummarize';
 import { checkOutput, createChatModel, getLanguageModel, languageModelAvailability, type Availability, type LanguageModelSession } from '../lib/aiBrowser';
-import { BUDGET, chatMessages } from '../lib/llm';
+import { BUDGET, chatMessages, chunkChars, mapReduceSummary } from '../lib/llm';
 import { generate, stopGeneration } from '../lib/localAi';
 import { EngineBadge, EnginePicker, LocalModelPanel, useEngine, useLocalModel, usePageTexts, type Engine } from './AiCommon';
 
@@ -19,9 +20,16 @@ interface Turn {
   answer?: string;
   cited: number[];
   note?: string;
+  /** How much of the document the answer was based on. */
+  basis?: string;
+  /** Key sentences shown when search-only mode has nothing specific to show. */
+  keySentences?: string[];
 }
 
-const BADGE: Record<Engine, string> = { builtin: 'Answered by built-in AI (on-device)', local: 'Answered by the local model (on-device, WebGPU)', extractive: 'Search-based — matching passages, not a generated answer' };
+/** Room for the document in one prompt, leaving space for the question, instructions and some history. */
+const WHOLE_DOC_CHARS = chunkChars() - 1500;
+
+const BADGE: Record<Engine, string> = { builtin: 'Answered by built-in AI (on-device)', local: 'Answered by the local model (on-device, WebGPU)', extractive: 'Search-based — text from the PDF, not a generated answer' };
 
 /** Text with `[p.N]` / `(p.N)` citations turned into buttons that open that page. */
 function Cited({ text, pages, onPage }: { text: string; pages: Set<number>; onPage: (p: number) => void }) {
@@ -49,18 +57,20 @@ export default function AiChat() {
   const [preview, setPreview] = useState<number>();
   const endRef = useRef<HTMLDivElement>(null);
   const session = useRef<LanguageModelSession>(undefined);
+  const docSummary = useRef<string>(undefined);
   const api = getLanguageModel();
   const local = useLocalModel();
 
   useEffect(() => { void languageModelAvailability(api).then(setAvail); }, [api]);
   // A new PDF starts a new conversation; the built-in session holds the old one's memory, so it goes too.
-  useEffect(() => { setTurns([]); setPreview(undefined); return () => { session.current?.destroy(); session.current = undefined; }; }, [pdf]);
+  useEffect(() => { setTurns([]); setPreview(undefined); docSummary.current = undefined; return () => { session.current?.destroy(); session.current = undefined; }; }, [pdf]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [turns.length, pending?.answer.length]);
 
   const index = useMemo(() => pages && buildIndex(chunkPages(pages)), [pages]);
   const canModel = !!api && avail !== 'unavailable';
   const [engine, setEngine] = useEngine(canModel, local);
   const hasText = !!pages?.some((p) => p.text.trim());
+  const docText = pages?.map((p) => p.text).join('\n\n') ?? '';
 
   const ask = async () => {
     const question = q.trim();
@@ -71,27 +81,43 @@ export default function AiChat() {
     let hits = search(index, question, 4);
     if (!hits.length && prev) hits = search(index, `${prev} ${question}`, 4);
     const turn: Turn = { id: Date.now(), question, hits, engine: 'extractive', cited: [] };
-    const finish = (t: Turn) => { setTurns((all) => [...all, t]); if (t.hits[0]) setPreview(t.cited[0] ?? t.hits[0].passage.page); };
+    const finish = (t: Turn) => { setTurns((all) => [...all, t]); const pg = t.cited[0] ?? t.hits[0]?.passage.page; if (pg) setPreview(pg); };
     const withAnswer = (answer: string, e: Engine): Turn => {
-      const cited = extractCitations(answer, hits.map((h) => h.passage.page));
+      const cited = extractCitations(answer, pages!.map((p) => p.page));
       return { ...turn, engine: e, answer, cited: cited.length ? cited : [...new Set(hits.map((h) => h.passage.page))].slice(0, 1) };
     };
-    if (!hits.length) { finish({ ...turn, note: 'No passage in this PDF shares a meaningful word with that question. Try different or more specific words.' }); return; }
-    if (engine === 'extractive') { finish(turn); return; }
+    const general = isGeneralQuestion(question);
+    if (engine === 'extractive') {
+      if (hits.length && !general) { finish(turn); return; }
+      const key = summarizeExtractive(docText, 'short').sentences;
+      finish({ ...turn, hits: [], keySentences: key, note: general ? undefined : 'No passage uses those words, so here is what the document is about instead. A generative engine can answer questions phrased in other words.' });
+      return;
+    }
+    const ctx = selectContext(index, question, hits, WHOLE_DOC_CHARS);
+    let context = ctx.hits;
+    const basis = ctx.mode === 'whole' ? `Read the whole document (${pages!.length} page${pages!.length > 1 ? 's' : ''})` : ctx.mode === 'search' ? `Read the ${hits.length} best-matching passage${hits.length > 1 ? 's' : ''}` : 'Read a summary of the whole document';
     try {
+      if (ctx.mode === 'summary' && !docSummary.current) {
+        if (engine === 'local') {
+          await local.ensure();
+          setPending({ question, answer: '' });
+          docSummary.current = await mapReduceSummary(docText, (m, max) => generate(m, max), { length: 'long', bullets: true, onStep: (i, n) => setBusy(`Long document · summarizing part ${i + 1} of ${n} first`), onFinal: () => setBusy('Long document · combining the summary') });
+        } else docSummary.current = summarizeExtractive(docText, 'long').sentences.join(' ');
+      }
+      if (ctx.mode === 'summary') context = [{ passage: { id: -1, page: 0, text: docSummary.current! }, score: 0 }];
       if (engine === 'builtin') {
         // Created straight from the click: the one-time model download needs user activation. One session per PDF = memory.
         setBusy(avail === 'available' ? 'Thinking on this device' : 'Downloading the on-device model (one time) · 0%');
         session.current ??= await createChatModel(api!, SYSTEM_PROMPT, { onProgress: (f) => setBusy(`Downloading the on-device model (one time) · ${Math.round(f * 100)}%`) });
         setBusy('Thinking on this device');
-        finish(withAnswer(checkOutput(await session.current.prompt(buildPrompt(question, hits))).trim(), 'builtin'));
+        finish({ ...withAnswer(checkOutput(await session.current.prompt(buildPrompt(question, context))).trim(), 'builtin'), basis });
       } else {
         await local.ensure();
-        setBusy(`Reading ${hits.length} passage${hits.length > 1 ? 's' : ''} · writing the answer`);
+        setBusy(`${basis} · writing the answer`);
         setPending({ question, answer: '' });
         const history = turns.filter((t) => t.answer !== undefined).map((t) => ({ question: t.question, answer: t.answer! }));
-        const answer = await generate(chatMessages(history, question, hits), BUDGET.chatOut, { onToken: (t) => setPending((p) => p && { ...p, answer: p.answer + t }) });
-        finish(withAnswer(answer.trim(), 'local'));
+        const answer = await generate(chatMessages(history, question, context), BUDGET.chatOut, { onToken: (t) => setPending((p) => p && { ...p, answer: p.answer + t }) });
+        finish({ ...withAnswer(answer.trim(), 'local'), basis });
       }
     } catch (e) {
       finish({ ...turn, note: `The ${engine === 'builtin' ? 'built-in AI' : 'local model'} couldn’t answer (${(e as Error).message}), so here are the best-matching passages instead.` });
@@ -124,9 +150,11 @@ export default function AiChat() {
                 <motion.div key={t.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
                   <p className="rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[14px] font-medium">{t.question}</p>
                   <div className="mt-3 pl-1">
-                    {(t.answer !== undefined || t.hits.length > 0) && <EngineBadge engine={t.engine} label={BADGE[t.engine]} />}
+                    {(t.answer !== undefined || t.hits.length > 0 || t.keySentences) && <EngineBadge engine={t.engine} label={BADGE[t.engine]} />}
                     {t.note && <p className="mt-3 text-[13px] text-amber-400">{t.note}</p>}
                     {t.answer !== undefined && <p className="mt-3 text-[14.5px] leading-relaxed whitespace-pre-wrap"><Cited text={t.answer} pages={known} onPage={setPreview} /></p>}
+                    {t.basis && <p className="mt-2 text-[12px] text-faint">{t.basis}</p>}
+                    {t.keySentences && <ul className="mt-3 list-disc space-y-1.5 pl-5 text-[14px] leading-relaxed">{t.keySentences.map((k, i) => <li key={i}>{k}</li>)}</ul>}
                     {t.hits.length > 0 && (
                       <ol className="mt-3 space-y-2">
                         {t.hits.map((h) => (
