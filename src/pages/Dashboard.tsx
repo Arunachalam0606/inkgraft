@@ -6,7 +6,7 @@ import BlurText from '../components/reactbits/BlurText';
 import ShinyText from '../components/reactbits/ShinyText';
 import SpotlightCard from '../components/reactbits/SpotlightCard';
 import { CATEGORIES, FEATURED, TOOLS, toolById, type CategoryId, type Tool } from '../lib/registry';
-import { theme } from '../lib/prefs';
+import { shownTheme as theme } from '../lib/prefs';
 import { openTool } from '../components/CommandPalette';
 import { ToolRow } from '../components/ToolRow';
 
