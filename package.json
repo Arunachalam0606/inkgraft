@@ -13,6 +13,7 @@
     "test": "node test.cjs && node --test tests/*.test.ts"
   },
   "dependencies": {
+    "@cantoo/fontkit": "^2.0.12",
     "@cantoo/pdf-lib": "^2.11.1",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource/caveat": "^5.3.0",
