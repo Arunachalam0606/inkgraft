@@ -31,3 +31,17 @@ test('a page with only table rules (stroked lines) does not throw and reports no
   });
   assert.deepEqual(b, []);
 });
+
+test('one fill path with a full-page rect and a black box: the box is still reported', async () => {
+  const b = await boxesOf((p) => p.drawSvgPath('M0 0 H200 V200 H0 Z M10 80 H110 V105 H10 Z', { x: 0, y: 200, color: rgb(0, 0, 0) }));
+  assert.equal(b.length, 1); assert.equal(b[0].kind, 'dark'); assert.ok(covers(b[0]));
+});
+
+test('two black boxes in one fill path are both reported', async () => {
+  const b = await boxesOf((p) => {
+    p.drawText('second', { x: 20, y: 40, size: 14 });
+    p.drawSvgPath('M10 80 H110 V105 H10 Z M10 140 H110 V165 H10 Z', { x: 0, y: 200, color: rgb(0, 0, 0) });
+  });
+  assert.equal(b.length, 2); assert.ok(b.every((x) => x.kind === 'dark'));
+  assert.ok(b.some(covers) && b.some((x) => x.rect.y > 0.65));
+});

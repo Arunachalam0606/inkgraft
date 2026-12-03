@@ -27,6 +27,32 @@ function lumOf(args: unknown): number | null {
 }
 
 /**
+ * Bounding box of each subpath in pdf.js path data (DrawOPS: 0 moveTo x y, 1 lineTo x y, 2 curveTo 6 numbers,
+ * 3 quadraticCurveTo 4 numbers, 4 closePath). A new moveTo starts a subpath, so one fill holding several
+ * rectangles gives several boxes. If the data is missing or malformed, falls back to the union minMax.
+ */
+function subpathBoxes(data: unknown, minMax: ArrayLike<number>): number[][] {
+  const d = Array.isArray(data) ? data[0] : null;
+  const fallback = [Array.from(minMax)];
+  if (!d || typeof d.length !== 'number') return fallback;
+  const arity: Record<number, number> = { 0: 2, 1: 2, 2: 6, 3: 4, 4: 0 };
+  const boxes: number[][] = [];
+  let cur: number[] | null = null;
+  for (let i = 0; i < d.length;) {
+    const op = d[i++], n = arity[op];
+    if (n === undefined || i + n > d.length) return fallback;
+    if (op === 0 && cur) { boxes.push(cur); cur = null; }
+    for (let j = 0; j < n; j += 2) {
+      const x = d[i + j], y = d[i + j + 1];
+      cur = cur ? [Math.min(cur[0], x), Math.min(cur[1], y), Math.max(cur[2], x), Math.max(cur[3], y)] : [x, y, x, y];
+    }
+    i += n;
+  }
+  if (cur) boxes.push(cur);
+  return boxes.length ? boxes : fallback;
+}
+
+/**
  * Every opaque filled area on a page, as fractions of the page. pdf.js 6 emits each path as
  * constructPath [paintOp, [pathData], minMax], so a fill is one op carrying its own bbox.
  * shortcut: fill opacity, patterns and z-order against the text are ignored; a light panel drawn
@@ -50,12 +76,13 @@ export function findFilledBoxes(opList: OpList, OPS: Record<string, number>, vp:
       const [c, m, y, k] = args as number[];
       lum = 0.299 * (1 - c) * (1 - k) + 0.587 * (1 - m) * (1 - k) + 0.114 * (1 - y) * (1 - k);
     } else if (fn === OPS.constructPath && Array.isArray(args) && fills.has(args[0] as number) && args[2]) {
-      const [x0, y0, x1, y1] = Array.from(args[2] as ArrayLike<number>);
-      const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => vp.convertToViewportPoint(ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]));
-      const left = Math.max(0, Math.min(...pts.map((p) => p[0])) / vp.width), right = Math.min(1, Math.max(...pts.map((p) => p[0])) / vp.width);
-      const top = Math.max(0, Math.min(...pts.map((p) => p[1])) / vp.height), bottom = Math.min(1, Math.max(...pts.map((p) => p[1])) / vp.height);
-      const rect = { x: left, y: top, w: right - left, h: bottom - top };
-      if (!(rect.w > 0.94 && rect.h > 0.94) && !(rect.w < 0.008 || rect.h < 0.005)) out.push({ rect, kind: lum < 0.22 ? 'dark' : 'light' });
+      for (const [x0, y0, x1, y1] of subpathBoxes(args[1], args[2] as ArrayLike<number>)) {
+        const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => vp.convertToViewportPoint(ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]));
+        const left = Math.max(0, Math.min(...pts.map((p) => p[0])) / vp.width), right = Math.min(1, Math.max(...pts.map((p) => p[0])) / vp.width);
+        const top = Math.max(0, Math.min(...pts.map((p) => p[1])) / vp.height), bottom = Math.min(1, Math.max(...pts.map((p) => p[1])) / vp.height);
+        const rect = { x: left, y: top, w: right - left, h: bottom - top };
+        if (!(rect.w > 0.94 && rect.h > 0.94) && !(rect.w < 0.008 || rect.h < 0.005)) out.push({ rect, kind: lum < 0.22 ? 'dark' : 'light' });
+      }
     }
   });
   return out;
