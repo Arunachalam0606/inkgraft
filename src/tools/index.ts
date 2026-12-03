@@ -40,6 +40,7 @@ export const TOOL_UI: Record<string, LazyExoticComponent<ComponentType>> = {
   compress: lazy(() => import('./Compress')),
   encrypt: lazy(() => import('./Security').then((m) => ({ default: m.Protect }))),
   unlock: lazy(() => import('./Security').then((m) => ({ default: m.Unlock }))),
+  'unlock-restrictions': lazy(() => import('./Security').then((m) => ({ default: m.UnlockRestrictions }))),
   watermark: lazy(() => import('./Watermark')),
   'page-numbers': lazy(() => import('./PageNumbers')),
   'pdf-to-images': lazy(() => import('./PdfToImages')),
