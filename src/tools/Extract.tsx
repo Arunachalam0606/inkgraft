@@ -206,7 +206,7 @@ export function Fingerprint() {
           </div>
         ))}
         <label className="block pt-3"><span className="mb-1.5 block text-[13px] font-medium text-muted">Compare with a hash you were given</span>
-          <input value={check} onChange={(e) => setCheck(e.target.value)} placeholder="Paste a SHA or MD5 hash" className="w-full rounded-xl border border-line-strong bg-bg px-3.5 py-2.5 font-mono text-[13px] outline-none focus:border-accent" /></label>
+          <input value={check} onChange={(e) => setCheck(e.target.value)} placeholder="Paste a SHA or MD5 hash" className="w-full rounded-xl border border-line-strong bg-bg px-3.5 py-2.5 font-mono text-[13px] outline-none focus:border-line-strong" /></label>
         {check.trim() && <p className={`text-[14px] font-medium ${match ? 'text-emerald-400' : 'text-rose-400'}`} role="status">{match ? `✓ Matches ${match[0]} — the file is unchanged.` : '✗ No match — the file differs from the one that hash came from.'}</p>}
       </div>
     </div>

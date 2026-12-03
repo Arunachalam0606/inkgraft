@@ -96,7 +96,7 @@ export function TextConvert({ kind }: { kind: Kind }) {
           <button onClick={() => setText(meta.sample)} className="text-[12px] text-ink underline underline-offset-4">Try a sample</button>
         </div>
         <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} aria-label="Content to convert"
-          className="h-72 w-full resize-y rounded-2xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-accent" placeholder={meta.sample.split('\n')[0]} />
+          className="h-72 w-full resize-y rounded-2xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-line-strong" placeholder={meta.sample.split('\n')[0]} />
         <div className="flex flex-wrap items-end gap-4">
           <Group label="Orientation"><Segmented id={`or-${kind}`} value={orient} onChange={setOrient} options={[{ value: 'auto', label: 'Auto' }, { value: 'portrait', label: 'Portrait' }, { value: 'landscape', label: 'Landscape' }]} /></Group>
           <Button className="ml-auto" busy={busy} disabled={!text.trim()} onClick={save}>Create PDF</Button>
@@ -273,7 +273,7 @@ function PdfToCsv() {
           onChange={(e) => setCsv(e.target.value)}
           spellCheck={false}
           aria-label="Extracted CSV"
-          className="h-80 w-full resize-y rounded-2xl border border-line-strong bg-bg p-4 font-mono text-[12.5px] leading-relaxed outline-none focus:border-accent"
+          className="h-80 w-full resize-y rounded-2xl border border-line-strong bg-bg p-4 font-mono text-[12.5px] leading-relaxed outline-none focus:border-line-strong"
         />
       )}
     </div>

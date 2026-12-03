@@ -84,7 +84,7 @@ export function Group({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-export const inputCls = 'w-full rounded-xl border border-line-strong bg-bg px-3.5 py-2.5 text-[14px] outline-none transition-colors placeholder:text-faint focus:border-accent';
+export const inputCls = 'w-full rounded-xl border border-line-strong bg-bg px-3.5 py-2.5 text-[14px] outline-none transition-colors placeholder:text-faint focus:border-line-strong';
 
 export function Segmented<T extends string | number>({ value, options, onChange, id }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; id: string }) {
   return (

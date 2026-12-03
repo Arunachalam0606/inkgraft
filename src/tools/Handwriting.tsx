@@ -95,7 +95,7 @@ export function Handwriting() {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
       <div className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={12} aria-label="Text to write" className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 text-[14px] leading-relaxed outline-none focus:border-accent" />
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={12} aria-label="Text to write" className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 text-[14px] leading-relaxed outline-none focus:border-line-strong" />
         <div className="flex flex-wrap gap-4">
           <Group label="Paper"><Segmented id="paper" value={paper} onChange={setPaper} options={[{ value: 'ruled', label: 'Ruled' }, { value: 'grid', label: 'Grid' }, { value: 'plain', label: 'Plain' }]} /></Group>
           <Group label="Ink"><Segmented id="ink" value={ink} onChange={setInk} options={[{ value: 'blue', label: 'Blue' }, { value: 'black', label: 'Black' }]} /></Group>

@@ -390,7 +390,7 @@ function ExtractedInspector(props: {
             onChange={handleTextChange}
             rows={2}
             aria-label="Edit existing PDF text"
-            className="min-w-[240px] flex-1 rounded-xl border border-line-strong bg-bg px-3 py-2 text-[14px] outline-none focus:border-accent"
+            className="min-w-[240px] flex-1 rounded-xl border border-line-strong bg-bg px-3 py-2 text-[14px] outline-none focus:border-line-strong"
           />
 
           <Group label="Font">
@@ -497,7 +497,7 @@ function OverlayInspector(props: {
             onChange={handleTextInput}
             rows={2}
             aria-label="Added text"
-            className="min-w-[220px] flex-1 rounded-xl border border-line-strong bg-bg px-3 py-2 text-[14px] outline-none focus:border-accent"
+            className="min-w-[220px] flex-1 rounded-xl border border-line-strong bg-bg px-3 py-2 text-[14px] outline-none focus:border-line-strong"
           />
 
           <Group label="Font">
@@ -1344,7 +1344,7 @@ function DocBlockCard(props: {
             onChange={handleCaptionChange}
             placeholder="Optional image caption"
             aria-label="Image caption"
-            className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] outline-none focus:border-accent"
+            className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] outline-none focus:border-line-strong"
           />
         </div>
       ) : (

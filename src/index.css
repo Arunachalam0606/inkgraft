@@ -152,7 +152,12 @@ h1, h2, h3 { font-weight: 500; text-wrap: balance; letter-spacing: -0.035em; }
 /* no 300ms tap delay, no double-tap zoom on controls */
 button, a, [role='button'], [role='option'], [role='tab'], [role='switch'], label, input, select, textarea { touch-action: manipulation; }
 
+/* Focus: text fields never show an outline (the caret is the affordance). Everything else gets a
+   mint ring on keyboard navigation only; :focus-visible never fires for mouse or touch. */
+:focus { outline: none; }
 :focus-visible { outline: 2px solid var(--mint-deep); outline-offset: 2px; }
+input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='button']):focus-visible,
+textarea:focus-visible, select:focus-visible, [contenteditable]:focus-visible { outline: none; }
 
 /* iOS zooms into inputs under 16px: keep fields at 16px on touch screens */
 @media (pointer: coarse) {

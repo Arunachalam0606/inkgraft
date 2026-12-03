@@ -285,7 +285,7 @@ export function PdfToHandwriting() {
           onChange={(e) => setText(e.target.value)}
           rows={11}
           aria-label="Text to render as handwriting"
-          className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 text-[14px] leading-relaxed outline-none focus:border-accent"
+          className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 text-[14px] leading-relaxed outline-none focus:border-line-strong"
         />
 
         <div className="flex flex-wrap gap-4">
@@ -608,7 +608,7 @@ export function HandwritingToPdf() {
             onChange={(e) => setRecognized(e.target.value)}
             rows={14}
             aria-label="Recognized handwritten text"
-            className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-accent"
+            className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-line-strong"
           />
 
           <Button onClick={exportTypedPdf} className="w-full">

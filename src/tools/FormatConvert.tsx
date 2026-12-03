@@ -666,7 +666,7 @@ export function EbookToPdf() {
           spellCheck={false}
           aria-label="eBook content"
           placeholder="Drop an EPUB, TXT, or HTML file above, or paste text here…"
-          className="h-72 w-full resize-y rounded-2xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-accent"
+          className="h-72 w-full resize-y rounded-2xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-line-strong"
         />
 
         {bad.length > 0 && (

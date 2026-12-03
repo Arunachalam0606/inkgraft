@@ -317,7 +317,7 @@ export function P2pShare() {
                         rows={3}
                         placeholder="Paste Answer code here…"
                         aria-label="Paste Answer Code"
-                        className="w-full resize-none rounded-xl border border-line-strong bg-bg p-3 font-mono text-[11.5px] outline-none focus:border-accent"
+                        className="w-full resize-none rounded-xl border border-line-strong bg-bg p-3 font-mono text-[11.5px] outline-none focus:border-line-strong"
                       />
                       <Button
                         onClick={() => void acceptAnswer()}
@@ -346,7 +346,7 @@ export function P2pShare() {
                 rows={4}
                 placeholder="Paste Offer code here…"
                 aria-label="Paste Offer Code"
-                className="w-full resize-none rounded-xl border border-line-strong bg-bg p-3 font-mono text-[11.5px] outline-none focus:border-accent"
+                className="w-full resize-none rounded-xl border border-line-strong bg-bg p-3 font-mono text-[11.5px] outline-none focus:border-line-strong"
               />
               <Button
                 onClick={() => void createAnswer()}
