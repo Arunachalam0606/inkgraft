@@ -100,13 +100,25 @@ export async function unlock(bytes: Uint8Array, password: string) {
   let doc;
   try { doc = await load(bytes, password); }
   catch (e) { throw /password/i.test(String(e)) ? Object.assign(new Error('That password doesn’t open this PDF.'), { name: 'WrongPassword' }) : e; }
-  // saving the decrypted document in place keeps a stale /Encrypt in the trailer: rebuild from its pages instead
+  return withoutEncryption(doc);
+}
+
+/** Saving a decrypted document in place keeps a stale /Encrypt in the trailer: rebuild from its pages instead. */
+async function withoutEncryption(doc: PDFDocument) {
   const out = await PDFDocument.create();
   (await out.copyPages(doc, doc.getPageIndices())).forEach((p) => out.addPage(p));
   const title = doc.getTitle(), author = doc.getAuthor();
   if (title) out.setTitle(title);
   if (author) out.setAuthor(author);
   return out.save();
+}
+
+/** Drop print/copy/edit restrictions from a PDF that opens without a password. Throws `NeedsPassword` if opening it takes one. */
+export async function unlockRestrictions(bytes: Uint8Array) {
+  let doc;
+  try { doc = await PDFDocument.load(bytes, { password: '' }); }
+  catch (e) { throw /password/i.test(String(e)) ? Object.assign(new Error('This PDF needs a password to open, so its restrictions can’t be removed yet. Use Remove Password first.'), { name: 'NeedsPassword' }) : e; }
+  return withoutEncryption(doc);
 }
 
 export async function isEncrypted(bytes: Uint8Array) {
