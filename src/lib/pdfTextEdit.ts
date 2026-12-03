@@ -98,6 +98,13 @@ export interface PageTextAnalysis {
 }
 
 const TEXT_COPY_KEYS = ['ActualText', 'Alt', 'E'];
+
+/**
+ * Characters that can't be drawn by mapping one character to one glyph: combining marks (Indic vowel signs and
+ * viramas, Thai marks …) and right-to-left joining scripts. Typing them needs a shaping font.
+ */
+export const needsShaping = (ch: string) =>
+  /\p{M}/u.test(ch) || /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u.test(ch);
 const isStr = (v: PdfValue): v is PdfStr => !!v && typeof v === 'object' && !Array.isArray(v) && v.type === 'string';
 const num = (v: PdfValue | undefined, d = 0) => (typeof v === 'number' ? v : d);
 const hex2 = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0');
@@ -384,6 +391,8 @@ export interface ItemEdit {
   strike?: boolean;
   dx?: number;
   dy?: number;
+  /** how to draw this line when its font lacks glyphs, or an open font the user picked for it */
+  font?: { kind: 'lookalike' } | { kind: 'open'; family: string };
 }
 
 /** A font used to draw an edited line when the original font lacks glyphs (see the fallback tiers). */
@@ -395,6 +404,8 @@ export interface ReplacementFont {
   twoByte: boolean;
   /** true when every original glyph keeps its width (a look-alike built on the original), so kerning can be kept */
   sameMetrics: boolean;
+  /** shaped glyph run for a whole string (complex scripts), or null if the font can't shape it */
+  shape?(text: string): FontGlyph[] | null;
 }
 
 interface GroupStyle {
@@ -447,6 +458,8 @@ export function layoutEdit(run: ItemRun, text: string, style: GroupStyle, align?
     let cx = x;
     const chars = [...str];
     enc(str).forEach((g, i) => {
+      // the page's own font is drawn one glyph per character: no shaping, so marks and RTL text can't be typed
+      if (!font && g && needsShaping(chars[i])) g = null;
       if (!g) { if (chars[i]?.trim()) missing.add(chars[i]); return; }
       placed.push({ bytes: g.bytes, width: g.width, x: cx, style });
       cx += advOf(g, style.size, style.tc, st.tw, st.th, twoByte);
@@ -462,6 +475,34 @@ export function layoutEdit(run: ItemRun, text: string, style: GroupStyle, align?
   };
 
   const x0 = el.length ? el[0].x : 0;
+  if (font?.shape) {
+    const shaped = font.shape(text);
+    let x = x0;
+    if (!shaped) [...text].forEach((c) => c.trim() && missing.add(c));
+    for (const g of shaped ?? []) {
+      placed.push({ bytes: g.bytes, width: g.width, x: x + ((g.xOffset ?? 0) / 1000) * style.size * st.th, style });
+      x += advOf(g, style.size, style.tc, st.tw, st.th, twoByte);
+    }
+    const w0 = el.length ? el[el.length - 1].x + el[el.length - 1].adv - x0 : 0;
+    const shift = (align === 'center' ? (w0 - (x - x0)) / 2 : align === 'right' ? w0 - (x - x0) : 0) + dx;
+    placed.forEach((p) => { p.x += shift; });
+    return { placed, missing: [...missing], start: x0 + shift, end: x + shift };
+  }
+  if (!metricsKept && !font && text === el.map((e) => e.unicode).join('')) {
+    // restyle without retyping: re-emit the original glyphs (shaping and kerning included), scaled
+    let n = 0;
+    for (const e of el) {
+      if (!e.show || e.gi === undefined) continue;
+      const g = e.show.glyphs[e.gi];
+      placed.push({ bytes: g.bytes, width: g.width, x: x0 + (e.x - x0) * scale + (style.tc - st.tc) * st.th * n++, style });
+    }
+    const last = el[el.length - 1];
+    const end = x0 + (last.x + last.adv - x0) * scale + (style.tc - st.tc) * st.th * n;
+    const w0 = last.x + last.adv - x0;
+    const shift = (align === 'center' ? (w0 - (end - x0)) / 2 : align === 'right' ? w0 - (end - x0) : 0) + dx;
+    placed.forEach((p) => { p.x += shift; });
+    return { placed, missing: [], start: x0 + shift, end: end + shift };
+  }
   if (!metricsKept) {
     const end = setMiddle(text, x0);
     const w0 = el.length ? el[el.length - 1].x + el[el.length - 1].adv - x0 : 0;
@@ -578,7 +619,7 @@ export const editChanges = (item: TextRunItem, e: ItemEdit): boolean =>
   (e.opacity !== undefined && Math.abs(e.opacity - item.opacity) > 1e-3) ||
   (e.letterSpacing !== undefined && Math.abs(e.letterSpacing - item.charSpacing) > 1e-3) ||
   (!!e.align && e.align !== 'left') || (!!e.bold && !item.bold) || (!!e.italic && !item.italic) ||
-  !!e.underline || !!e.strike || !!e.dx || !!e.dy;
+  !!e.underline || !!e.strike || !!e.dx || !!e.dy || e.font?.kind === 'open';
 
 /** Characters of `text` the line's original font cannot draw (drives the consent dialog). */
 export function missingGlyphs(analysis: PageTextAnalysis, id: string, text: string): string[] {

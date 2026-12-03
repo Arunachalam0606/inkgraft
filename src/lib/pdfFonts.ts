@@ -23,6 +23,8 @@ export interface FontGlyph {
   unicode: string;
   /** glyph-space advance in 1/1000 em (already through FontMatrix for Type3) */
   width: number;
+  /** horizontal placement offset from shaping (GPOS), 1/1000 em */
+  xOffset?: number;
 }
 
 export type FontProgramKind = 'FontFile' | 'FontFile2' | 'FontFile3' | null;

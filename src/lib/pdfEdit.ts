@@ -4,6 +4,7 @@ import type { TextItem, TextMarkedContent, TextStyle } from 'pdfjs-dist/types/sr
 
 import { inline, type Style } from './compose.ts';
 import { load, unsupportedChars } from './ops.ts';
+import { applyEditsWithFonts, type FallbackOptions } from './fontFallback.ts';
 import { applyTextEdits, type EditOutcome, type ItemEdit } from './pdfTextEdit.ts';
 
 export type FontFamilyKind = 'sans-serif' | 'serif' | 'monospace';
@@ -358,10 +359,11 @@ export async function applyInPlaceEdits(
   pdfDoc: PDFDocumentProxy,
   textEdits: Map<string, ItemEdit>,
   overlays: InPlaceOverlay[],
-  fontFor?: Parameters<typeof applyTextEdits>[2],
+  fonts?: FallbackOptions,
 ): Promise<{ bytes: Uint8Array; outcomes: EditOutcome[] }> {
   const doc = await load(bytes);
-  const outcomes = await applyTextEdits(doc, textEdits, fontFor);
+  // with font sources, lines the original font can't draw get a look-alike / metric / picked font
+  const outcomes = fonts ? await applyEditsWithFonts(doc, textEdits, fonts) : await applyTextEdits(doc, textEdits);
   const pages = doc.getPages();
   const resolveFont = createFontResolver(doc);
 

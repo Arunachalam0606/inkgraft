@@ -13,7 +13,7 @@ import { OPEN_FONTS, bestStyle, fontFileNames, metricCompatible, sameFamily, typ
 import { latin1 } from './pdfContent.ts';
 import type { FontGlyph, FontProgramProbe, PdfFontModel } from './pdfFonts.ts';
 import {
-  addPageFont, analyzePageText, dropOrphans, missingGlyphs, rewritePageText,
+  addPageFont, analyzePageText, dropOrphans, missingGlyphs, needsShaping, rewritePageText,
   type EditOutcome, type FontProbes, type ItemEdit, type PageTextAnalysis, type ReplacementFont,
 } from './pdfTextEdit.ts';
 
@@ -23,7 +23,7 @@ export interface ProgramData {
   toFontChar?: Map<number, number>;
 }
 
-export type FontChoice = { kind: 'lookalike' } | { kind: 'open'; family: string };
+export type FontChoice = NonNullable<ItemEdit['font']>;
 export type Tier = 'native' | 'lookalike' | 'metric' | 'open';
 
 export interface FontSource {
@@ -58,9 +58,12 @@ const outlineOf = (f: FkFont, cp: number): Outline | null => {
   return outlineFromPath(g.path.commands, k, g.advanceWidth * k);
 };
 
-/** Glyph lookup over an open font's Latin + Latin Extended files. */
+const openFaces = async (src: FontSource, font: OpenFont, style: FontStyleKey) =>
+  (await Promise.all(fontFileNames(font, style).map((f) => face(src, f)))).filter((f): f is FkFont => !!f);
+
+/** Glyph lookup over an open font's subset files (Latin, Latin Extended, its script). */
 export async function openFontLookup(src: FontSource, font: OpenFont, style: FontStyleKey): Promise<Lookup> {
-  const faces = (await Promise.all(fontFileNames(font, style).map((f) => face(src, f)))).filter((f): f is FkFont => !!f);
+  const faces = await openFaces(src, font, style);
   const cache = new Map<string, Outline | null>();
   return (ch) => {
     if (!cache.has(ch)) {
@@ -127,12 +130,22 @@ function measurePair(orig: Lookup, donor: Lookup): { to: FontMetrics; from: Font
 
 const categoryOf = (m: PdfFontModel): FontCategory => (m.mono ? 'mono' : m.serif ? 'serif' : 'sans');
 
-export interface RankedFont { font: OpenFont; match: number }
+export interface RankedFont {
+  font: OpenFont;
+  match: number;
+  /** has a glyph for every character of the text being typed */
+  covers: boolean;
+}
 
-/** Every bundled open font, best match first: same family, metric-compatible, then measured similarity. */
-export async function rankOpenFonts(model: PdfFontModel, original: Lookup | null, src: FontSource): Promise<RankedFont[]> {
+/**
+ * Every bundled open font, best match first: fonts that can draw the text, then same family, metric-compatible
+ * and measured similarity. Fonts made for the text's script (e.g. Noto Sans Tamil) lead when it needs them.
+ */
+export async function rankOpenFonts(model: PdfFontModel, original: Lookup | null, src: FontSource, text = ''): Promise<RankedFont[]> {
+  const chars = [...new Set(text)].filter((c) => c.trim());
   const ranked = await Promise.all(OPEN_FONTS.map(async (font) => {
     const lookup = await openFontLookup(src, font, bestStyle(font, model.bold, model.italic));
+    const covers = chars.every((c) => !!lookup(c));
     const { to: target, from: m } = original ? measurePair(original, lookup) : { to: undefined, from: measureMetrics(lookup) };
     const cat = font.category === categoryOf(model) ? 1 : font.category === 'handwriting' ? 0.35 : 0.7;
     const alias = !!font.metricAliases?.test(model.baseFont);
@@ -153,9 +166,11 @@ export async function rankOpenFonts(model: PdfFontModel, original: Lookup | null
       if (alias) score = Math.max(score, 0.9);
     }
     if (sameFamily(model.baseFont) === font) score = 0.99;
-    return { font, match: Math.round(score * 100) };
+    if (font.script && chars.some((c) => font.script!.test(c))) score = Math.max(score, 0.95);
+    if (!covers) score = Math.min(score, 0.2);
+    return { font, match: Math.round(score * 100), covers };
   }));
-  return ranked.sort((a, b) => b.match - a.match);
+  return ranked.sort((a, b) => Number(b.covers) - Number(a.covers) || b.match - a.match);
 }
 
 export interface Lookalike {
@@ -168,8 +183,9 @@ export interface Lookalike {
 }
 
 /** Everything needed to draw (and preview) a look-alike of an embedded font, or null if it can't be outlined. */
-export async function prepareLookalike(model: PdfFontModel, prog: ProgramData, src: FontSource): Promise<Lookalike | null> {
-  if (model.subtype === 'Type3') return null;
+export async function prepareLookalike(model: PdfFontModel, prog: ProgramData, src: FontSource, text = ''): Promise<Lookalike | null> {
+  // one glyph per character can't render text that needs shaping; that goes to a real shaping font instead
+  if (model.subtype === 'Type3' || [...text].some(needsShaping)) return null;
   const originals = await originalGlyphs(model, prog);
   if ([...originals.keys()].filter((u) => u.trim()).length < 2) return null;
   const orig: Lookup = (ch) => originals.get(ch)?.outline ?? null;
@@ -196,6 +212,7 @@ export async function prepareLookalike(model: PdfFontModel, prog: ProgramData, s
 interface BuiltFont {
   ref: PDFRef;
   codes: Map<string, { code: number; width: number }>;
+  shape?: (text: string) => FontGlyph[] | null;
   sameMetrics: boolean;
   tier: Tier;
   /** what the run is drawn with, for the UI ("Calibri Bold (look-alike from Carlito)") */
@@ -227,12 +244,12 @@ function toUnicodeCMap(entries: [number, string][]): Uint8Array {
 function embedType1C(
   doc: PDFDocument,
   baseFont: string,
-  glyphs: { unicode: string; outline: Outline; code?: number }[],
+  glyphs: { unicode: string; outline: Outline; code?: number; key?: string }[],
   info: { flags: number; italicAngle: number; ascent: number; descent: number; capHeight: number; stemV: number },
   avoid32: boolean,
 ): Pick<BuiltFont, 'ref' | 'codes'> {
   const used = new Set<number>();
-  const assigned: { unicode: string; outline: Outline; code: number; name: string }[] = [];
+  const assigned: { unicode: string; outline: Outline; code: number; name: string; key?: string }[] = [];
   const names = new Set<string>();
   const nextFree = (() => { let c = 33; return () => { while (used.has(c) || (avoid32 && c === 32)) c++; return c; }; })();
   const sorted = [...glyphs].sort((a, b) => (a.code === undefined ? 1 : 0) - (b.code === undefined ? 1 : 0));
@@ -241,7 +258,7 @@ function embedType1C(
     if (code > 255) break;
     if (avoid32 && code === 32) code = nextFree();
     used.add(code);
-    let name = glyphName(g.unicode);
+    let name = g.key ? `g${g.key.replace(/\W/g, '_')}` : glyphName(g.unicode);
     while (names.has(name)) name += '.alt';
     names.add(name);
     assigned.push({ ...g, code, name });
@@ -266,9 +283,9 @@ function embedType1C(
       Ascent: Math.round(info.ascent), Descent: Math.round(info.descent), CapHeight: Math.round(info.capHeight),
       StemV: Math.round(info.stemV), FontFile3: fontFile,
     })),
-    ToUnicode: ctx.register(ctx.stream(toUnicodeCMap(assigned.map((g) => [g.code, g.unicode])))),
+    ToUnicode: ctx.register(ctx.stream(toUnicodeCMap(assigned.filter((g) => g.unicode).map((g) => [g.code, g.unicode])))),
   }));
-  return { ref, codes: new Map(assigned.map((g) => [g.unicode, { code: g.code, width: g.outline.adv }])) };
+  return { ref, codes: new Map(assigned.map((g) => [g.key ?? g.unicode, { code: g.code, width: g.outline.adv }])) };
 }
 
 const flagsFor = (m: PdfFontModel) => 4 | (m.serif ? 2 : 0) | (m.mono ? 1 : 0) | (m.italic ? 64 : 0);
@@ -293,8 +310,63 @@ async function buildLookalike(doc: PDFDocument, model: PdfFontModel, la: Lookali
   return { ...built, sameMetrics: true, tier: 'lookalike', label: `${model.displayName} (look-alike from ${la.donor.family})` };
 }
 
+/** Split text into runs per font file (marks stay with their base) and shape each with OpenType layout. */
+function shapeWith(faces: FkFont[], text: string): { face: number; glyph: import('@cantoo/fontkit').Glyph; xAdvance: number; xOffset: number }[] | null {
+  const out: { face: number; glyph: import('@cantoo/fontkit').Glyph; xAdvance: number; xOffset: number }[] = [];
+  const runs: { face: number; text: string }[] = [];
+  for (const ch of text) {
+    const prev = runs[runs.length - 1];
+    const fi = /\p{M}/u.test(ch) && prev ? prev.face : faces.findIndex((f) => f.hasGlyphForCodePoint(ch.codePointAt(0)!));
+    if (fi < 0) return null;
+    if (prev && prev.face === fi) prev.text += ch;
+    else runs.push({ face: fi, text: ch });
+  }
+  for (const r of runs) {
+    const res = faces[r.face].layout(r.text);
+    res.glyphs.forEach((glyph, i) => {
+      const pos = res.positions?.[i];
+      out.push({ face: r.face, glyph, xAdvance: pos?.xAdvance ?? glyph.advanceWidth, xOffset: pos?.xOffset ?? 0 });
+    });
+  }
+  return out.some((g) => g.glyph.id === 0) ? null : out;
+}
+
+/** An open font that shapes complex scripts: the glyphs OpenType layout picks for the edited texts. */
+async function buildShaped(doc: PDFDocument, model: PdfFontModel, font: OpenFont, texts: string[], src: FontSource, tier: Tier): Promise<BuiltFont | null> {
+  const style = bestStyle(font, model.bold, model.italic);
+  const faces = await openFaces(src, font, style);
+  const glyphs = new Map<string, { unicode: string; outline: Outline; key: string }>();
+  for (const t of texts) {
+    const run = shapeWith(faces, t);
+    if (!run) return null;
+    for (const g of run) {
+      const key = `${g.face}_${g.glyph.id}`;
+      const k = 1000 / faces[g.face].unitsPerEm;
+      if (!glyphs.has(key)) glyphs.set(key, { key, unicode: String.fromCodePoint(...g.glyph.codePoints), outline: outlineFromPath(g.glyph.path.commands, k, g.glyph.advanceWidth * k) });
+    }
+  }
+  const name = `${randomTag()}+${font.family.replace(/\s/g, '')}-${style[0].toUpperCase()}${style.slice(1)}`;
+  const built = embedType1C(doc, name, [...glyphs.values()], {
+    flags: 4 | (font.category === 'serif' ? 2 : 0), italicAngle: 0, ascent: 900, descent: -300, capHeight: 700, stemV: 80,
+  }, model.twoByte);
+  const shape = (text: string): FontGlyph[] | null => {
+    const run = shapeWith(faces, text);
+    if (!run) return null;
+    const out: FontGlyph[] = [];
+    for (const g of run) {
+      const c = built.codes.get(`${g.face}_${g.glyph.id}`);
+      if (!c) return null;
+      const k = 1000 / faces[g.face].unitsPerEm;
+      out.push({ bytes: Uint8Array.of(c.code), code: c.code, unicode: String.fromCodePoint(...g.glyph.codePoints), width: g.xAdvance * k, xOffset: g.xOffset * k });
+    }
+    return out;
+  };
+  return { ...built, shape, sameMetrics: false, tier, label: font.family };
+}
+
 /** An unmodified open font (subset to `chars`) as a replacement. */
-async function buildOpen(doc: PDFDocument, model: PdfFontModel, font: OpenFont, chars: Set<string>, src: FontSource, tier: Tier): Promise<BuiltFont | null> {
+async function buildOpen(doc: PDFDocument, model: PdfFontModel, font: OpenFont, chars: Set<string>, src: FontSource, tier: Tier, texts: string[] = []): Promise<BuiltFont | null> {
+  if (texts.some((t) => [...t].some(needsShaping))) return buildShaped(doc, model, font, texts, src, tier);
   const style = bestStyle(font, model.bold, model.italic);
   const lookup = await openFontLookup(src, font, style);
   const glyphs = [...chars].map((unicode) => ({ unicode, outline: lookup(unicode) }));
@@ -320,13 +392,15 @@ export interface FontPlan {
 }
 
 /** How a font's missing glyphs would be handled for a given choice (drives the consent dialog). */
-export async function planFont(model: PdfFontModel, src: FontSource, choice: FontChoice = { kind: 'lookalike' }): Promise<FontPlan> {
+export async function planFont(model: PdfFontModel, src: FontSource, choice: FontChoice = { kind: 'lookalike' }, text = ''): Promise<FontPlan> {
   if (choice.kind === 'open') return { tier: 'open', font: OPEN_FONTS.find((f) => f.family === choice.family) ?? categoryDefault(model) };
   const prog = src.programs?.get(model.id);
-  const la = model.program && prog ? await prepareLookalike(model, prog, src) : null;
+  const la = model.program && prog ? await prepareLookalike(model, prog, src, text) : null;
   if (la) return { tier: 'lookalike', font: la.donor, match: la.match, lookalike: la };
-  if (!model.program) return { tier: 'metric', font: metricCompatible(model.baseFont) ?? categoryDefault(model) };
-  const [best] = await rankOpenFonts(model, null, src);
+  const shaping = [...text].some(needsShaping);
+  const metric = metricCompatible(model.baseFont) ?? categoryDefault(model);
+  if (!model.program && !shaping) return { tier: 'metric', font: metric };
+  const [best] = await rankOpenFonts(model, null, src, text);
   return { tier: 'open', font: best.font, match: best.match };
 }
 
@@ -357,29 +431,32 @@ export async function applyEditsWithFonts(doc: PDFDocument, edits: Map<string, I
   const analyses = new Map<number, PageTextAnalysis>();
   for (const page of byPage.keys()) analyses.set(page, analyzePageText(doc, page - 1, cache, opts.probes));
 
-  // which fonts need a replacement, and for which characters
-  const needs = new Map<string, { model: PdfFontModel; chars: Set<string> }>();
+  // a line's own choice (ItemEdit.font) wins over the per-font choice; one replacement font per (font, choice)
+  const choiceOf = (fontId: string, e: ItemEdit) => e.font ?? opts.choices?.get(fontId);
+  const keyOf = (fontId: string, e: ItemEdit) => `${fontId}|${JSON.stringify(choiceOf(fontId, e) ?? null)}`;
+  const needs = new Map<string, { model: PdfFontModel; chars: Set<string>; texts: string[]; choice?: FontChoice }>();
   for (const [page, list] of byPage) {
     const analysis = analyses.get(page)!;
     for (const [id, e] of list) {
       const item = analysis.items.find((it) => it.id === id);
       if (!item?.editable) continue;
       const text = e.text ?? item.text;
-      const picked = opts.choices?.get(item.fontId)?.kind === 'open';
-      if (!text || (!picked && !missingGlyphs(analysis, id, text).length)) continue;
-      const model = cache.get(item.fontId)!;
-      const need = needs.get(item.fontId) ?? { model, chars: new Set<string>() };
+      const choice = choiceOf(item.fontId, e);
+      if (!text || (choice?.kind !== 'open' && !missingGlyphs(analysis, id, text).length)) continue;
+      const key = keyOf(item.fontId, e);
+      const need = needs.get(key) ?? { model: cache.get(item.fontId)!, chars: new Set<string>(), texts: [], choice };
       [...text].forEach((c) => need.chars.add(c));
-      needs.set(item.fontId, need);
+      need.texts.push(text);
+      needs.set(key, need);
     }
   }
   const built = new Map<string, BuiltFont>();
-  for (const [fontId, { model, chars }] of needs) {
-    const plan = await planFont(model, opts.src, opts.choices?.get(fontId));
+  for (const [key, { model, chars, texts, choice }] of needs) {
+    const plan = await planFont(model, opts.src, choice, texts.join(''));
     const font =
       (plan.lookalike && (await buildLookalike(doc, model, plan.lookalike, chars))) ||
-      (await buildOpen(doc, model, plan.font, chars, opts.src, plan.tier === 'lookalike' ? 'open' : plan.tier));
-    if (font) built.set(fontId, font);
+      (await buildOpen(doc, model, plan.font, chars, opts.src, plan.tier === 'lookalike' ? 'open' : plan.tier, texts));
+    if (font) built.set(key, font);
   }
 
   const outcomes: TieredOutcome[] = [];
@@ -387,13 +464,14 @@ export async function applyEditsWithFonts(doc: PDFDocument, edits: Map<string, I
   for (const [page, list] of byPage) {
     const analysis = analyses.get(page)!;
     const res = rewritePageText(doc, analysis, list, (item, missing) => {
-      const b = built.get(item.fontId);
-      if (!b || (!missing.length && opts.choices?.get(item.fontId)?.kind !== 'open')) return null;
+      const e = list.get(item.id) ?? {};
+      const b = built.get(keyOf(item.fontId, e));
+      if (!b || (!missing.length && choiceOf(item.fontId, e)?.kind !== 'open')) return null;
       return replacementFont(b, addPageFont(doc, page - 1, b.ref));
     }, orphans);
     for (const o of res) {
       const item = analysis.items.find((it) => it.id === o.id)!;
-      const b = built.get(item.fontId);
+      const b = built.get(keyOf(item.fontId, list.get(o.id) ?? {}));
       outcomes.push({ ...o, tier: o.result === 'replacement' && b ? b.tier : 'native', label: o.result === 'replacement' && b ? b.label : item.fontName });
     }
   }
@@ -406,6 +484,7 @@ function replacementFont(b: BuiltFont, key: string): ReplacementFont {
     key,
     twoByte: false,
     sameMetrics: b.sameMetrics,
+    shape: b.shape,
     encode: (text) => [...text].map((ch): FontGlyph | null => {
       const g = b.codes.get(ch);
       return g ? { bytes: Uint8Array.of(g.code), code: g.code, unicode: ch, width: g.width } : null;

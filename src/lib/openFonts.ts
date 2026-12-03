@@ -15,6 +15,10 @@ export interface OpenFont {
   metricAliases?: RegExp;
   /** PDF font names that *are* this family (a subset of it embedded in the PDF) */
   names: RegExp;
+  /** @fontsource subsets shipped, in lookup order (default Latin + Latin Extended) */
+  subsets?: string[];
+  /** characters this family exists for (it is offered first when the text needs them) */
+  script?: RegExp;
 }
 
 const ALL: FontStyleKey[] = ['regular', 'bold', 'italic'];
@@ -42,13 +46,15 @@ export const OPEN_FONTS: OpenFont[] = [
   { family: 'Fira Mono', slug: 'fira-mono', licence: 'OFL-1.1', category: 'mono', styles: ['regular', 'bold'], names: /fira ?(mono|code)/i },
   { family: 'JetBrains Mono', slug: 'jetbrains-mono', licence: 'OFL-1.1', category: 'mono', styles: ALL, names: /jetbrains/i },
   { family: 'Caveat', slug: 'caveat', licence: 'OFL-1.1', category: 'handwriting', styles: ['regular', 'bold'], names: /caveat/i },
+  { family: 'Noto Sans Tamil', slug: 'noto-sans-tamil', licence: 'OFL-1.1', category: 'sans', styles: ['regular', 'bold'],
+    names: /noto ?sans ?tamil/i, subsets: ['tamil', 'latin', 'latin-ext'], script: /[\u0B80-\u0BFF]/ },
 ];
 
 const STYLE_FILE: Record<FontStyleKey, string> = { regular: '400-normal', bold: '700-normal', italic: '400-italic' };
 
 /** File names (in /vendor/fonts/ and in the package's files/ dir) for one style: Latin first, then Latin Extended. */
 export const fontFileNames = (font: OpenFont, style: FontStyleKey): string[] =>
-  ['latin', 'latin-ext'].map((subset) => `${font.slug}-${subset}-${STYLE_FILE[style]}.woff2`);
+  (font.subsets ?? ['latin', 'latin-ext']).map((subset) => `${font.slug}-${subset}-${STYLE_FILE[style]}.woff2`);
 
 /** The closest style the family actually ships. */
 export const bestStyle = (font: OpenFont, bold: boolean, italic: boolean): FontStyleKey =>

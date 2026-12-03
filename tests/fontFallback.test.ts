@@ -7,10 +7,10 @@ import { OPS, getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { applyEditsWithFonts, type FontSource, type ProgramData } from '../src/lib/fontFallback.ts';
 import { bbox, measureMetrics, outlineFromPath, scan, toCubic, type Outline } from '../src/lib/glyphEngine.ts';
-import { analyzePageText, matchPdfjsFonts } from '../src/lib/pdfTextEdit.ts';
+import { analyzePageText, matchPdfjsFonts, missingGlyphs } from '../src/lib/pdfTextEdit.ts';
 
 const LIBERATION_PATH = 'node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf';
-const loadFile = async (file: string) => readFileSync(`node_modules/@fontsource/${file.replace(/-latin.*$/, '')}/files/${file}`);
+const loadFile = async (file: string) => readFileSync(`node_modules/@fontsource/${file.replace(/-(latin|latin-ext|tamil)-\d.*$/, '')}/files/${file}`);
 
 /** What pdf.js sees: text, font names, and each font's converted program keyed by our font ids. */
 async function inspect(bytes: Uint8Array) {
@@ -133,4 +133,30 @@ test('open tier: a font the user picked is used even when the original has the g
   const after = await inspect(await doc.save());
   assert.equal(after.text.trim(), 'Hello there');
   assert.match(after.fontOf('Hello')!, /Lato/);
+});
+
+test('complex scripts: a Tamil vowel sign needs shaping, so the edit goes to Noto Sans Tamil, shaped', async () => {
+  // fixture: a Tamil line in a shaped subset font, produced by the same pipeline from a placeholder line
+  const seed = await PDFDocument.create();
+  const helv = await seed.embedFont(StandardFonts.Helvetica);
+  seed.addPage([400, 200]).drawText('X', { x: 30, y: 100, size: 24, font: helv });
+  const fixture = await PDFDocument.load(await seed.save());
+  const [x] = analyzePageText(fixture, 0).items;
+  await applyEditsWithFonts(fixture, new Map([[x.id, { text: 'வணக்கம்', font: { kind: 'open', family: 'Noto Sans Tamil' } }]]), { src: { loadFile } });
+  const bytes = await fixture.save();
+  const doc = await PDFDocument.load(bytes);
+  const analysis = analyzePageText(doc, 0);
+  const [item] = analysis.items;
+  assert.equal(item.text, 'வணக்கம்');
+  assert.ok(missingGlyphs(analysis, item.id, 'வணக்கம் கொடு').includes('ொ'), 'the subset font cannot shape ொ by itself');
+  assert.deepEqual(missingGlyphs(analysis, item.id, 'வணக்க'), [], 'deleting whole clusters stays native');
+  assert.deepEqual(missingGlyphs(analysis, item.id, 'வணக்கம'), ['ம'], 'a bare ம is not in the subset (only ம் is)');
+
+  const [outcome] = await applyEditsWithFonts(doc, new Map([[item.id, { text: 'வணக்கம் கொடு' }]]), { src: { loadFile } });
+  assert.equal(outcome.result, 'replacement');
+  assert.equal(outcome.tier, 'open');
+  assert.equal(outcome.label, 'Noto Sans Tamil');
+  const after = await inspect(await doc.save());
+  assert.ok(after.text.includes('க'), after.text);
+  assert.match(after.fontOf('க')!, /NotoSansTamil/);
 });
