@@ -85,16 +85,33 @@ export const cleanSegments = (segs: Segment[]) =>
 
 export interface Paragraph { start?: number; text: string }
 
-/** Group segments into paragraphs at pauses over `gapSec`, or at a sentence end once a paragraph passes `maxChars`. */
-export function toParagraphs(segs: Segment[], o: { gapSec?: number; maxChars?: number } = {}): Paragraph[] {
-  const gap = o.gapSec ?? 2, max = o.maxChars ?? 600;
+/** Midpoints (seconds) of stretches quieter than `silence` RMS lasting at least `minSec`: the speaker's pauses. */
+export function findPauses(d: Float32Array, o: { rate?: number; minSec?: number; silence?: number } = {}): number[] {
+  const rate = o.rate ?? RATE, frame = Math.floor(rate * 0.02), min = (o.minSec ?? 1.2) * rate, silence = o.silence ?? 0.004;
+  const out: number[] = [];
+  let from = -1;
+  for (let f = 0; f <= d.length; f += frame) {
+    const quiet = f < d.length && rms(d, f, Math.min(d.length, f + frame)) < silence;
+    if (quiet && from < 0) from = f;
+    if (!quiet && from >= 0) { if (f - from >= min) out.push((from + f) / 2 / rate); from = -1; }
+  }
+  return out;
+}
+
+/**
+ * Group segments into paragraphs: at a pause (from findPauses: Whisper's own timestamps run on through silences),
+ * at a timestamp gap over `gapSec`, or at a sentence end once a paragraph passes `maxChars`.
+ */
+export function toParagraphs(segs: Segment[], o: { pauses?: number[]; gapSec?: number; maxChars?: number } = {}): Paragraph[] {
+  const gap = o.gapSec ?? 2, max = o.maxChars ?? 600, pauses = o.pauses ?? [];
   const out: Paragraph[] = [];
-  let cur: Paragraph | undefined, lastEnd = 0;
+  let cur: Paragraph | undefined, prev: Segment | undefined, p = 0;
   for (const s of segs) {
-    const pause = s.start - lastEnd > gap;
-    if (!cur || pause || (cur.text.length > max && /[.!?…]["')\]]?$/.test(cur.text))) out.push(cur = { start: s.start, text: s.text });
+    let paused = false;
+    while (p < pauses.length && pauses[p] <= s.start + 1) { if (prev && pauses[p] > prev.start) paused = true; p++; }
+    if (!cur || paused || s.start - prev!.end > gap || (cur.text.length > max && /[.!?…]["')\]]?$/.test(cur.text))) out.push(cur = { start: s.start, text: s.text });
     else cur.text += ` ${s.text}`;
-    lastEnd = s.end;
+    prev = s;
   }
   return out;
 }

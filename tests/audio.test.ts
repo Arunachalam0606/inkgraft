@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanSegments, downmix, formatTime, parseTranscript, planWindows, RATE, resample, toMono16k, toParagraphs, toSegments, transcriptBlocks, transcriptText } from '../src/lib/audio.ts';
+import { cleanSegments, downmix, findPauses, formatTime, parseTranscript, planWindows, RATE, resample, toMono16k, toParagraphs, toSegments, transcriptBlocks, transcriptText } from '../src/lib/audio.ts';
 import { render } from '../src/lib/compose.ts';
 
 const tone = (sec: number, rate = RATE, amp = 0.5, hz = 220) => Float32Array.from({ length: Math.round(sec * rate) }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / rate));
@@ -56,6 +56,19 @@ test('toParagraphs splits on pauses and long runs at sentence ends', () => {
   const p = toParagraphs(segs, { maxChars: 40 });
   assert.deepEqual(p.map((x) => x.start), [0, 10, 14]);
   assert.equal(p[0].text, 'One. Two.');
+});
+
+test('findPauses finds speaker pauses; toParagraphs breaks on them even when timestamps run on', () => {
+  const a = new Float32Array(20 * RATE);
+  a.set(tone(8), 0); // speech 0-8 s, pause 8-10.5 s (mid 9.25), speech 10.5-20 s with a 0.3 s breath at 15 s
+  a.set(tone(4.5), Math.round(10.5 * RATE));
+  a.set(tone(4.7), Math.round(15.3 * RATE));
+  const pauses = findPauses(a);
+  assert.equal(pauses.length, 1);
+  assert.ok(Math.abs(pauses[0] - 9.25) < 0.05, `pause at ${pauses[0]}`);
+  const segs = [{ start: 0, end: 4, text: 'One.' }, { start: 4, end: 9.6, text: 'Two.' }, { start: 9.6, end: 15, text: 'Three.' }, { start: 15, end: 20, text: 'Four.' }];
+  assert.deepEqual(toParagraphs(segs, { pauses }).map((x) => x.text), ['One. Two.', 'Three. Four.']);
+  assert.deepEqual(toParagraphs(segs).map((x) => x.text), ['One. Two. Three. Four.']);
 });
 
 test('formatTime', () => {
