@@ -6,6 +6,7 @@ import { OPS, type PDFDocumentProxy } from 'pdfjs-dist';
 import { Button, Dropzone, ErrorNote, FileChip, Group, Segmented } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, readBytes } from '../lib/pdf';
+import { md5 } from '../lib/md5';
 
 /** Page text in reading order: pdf.js items joined, with line breaks where the baseline moves. */
 export async function pageText(doc: PDFDocumentProxy, n: number) {
@@ -187,10 +188,11 @@ export function Fingerprint() {
     void (async () => {
       const b = await readBytes(file);
       const algs = ['SHA-256', 'SHA-384', 'SHA-512', 'SHA-1'] as const;
-      setHashes(await Promise.all(algs.map(async (a) => [a, hex(await crypto.subtle.digest(a, b as BufferSource))] as [string, string])));
+      const sha = await Promise.all(algs.map(async (a) => [a, hex(await crypto.subtle.digest(a, b as BufferSource))] as [string, string]));
+      setHashes([...sha, ['MD5', md5(b)]]);
     })();
   }, [file]);
-  if (!file) return <Dropzone accept="" onFiles={([f]) => setFile(f)} label="Drop any file" hint="Hashed on this device with Web Crypto" />;
+  if (!file) return <Dropzone accept="" onFiles={([f]) => setFile(f)} label="Drop any file" hint="Hashed on this device — SHA with Web Crypto, MD5 built in" />;
   const match = check.trim() && hashes?.find(([, h]) => h === check.trim().toLowerCase());
   return (
     <div>
@@ -204,7 +206,7 @@ export function Fingerprint() {
           </div>
         ))}
         <label className="block pt-3"><span className="mb-1.5 block text-[13px] font-medium text-muted">Compare with a hash you were given</span>
-          <input value={check} onChange={(e) => setCheck(e.target.value)} placeholder="Paste a SHA hash" className="w-full rounded-xl border border-line-strong bg-bg px-3.5 py-2.5 font-mono text-[13px] outline-none focus:border-accent" /></label>
+          <input value={check} onChange={(e) => setCheck(e.target.value)} placeholder="Paste a SHA or MD5 hash" className="w-full rounded-xl border border-line-strong bg-bg px-3.5 py-2.5 font-mono text-[13px] outline-none focus:border-accent" /></label>
         {check.trim() && <p className={`text-[14px] font-medium ${match ? 'text-emerald-400' : 'text-rose-400'}`} role="status">{match ? `✓ Matches ${match[0]} — the file is unchanged.` : '✗ No match — the file differs from the one that hash came from.'}</p>}
       </div>
     </div>

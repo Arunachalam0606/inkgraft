@@ -181,17 +181,22 @@ export async function sizeReport(bytes: Uint8Array) {
   return { total: bytes.length, pages: doc.getPageCount(), parts, images: images.sort((a, b) => b.bytes - a.bytes) };
 }
 
-/** Greedy split so each part stays under `limit` bytes (a single oversized page becomes its own part). */
+/**
+ * Greedy split so each part stays under `limit` bytes, measured on the serialized part.
+ * `groups` are the 0-based source pages of each part; a part is `oversized` when it is a single page that alone exceeds the limit.
+ */
 export async function splitBySize(bytes: Uint8Array, limit: number) {
   const src = await load(bytes);
   const parts: Uint8Array[] = [];
+  const groups: number[][] = [];
   let group: number[] = [];
   const build = async (idx: number[]) => { const o = await PDFDocument.create(); (await o.copyPages(src, idx)).forEach((p) => o.addPage(p)); return o.save(); };
   for (let i = 0; i < src.getPageCount(); i++) {
     const trial = await build([...group, i]);
-    if (trial.length > limit && group.length) { parts.push(await build(group)); group = [i]; }
+    if (trial.length > limit && group.length) { parts.push(await build(group)); groups.push(group); group = [i]; }
     else group.push(i);
   }
-  if (group.length) parts.push(await build(group));
-  return parts;
+  if (group.length) { parts.push(await build(group)); groups.push(group); }
+  const oversized = groups.flatMap((g, i) => (g.length === 1 && parts[i].length > limit ? g : []));
+  return { parts, groups, oversized };
 }

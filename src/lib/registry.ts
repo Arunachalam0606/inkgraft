@@ -5,7 +5,7 @@ import {
   Hash, ListOrdered, PanelTop, Stamp, Contrast, NotebookPen, Image, FileText, FileCode2, FileType, Table, FileImage,
   Type, Images, Tags, AudioLines, Lock, KeyRound, Fingerprint, ShieldCheck, ScanSearch, Columns2, Wrench, Receipt,
   Calculator, FolderCheck, BookOpen, Briefcase, FilePlus2, FileSpreadsheet, Presentation, FileCheck2, ShieldAlert,
-  Share2, PenTool, FileCode, Archive,
+  Share2, PenTool, FileCode, Archive, ScanLine, Bookmark, HardDrive, LockOpen,
 } from 'lucide-react';
 
 export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'smart' | 'business' | 'collab';
@@ -45,6 +45,9 @@ export const TOOLS: Tool[] = [
 
   t('merge', 'Merge PDFs', 'Combine several PDFs into one, in the order you choose.', 'pages', Files, true, { keywords: 'combine join' }),
   t('split', 'Split PDF', 'Cut a PDF into separate files by page ranges or every N pages.', 'pages', Scissors, true, { keywords: 'separate ranges' }),
+  t('split-by-text', 'Split PDF by Text', 'Start a new file at every page that contains a phrase.', 'pages', ScanLine, true, { keywords: 'separate phrase keyword search divide' }),
+  t('split-by-bookmarks', 'Split PDF by Bookmarks', 'Save each bookmarked section as its own PDF, named after the bookmark.', 'pages', Bookmark, true, { keywords: 'outline chapters sections divide' }),
+  t('split-by-size', 'Split PDF by Size', 'Cut a PDF into parts that each stay under a size limit in MB.', 'pages', HardDrive, true, { keywords: 'mb limit upload divide' }),
   t('compress', 'Compress PDF', 'Shrink a PDF by re-encoding its pages at the quality you pick.', 'pages', Minimize2, true, { keywords: 'reduce size smaller' }),
   t('organize', 'Organize Pages', 'Drag to reorder, rotate or remove pages, with live thumbnails.', 'pages', LayoutGrid, true, { keywords: 'reorder sort arrange' }),
   t('rotate', 'Rotate PDF', 'Rotate every page, or just the ones you pick, by 90°, 180° or 270°.', 'pages', RotateCw, true),
@@ -59,7 +62,7 @@ export const TOOLS: Tool[] = [
   t('zip', 'PDFs to ZIP', 'Bundle many PDFs into one ZIP archive.', 'pages', FileArchive, true),
 
   t('sign', 'Sign PDF', 'Draw or type your signature and place it anywhere on the page.', 'edit', Signature, true, { keywords: 'signature autograph' }),
-  t('watermark', 'Add Watermark', 'Stamp text across your pages — angle, size and opacity your way.', 'edit', Droplets, true),
+  t('watermark', 'Add Watermark', 'Stamp text or an image (logo, seal) on your pages — tiled or placed, angle and opacity your way.', 'edit', Droplets, true, { keywords: 'logo image stamp text' }),
   t('page-numbers', 'Add Page Numbers', 'Number pages with your choice of position, format and start.', 'edit', Hash, true),
   t('edit-pdf', 'Edit PDF & Add Signature', 'Edit existing PDF text in-place or in reflowable Document Mode, plus add text, images, and signatures.', 'edit', PenLine, true, { keywords: 'edit text document docx signature' }),
   t('fill-form', 'Fill PDF Form', 'Fill a fillable PDF and lock the answers in.', 'edit', ClipboardList, true),
@@ -101,7 +104,8 @@ export const TOOLS: Tool[] = [
 
   t('encrypt', 'Protect PDF', 'Lock a PDF with a password using strong encryption.', 'security', Lock, true, { keywords: 'password encrypt secure' }),
   t('unlock', 'Remove Password', 'Remove the password from a PDF you can open.', 'security', KeyRound, true, { keywords: 'decrypt unlock password' }),
-  t('fingerprint', 'File Fingerprint', 'SHA-256 and SHA-1 hashes to check a file is unchanged.', 'security', Fingerprint, true),
+  t('unlock-restrictions', 'Unlock PDF', 'Remove printing, copying and editing restrictions from a PDF that opens without a password.', 'security', LockOpen, true, { keywords: 'restrictions permissions owner password print copy edit' }),
+  t('fingerprint', 'File Fingerprint', 'SHA-256, SHA-512, SHA-1 and MD5 hashes to check a file is unchanged.', 'security', Fingerprint, true),
   t('auto-redact', 'Auto-Redact PII', 'Find and remove Aadhaar, PAN, card numbers, emails and phones.', 'security', ShieldCheck, true),
   t('redaction-checker', 'Redaction Checker', 'Check whether blacked-out text in a PDF is really gone or still recoverable.', 'security', FileCheck2, true, { keywords: 'redact verify audit' }),
   t('privacy-scanner', 'Privacy Risk Scanner', 'Detect Aadhaar, PAN, card numbers & hidden metadata, and export a scrubbed PDF.', 'security', ShieldAlert, true, { keywords: 'pii privacy metadata scan' }),

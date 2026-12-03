@@ -2,7 +2,8 @@ import { Eye, EyeOff, Lock, Unlock as UnlockIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Done, Dropzone, ErrorNote, Field, FileChip, inputCls } from '../components/ui';
 import { baseName, download, formatBytes, readBytes } from '../lib/pdf';
-import { isEncrypted, protect, unlock, type Perms } from '../lib/ops';
+import { OpTool } from '../components/OpTool';
+import { isEncrypted, protect, unlock, unlockRestrictions, type Perms } from '../lib/ops';
 
 function PasswordInput({ value, onChange, label, autoFocus }: { value: string; onChange: (v: string) => void; label: string; autoFocus?: boolean }) {
   const [show, setShow] = useState(false);
@@ -126,4 +127,11 @@ export function Unlock() {
       <Done show={!!done} title="Unlocked — downloading" detail={done} onAgain={again} />
     </div>
   );
+}
+
+/** For PDFs that open freely but forbid printing, copying or editing (an owner password only). */
+export function UnlockRestrictions() {
+  return <OpTool action="Remove restrictions"
+    note="Works on PDFs that open without a password but limit printing, copying or editing. If a password is needed just to open the file, use Remove Password instead. Only use this on documents you’re allowed to change. Bookmarks and form fields aren’t carried over."
+    run={async (p) => ({ data: await unlockRestrictions(p.bytes), name: `${baseName(p.file.name)}-unlocked.pdf`, detail: 'Restrictions removed' })} />;
 }

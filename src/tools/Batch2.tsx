@@ -205,11 +205,11 @@ export function GstFiling() {
     note="Indian GST and income-tax portals cap uploads (often 2 or 5 MB). Compress first if a single page is already over the limit."
     options={() => <Group label="Limit per file"><Segmented id="gst-mb" value={mb} onChange={setMb} options={[1, 2, 5, 10].map((n) => ({ value: n, label: `${n} MB` }))} /></Group>}
     run={async (p) => {
-      const parts = await O.splitBySize(p.bytes, mb * 1024 * 1024 * 0.98);
+      const { parts, oversized } = await O.splitBySize(p.bytes, mb * 1024 * 1024 * 0.98);
       if (parts.length === 1) return { data: parts[0], name: `${baseName(p.file.name)}-part1.pdf`, detail: 'already under the limit' };
       const zip = new JSZip();
       parts.forEach((b, i) => zip.file(`${baseName(p.file.name)}-part${i + 1}.pdf`, b));
-      const over = parts.filter((b) => b.length > mb * 1024 * 1024).length;
+      const over = oversized.length;
       return { data: await zip.generateAsync({ type: 'blob' }), name: `${baseName(p.file.name)}-parts.zip`, type: 'application/zip', detail: `${parts.length} parts${over ? ` · ${over} single page${over > 1 ? 's' : ''} still over — compress first` : ''}` };
     }} />;
 }
