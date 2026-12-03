@@ -17,6 +17,8 @@ function store<T>(key: string, initial: T) {
 export const starred = store<string[]>('ig.starred', []);
 export const recent = store<string[]>('ig.recent', []);
 export const theme = store<'dark' | 'light'>('ig.theme', 'dark');
+/** Which on-device chat model the AI tools use (shared by Summarizer and Chat). */
+export const localModelSize = store<'standard' | 'lite'>('ig.localModel', 'standard');
 
 export const toggleStar = (id: string) => {
   const s = starred.get();

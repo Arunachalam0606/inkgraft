@@ -1,7 +1,7 @@
 // Pure logic for the in-browser LLM (transformers.js in a worker): model catalogue, token budgets, prompts, map-reduce summary.
 // No DOM, no transformers.js import, so it runs under node:test and adds nothing to the main bundle.
 import { chunkText, type SummaryLength } from './aiSummarize.ts';
-import { buildPrompt, SYSTEM_PROMPT, type Hit } from './aiRetrieve.ts';
+import { buildPrompt, type Hit } from './aiRetrieve.ts';
 
 export type Dtype = 'q4f16' | 'q4';
 export type ModelSize = 'standard' | 'lite';
@@ -9,18 +9,22 @@ export type ModelSize = 'standard' | 'lite';
 export interface ChatModel {
   repo: string;
   label: string;
-  /** Download size in MB per dtype: ONNX weights plus tokenizer/config files, as listed on the Hub. */
-  mb: Record<Dtype, number>;
+  /** Per dtype: download size in MB (weights + tokenizer/config, as listed on the Hub) and the largest weight file. */
+  weights: Partial<Record<Dtype, { mb: number; file: string }>> & { q4: { mb: number; file: string } };
 }
 
-/** Qwen2.5 Instruct: follows "cite [p.N]" instructions well at small sizes, 32k context, no thinking mode to strip. */
+/**
+ * Picked by running them on WebGPU (Chrome, Apple GPU): Qwen2.5 in q4f16 overflows fp16 and emits garbage, and the
+ * 1.8 GB single-file Qwen2.5-1.5B q4 cannot be created in 32-bit wasm memory (std::bad_alloc). Llama 3.2 1B keeps its
+ * weights in external data files and is correct in q4f16; Qwen2.5 0.5B is correct in q4.
+ */
 export const CHAT_MODELS: Record<ModelSize, ChatModel> = {
-  standard: { repo: 'onnx-community/Qwen2.5-1.5B-Instruct', label: 'Qwen2.5 1.5B Instruct', mb: { q4f16: 1230, q4: 1795 } },
-  lite: { repo: 'onnx-community/Qwen2.5-0.5B-Instruct', label: 'Qwen2.5 0.5B Instruct (Lite)', mb: { q4f16: 491, q4: 794 } },
+  standard: { repo: 'onnx-community/Llama-3.2-1B-Instruct-ONNX', label: 'Llama 3.2 1B Instruct', weights: { q4f16: { mb: 1102, file: 'onnx/model_q4f16.onnx_data' }, q4: { mb: 1705, file: 'onnx/model_q4.onnx_data' } } },
+  lite: { repo: 'onnx-community/Qwen2.5-0.5B-Instruct', label: 'Qwen2.5 0.5B Instruct (Lite)', weights: { q4: { mb: 794, file: 'onnx/model_q4.onnx' } } },
 };
 
 /** q4f16 halves the download but needs the WebGPU `shader-f16` feature; plain q4 runs on every WebGPU adapter. */
-export const pickDtype = (f16: boolean): Dtype => (f16 ? 'q4f16' : 'q4');
+export const pickDtype = (m: ChatModel, f16: boolean): Dtype => (f16 && m.weights.q4f16 ? 'q4f16' : 'q4');
 
 export const formatMb = (mb: number) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 
@@ -43,7 +47,7 @@ export const SUMMARY_SYSTEM = 'You summarize documents faithfully. Use only fact
 
 /** Final summary of text that fits the budget. */
 export function summaryMessages(text: string, o: { length: SummaryLength; bullets: boolean }): Msg[] {
-  const shape = o.bullets ? `as ${POINTS[o.length]}, each starting with "- "` : `in ${LENGTH_WORDS[o.length]} of plain prose`;
+  const shape = o.bullets ? `as ${POINTS[o.length]}, each starting with "- ". No headings, no bold` : `in ${LENGTH_WORDS[o.length]} of plain prose. No lists, headings or markdown`;
   return [
     { role: 'system', content: SUMMARY_SYSTEM },
     { role: 'user', content: `Summarize the following document ${shape}.\n\n---\n${text}\n---` },
@@ -65,9 +69,9 @@ export const chunkChars = (budgetTokens = BUDGET.input) => Math.floor((budgetTok
 
 /**
  * Map-reduce summary: while the text is over budget, split it on sentence boundaries, turn each part into notes (map),
- * and join the notes (reduce). Then one final summary. `onStep(i, n, round)` reports progress per part.
+ * and join the notes (reduce). Then one final summary. `onStep(i, n, round)` reports each part, `onFinal` the last call.
  */
-export async function mapReduceSummary(text: string, generate: Generate, o: { length: SummaryLength; bullets: boolean; budgetTokens?: number; onStep?: (i: number, n: number, round: number) => void; aborted?: () => boolean }): Promise<string> {
+export async function mapReduceSummary(text: string, generate: Generate, o: { length: SummaryLength; bullets: boolean; budgetTokens?: number; onStep?: (i: number, n: number, round: number) => void; onFinal?: () => void; aborted?: () => boolean }): Promise<string> {
   const max = chunkChars(o.budgetTokens);
   let current = text.trim();
   for (let round = 1; round <= 4 && current.length > max; round++) {
@@ -81,13 +85,17 @@ export async function mapReduceSummary(text: string, generate: Generate, o: { le
     current = notes.join('\n');
   }
   if (o.aborted?.()) throw new DOMException('Stopped', 'AbortError');
+  o.onFinal?.();
   return (await generate(summaryMessages(current.slice(0, max), o), BUDGET.summaryOut[o.length])).trim();
 }
 
-/** Split a bullet-style model answer into items ("- x", "* x", "1. x"); prose comes back as one item. */
+/** Split a bullet-style model answer into items ("- x", "* x", "1. x"), dropping markdown bold; prose comes back as one item. */
 export function bulletItems(out: string): string[] {
-  return out.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.replace(/^(?:[-*•]|\d+[.)])\s+/, ''));
+  return out.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/\*\*(.+?)\*\*/g, '$1'));
 }
+
+/** Small local models need the citation format and "no preamble" spelled out; the built-in AI keeps its own prompt. */
+export const CHAT_SYSTEM = 'You answer questions about a PDF using only the passages you are given. Answer directly in a few sentences, with no preamble. After each fact, cite its page in square brackets, like [p.3]. If the passages do not contain the answer, say you could not find it in the document. Never invent information.';
 
 export interface ChatTurn { question: string; answer: string }
 
@@ -96,7 +104,7 @@ export interface ChatTurn { question: string; answer: string }
  * then the question with its retrieved passages. Earlier turns carry only their text, not their passages, to save tokens.
  */
 export function chatMessages(history: ChatTurn[], question: string, hits: Hit[], budgetTokens = BUDGET.input): Msg[] {
-  const head: Msg[] = [{ role: 'system', content: SYSTEM_PROMPT }];
+  const head: Msg[] = [{ role: 'system', content: CHAT_SYSTEM }];
   const last: Msg = { role: 'user', content: buildPrompt(question, hits) };
   let left = budgetTokens - msgTokens([...head, last]);
   const kept: Msg[] = [];

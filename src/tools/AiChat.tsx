@@ -100,7 +100,7 @@ export default function AiChat() {
                 <motion.div key={t.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
                   <p className="rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[14px] font-medium">{t.question}</p>
                   <div className="mt-3 pl-1">
-                    {(t.answer !== undefined || t.hits.length > 0) && <EngineBadge builtIn={t.answer !== undefined} label={t.answer !== undefined ? 'Answered by built-in AI (on-device)' : 'Search-based — matching passages, not a generated answer'} />}
+                    {(t.answer !== undefined || t.hits.length > 0) && <EngineBadge engine={t.answer !== undefined ? 'builtin' : 'extractive'} label={t.answer !== undefined ? 'Answered by built-in AI (on-device)' : 'Search-based — matching passages, not a generated answer'} />}
                     {t.note && <p className="mt-3 text-[13px] text-amber-400">{t.note}</p>}
                     {t.answer !== undefined && <p className="mt-3 text-[14.5px] leading-relaxed whitespace-pre-wrap"><Cited text={t.answer} pages={known} onPage={setPreview} /></p>}
                     {t.hits.length > 0 && (

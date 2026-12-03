@@ -16,7 +16,7 @@ function getWorker() {
     worker.onmessage = (e: MessageEvent<Reply>) => pending.get(e.data.id)?.(e.data);
     worker.onerror = (e) => {
       for (const [id, cb] of pending) cb({ id, type: 'error', message: e.message || 'the AI worker failed to start' });
-      worker?.terminate(); worker = undefined;
+      worker?.terminate(); worker = undefined; chatKey = undefined;
     };
   }
   return worker;
@@ -37,7 +37,13 @@ function call<T>(body: Body, h: Handlers = {}, transfer: Transferable[] = []): P
   });
 }
 
-export const loadChatModel = (repo: string, dtype: Dtype, h?: Handlers) => call<void>({ type: 'load-chat', repo, dtype }, h);
+let chatKey: string | undefined;
+/** True once this page's worker holds `repo`/`dtype` in memory (survives navigating between tools). */
+export const isChatLoaded = (repo: string, dtype: Dtype) => chatKey === `${repo}:${dtype}`;
+export const loadChatModel = async (repo: string, dtype: Dtype, h?: Handlers) => {
+  await call<void>({ type: 'load-chat', repo, dtype }, h);
+  chatKey = `${repo}:${dtype}`;
+};
 export const generate = (messages: Msg[], maxTokens: number, h?: Handlers) => call<string>({ type: 'generate', messages, maxTokens }, h);
 /** Ends the running generation early; its promise resolves with the text produced so far. */
 export const stopGeneration = () => { if (worker) void call({ type: 'stop' }); };
@@ -63,12 +69,12 @@ export async function gpuInfo(): Promise<GpuInfo> {
 const CACHE = 'transformers-cache';
 const prefix = (repo: string) => `https://huggingface.co/${repo}/resolve/`;
 
-/** Bytes of `repo` already in Cache Storage (0 = not downloaded). Only counts complete ONNX weights as "cached". */
-export async function cachedSize(repo: string, onnxFile?: string): Promise<number> {
+/** Bytes of `repo` already in Cache Storage (0 = not downloaded). "Cached" means its (largest) weight file is there. */
+export async function cachedSize(repo: string, weightFile?: string): Promise<number> {
   if (typeof caches === 'undefined' || !(await caches.has(CACHE))) return 0;
   const cache = await caches.open(CACHE);
   const keys = (await cache.keys()).filter((r) => r.url.startsWith(prefix(repo)));
-  if (onnxFile ? !keys.some((r) => r.url.endsWith(`/${onnxFile}`)) : !keys.some((r) => r.url.endsWith('.onnx'))) return 0;
+  if (!keys.some((r) => (weightFile ? r.url.endsWith(`/${weightFile}`) : /\.onnx(_data)?$/.test(r.url)))) return 0;
   let total = 0;
   for (const k of keys) total += Number((await cache.match(k))?.headers.get('content-length') ?? 0);
   return total || 1;

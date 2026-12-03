@@ -6,9 +6,10 @@ import { extractCitations, type Hit } from '../src/lib/aiRetrieve.ts';
 const hit = (page: number, text: string, id = page): Hit => ({ passage: { id, page, text }, score: 1 });
 
 test('model catalogue and dtype choice', () => {
-  assert.equal(pickDtype(true), 'q4f16');
-  assert.equal(pickDtype(false), 'q4');
-  assert.ok(CHAT_MODELS.lite.mb.q4f16 < CHAT_MODELS.standard.mb.q4f16);
+  assert.equal(pickDtype(CHAT_MODELS.standard, true), 'q4f16');
+  assert.equal(pickDtype(CHAT_MODELS.standard, false), 'q4');
+  assert.equal(pickDtype(CHAT_MODELS.lite, true), 'q4'); // Qwen2.5 has no usable q4f16
+  assert.ok(CHAT_MODELS.lite.weights.q4.mb < CHAT_MODELS.standard.weights.q4.mb);
   for (const m of Object.values(CHAT_MODELS)) assert.match(m.repo, /^onnx-community\//);
   assert.equal(formatMb(491), '491 MB');
   assert.equal(formatMb(1230), '1.2 GB');
@@ -38,7 +39,9 @@ test('mapReduceSummary: short text is one call, long text maps every chunk withi
   calls.length = 0;
   const long = Array.from({ length: 400 }, (_, i) => `Sentence ${i} talks about the quarterly revenue numbers in detail.`).join(' ');
   const steps: number[] = [];
-  const out = await mapReduceSummary(long, gen, { length: 'short', bullets: true, budgetTokens: 1000, onStep: (i) => steps.push(i) });
+  let finals = 0;
+  const out = await mapReduceSummary(long, gen, { length: 'short', bullets: true, budgetTokens: 1000, onStep: (i) => steps.push(i), onFinal: () => finals++ });
+  assert.equal(finals, 1);
   assert.equal(out, '- final');
   const maps = calls.filter((c) => /part \d+ of \d+/.test(c.msgs[1].content));
   assert.ok(maps.length >= 3, `expected several map calls, got ${maps.length}`);
@@ -53,7 +56,7 @@ test('mapReduceSummary stops when aborted', async () => {
 });
 
 test('bulletItems strips markers', () => {
-  assert.deepEqual(bulletItems('- one\n* two\n\n3. three\n• four'), ['one', 'two', 'three', 'four']);
+  assert.deepEqual(bulletItems('- one\n* two\n\n3. three\n• **four**: done'), ['one', 'two', 'three', 'four: done']);
 });
 
 test('chatMessages keeps the newest history that fits and always the question with passages', () => {
