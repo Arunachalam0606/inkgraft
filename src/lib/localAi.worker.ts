@@ -1,5 +1,6 @@
 // Web Worker that owns transformers.js: the chat/summary LLM on WebGPU and Whisper on WebGPU or wasm.
 // Only model weights are fetched (from Hugging Face); the ONNX Runtime wasm is self-hosted under /vendor/ort/.
+import { revisionOf } from './modelRevisions.ts';
 import { env, InterruptableStoppingCriteria, pipeline, TextStreamer, type AutomaticSpeechRecognitionPipeline, type FeatureExtractionPipeline, type TextGenerationPipeline, type TranslationPipeline } from '@huggingface/transformers';
 import type { Dtype, Msg } from './llm.ts';
 
@@ -43,7 +44,7 @@ async function handle(m: Request): Promise<unknown> {
       const key = `${m.repo}:${m.dtype}`;
       if (chat?.key !== key) {
         await chat?.pipe.then((p) => p.dispose()).catch(() => {});
-        chat = { key, pipe: pipeline('text-generation', m.repo, { device: 'webgpu', dtype: m.dtype, progress_callback: progress(m.id) }) as Promise<TextGenerationPipeline> };
+        chat = { key, pipe: pipeline('text-generation', m.repo, { device: 'webgpu', dtype: m.dtype, revision: revisionOf(m.repo), progress_callback: progress(m.id) }) as Promise<TextGenerationPipeline> };
         chat.pipe.catch(() => { chat = undefined; });
       }
       await chat.pipe;
@@ -69,7 +70,7 @@ async function handle(m: Request): Promise<unknown> {
         const opts = m.webgpu
           ? { device: 'webgpu' as const, dtype: { encoder_model: 'fp32' as const, decoder_model_merged: 'q4' as const } }
           : { device: 'wasm' as const, dtype: 'q8' as const };
-        asr = { key, pipe: pipeline('automatic-speech-recognition', m.repo, { ...opts, progress_callback: progress(m.id) }) as Promise<AutomaticSpeechRecognitionPipeline> };
+        asr = { key, pipe: pipeline('automatic-speech-recognition', m.repo, { ...opts, revision: revisionOf(m.repo), progress_callback: progress(m.id) }) as Promise<AutomaticSpeechRecognitionPipeline> };
         asr.pipe.catch(() => { asr = undefined; });
       }
       await asr.pipe;
@@ -84,7 +85,7 @@ async function handle(m: Request): Promise<unknown> {
     case 'load-embed': {
       if (embedder?.key !== m.repo) {
         // q8 = onnx/model_quantized.onnx (~118 MB). The wasm backend keeps WebGPU free for the chat model.
-        embedder = { key: m.repo, pipe: pipeline('feature-extraction', m.repo, { device: 'wasm', dtype: 'q8', progress_callback: progress(m.id) }) as Promise<FeatureExtractionPipeline> };
+        embedder = { key: m.repo, pipe: pipeline('feature-extraction', m.repo, { device: 'wasm', dtype: 'q8', revision: revisionOf(m.repo), progress_callback: progress(m.id) }) as Promise<FeatureExtractionPipeline> };
         embedder.pipe.catch(() => { embedder = undefined; });
       }
       await embedder.pipe;
@@ -98,7 +99,7 @@ async function handle(m: Request): Promise<unknown> {
     case 'load-translate': {
       if (translator?.key !== m.repo) {
         // q8 on wasm: encoder 288 MB + merged decoder 344 MB. WebGPU stays free for the chat model.
-        translator = { key: m.repo, pipe: pipeline('translation', m.repo, { device: 'wasm', dtype: 'q8', progress_callback: progress(m.id) }) as Promise<TranslationPipeline> };
+        translator = { key: m.repo, pipe: pipeline('translation', m.repo, { device: 'wasm', dtype: 'q8', revision: revisionOf(m.repo), progress_callback: progress(m.id) }) as Promise<TranslationPipeline> };
         translator.pipe.catch(() => { translator = undefined; });
       }
       await translator.pipe;
