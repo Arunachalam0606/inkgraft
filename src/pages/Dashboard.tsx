@@ -21,10 +21,11 @@ const TILES: TileSpec[] = [
   { title: 'Security', desc: 'Protect, unlock, auto-redact and check redactions.', cat: 'security', ids: ['encrypt', 'unlock', 'auto-redact', 'fingerprint'] },
 ];
 
-// the three things other PDF sites don't do on your own device
+// the things other PDF sites don't do on your own device
 const FEATURES = [
   { id: 'edit-pdf', title: 'Edit the real text', body: 'Click a line and type, in the document’s own font.' },
   { id: 'scan-editor', title: 'Edit a scanned page', body: 'New letters are cut from the scan itself.' },
+  { id: 'scan-copy', title: 'Make a scanned copy', body: 'Office, photocopier or phone looks, with tilt and grain.' },
   { id: 'ai-chat', title: 'Ask your PDF', body: 'Answers, summaries and translation from an on-device model.' },
 ];
 
@@ -48,7 +49,7 @@ function Hero() {
           </div>
           <GraftFigure />
         </div>
-        <div className="mt-8 grid gap-3 md:grid-cols-3">
+        <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {FEATURES.map((f) => {
             const tool = toolById(f.id);
             return tool && (
@@ -71,7 +72,7 @@ function Tile({ spec }: { spec: TileSpec }) {
   const tools = spec.ids.map(toolById).filter((t): t is Tool => !!t?.ready);
   const tone = spec.tone === 'pine' ? 'bg-pine text-on-pine' : spec.tone === 'mint' ? 'bg-mint text-mint-ink' : 'text-fg';
   const soft = spec.tone === 'pine' ? 'text-on-pine-muted' : spec.tone === 'mint' ? 'text-mint-ink/70' : 'text-muted';
-  const pill = spec.tone === 'pine' ? 'bg-white/10 text-on-pine hover:bg-white/20' : spec.tone === 'mint' ? 'bg-white/55 text-mint-ink hover:bg-white/80' : 'bg-raised/75 text-fg hover:bg-raised';
+  const pill = spec.tone === 'pine' ? 'bg-white/10 text-on-pine hover:bg-white/20' : spec.tone === 'mint' ? 'bg-white/55 text-mint-ink hover:bg-white/80' : 'bg-raised/75 text-fg hover:bg-raised [[data-theme=dark]_&]:bg-white/10 [[data-theme=dark]_&]:hover:bg-white/20';
   return (
     <div style={spec.cat ? { background: FAMILY_TINT[spec.cat] } : undefined}
       className={`col-span-12 grid content-start gap-3.5 rounded-[20px] p-6 ${spec.wide ? 'lg:col-span-8' : 'md:col-span-6 lg:col-span-4'} ${tone}`}>
