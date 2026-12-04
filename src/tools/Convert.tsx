@@ -304,5 +304,3 @@ export function Csv() {
     </div>
   );
 }
-
-export const CsvToPdf = Csv;

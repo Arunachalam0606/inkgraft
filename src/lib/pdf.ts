@@ -11,7 +11,6 @@ export function openPdf(data: ArrayBuffer | Uint8Array, password?: string, opts:
   return pdfjs.getDocument({ data: bytes, password, ...opts }).promise;
 }
 
-export const PasswordError = pdfjs.PasswordResponses;
 
 /** Render one page (1-based) to a canvas whose width is about `width` CSS px (times devicePixelRatio). */
 export async function renderPage(doc: PDFDocumentProxy, pageNo: number, opts: { width?: number; scale?: number; rotation?: number } = {}) {

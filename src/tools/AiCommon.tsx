@@ -113,7 +113,6 @@ export function useTranslateModel() {
   const remove = async () => { await deleteCached(TRANSLATE_MODEL.repo); await refresh(); };
   return { cached, progress, ensure, remove, mb: TRANSLATE_MODEL.mb };
 }
-export type TranslateModel = ReturnType<typeof useTranslateModel>;
 
 /** Engines in priority order: the browser's own model, a WebGPU model we download, then the non-generative fallback. */
 export type Engine = 'builtin' | 'local' | 'extractive';
