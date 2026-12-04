@@ -3,6 +3,8 @@ import { Check, ChevronLeft, ChevronRight, Copy, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { OpTool } from '../components/OpTool';
+import { CompareViews } from '../components/CompareViews';
+import { ZoomButton, ZoomControls } from '../components/Zoom';
 import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, inputCls } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
@@ -50,6 +52,7 @@ function PageCanvas({ doc, page, boxes, onAdd, onToggle }: { doc: Awaited<Return
       onPointerMove={(e) => { if (!start.current) return; const p = at(e), s = start.current; setDraft({ x: Math.min(s.x, p.x), y: Math.min(s.y, p.y), w: Math.abs(p.x - s.x), h: Math.abs(p.y - s.y) }); }}
       onPointerUp={() => { if (draft && draft.w > 0.005 && draft.h > 0.004) onAdd(draft); start.current = undefined; setDraft(undefined); }}>
       {url ? <img src={url} alt={`Page ${page}`} className="block w-full" draggable={false} /> : <div className="aspect-[3/4]" />}
+      {url && <ZoomButton src={url} label={`Page ${page}`} />}
       {boxes.map((b) => (
         <button key={b.id} data-box="1" onClick={() => onToggle(b.id)} title={b.label ? `${b.label} — click to ${b.on ? 'keep' : 'redact'}` : 'Click to remove'}
           className={`absolute transition-colors ${b.on ? 'bg-black/85 ring-1 ring-danger' : 'bg-transparent ring-2 ring-dashed ring-warning'}`}
@@ -366,6 +369,7 @@ export function Compare() {
   const [fb, setFb] = useState<File>();
   const [docs, setDocs] = useState<[Awaited<ReturnType<typeof openPdf>>, Awaited<ReturnType<typeof openPdf>>]>();
   const [mode, setMode] = useState<CompareMode>('visual');
+  const [textZoom, setTextZoom] = useState(1);
   const [page, setPage] = useState(1);
   const [res, setRes] = useState<Awaited<ReturnType<typeof diffPage>>>();
   const [textDiff, setTextDiff] = useState<PageTextDiff>();
@@ -472,8 +476,8 @@ export function Compare() {
               value={mode}
               onChange={setMode}
               options={[
-                { value: 'visual', label: 'Visual Diff' },
-                { value: 'text', label: 'Text Diff' },
+                { value: 'visual', label: 'Visual' },
+                { value: 'text', label: 'Text' },
               ]}
             />
 
@@ -521,24 +525,11 @@ export function Compare() {
           </div>
 
           {mode === 'visual' ? (
-            res && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-4 md:grid-cols-3">
-                {([['Original', res.a], ['Changed', res.b], ['Differences', res.url]] as const).map(([t, u]) => (
-                  <figure key={t}>
-                    <figcaption className="mb-1.5 text-[12px] text-faint">{t}</figcaption>
-
-                    {u ? (
-                      <img src={u} alt={`${t}, page ${page}`} className="w-full rounded-lg bg-white" />
-                    ) : (
-                      <div className="grid aspect-[3/4] place-items-center rounded-lg border border-dashed border-line text-[13px] text-faint">
-                        No page
-                      </div>
-                    )}
-                  </figure>
-                ))}
-              </motion.div>
-            )
+            res && <CompareViews a={res.a} b={res.b} diff={res.url} page={page} />
           ) : (
+            <div>
+              <div className="mb-3 flex justify-end"><ZoomControls zoom={textZoom} onZoom={setTextZoom} /></div>
+              <div style={{ zoom: textZoom }}>
             <TextDiffView
               diff={textDiff}
               filter={textFilter}
@@ -550,6 +541,8 @@ export function Compare() {
               onJumpPage={setPage}
               onScanPages={() => void handleScanAllPages()}
             />
+              </div>
+            </div>
           )}
         </div>
       )}

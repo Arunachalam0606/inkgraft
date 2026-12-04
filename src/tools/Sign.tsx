@@ -1,4 +1,5 @@
 import { motion } from 'motion/react';
+import { ZoomButton } from '../components/Zoom';
 import { ChevronLeft, ChevronRight, Eraser, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, inputCls } from '../components/ui';
@@ -150,6 +151,7 @@ export default function Sign() {
           </div>
           <div ref={box} className="relative overflow-hidden rounded-lg bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)]">
             {preview ? <img src={preview} alt={`Page ${page}`} className="block w-full select-none" draggable={false} /> : <div className="aspect-[3/4]" />}
+            {preview && <ZoomButton src={preview} label={`Page ${page}`} />}
             {sig && here.map((p) => (
               <SigBox key={p.id} p={p} url={sig.url} aspect={sig.aspect} container={box}
                 onChange={(n) => setPlaced((all) => all.map((x) => (x.id === p.id ? n : x)))} onRemove={() => setPlaced((all) => all.filter((x) => x.id !== p.id))} />
