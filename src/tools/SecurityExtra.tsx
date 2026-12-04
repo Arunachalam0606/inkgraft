@@ -9,7 +9,7 @@ import { baseName, download, formatBytes, renderPage } from '../lib/pdf';
 import { scrubMetadata } from '../lib/scrubMeta';
 import { findFilledBoxes } from '../lib/redactionCheck';
 import { findPii, type PiiKind } from '../lib/pii';
-import { ocrWorker, ocrWords, rasterize, textWords, type FRect } from '../lib/raster';
+import { mergeOcrWords, ocrWorker, ocrWords, pageNeedsOcr, rasterize, textWords, type FRect } from '../lib/raster';
 
 // ---------- Redaction Checker ----------
 
@@ -191,10 +191,10 @@ export function RedactionChecker() {
               <div className="rounded-xl border border-success/30 bg-success/10 p-4 text-success">
                 <div className="flex items-center gap-2 font-medium">
                   <ShieldCheck className="size-5 shrink-0" />
-                  <span>No hidden text under boxes</span>
+                  <span>No unredacted text found under black boxes we could detect</span>
                 </div>
                 <p className="mt-1.5 text-[13px] opacity-90">
-                  Checked {pdf.count} page(s) and {totalBoxes} filled rectangle/annotation area(s). No overlapping text-layer items were found.
+                  Checked {pdf.count} page(s) and {totalBoxes} filled rectangle/annotation area(s). No overlapping text-layer items were found. This is a heuristic check, not proof: boxes we cannot detect, or text inside images, are not covered.
                 </p>
               </div>
             )}
@@ -359,11 +359,11 @@ export function PrivacyScanner() {
         for (let n = 1; n <= pdf.count; n++) {
           if (!alive) return;
           let words = await textWords(pdf.doc, n);
-          const needsOcr = words.length < 3;
+          const needsOcr = await pageNeedsOcr(pdf.doc, n, words.length);
           setScanStatus(`${needsOcr ? 'OCR scanning' : 'Scanning'} page ${n} of ${pdf.count}…`);
           if (needsOcr) {
             worker ??= await ocrWorker();
-            words = await ocrWords(pdf.doc, n, worker);
+            words = mergeOcrWords(words, await ocrWords(pdf.doc, n, worker));
           }
           for (const hit of findPii(words)) {
             piiList.push({
