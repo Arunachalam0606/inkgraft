@@ -50,6 +50,7 @@ When you add a dependency or a font, add it here in the same commit.
 | Qwen3 0.6B (ONNX build `onnx-community/Qwen3-0.6B-ONNX`), Standard chat and summary model | Apache-2.0 | https://huggingface.co/Qwen/Qwen3-0.6B |
 | Qwen2.5 0.5B Instruct (ONNX build `onnx-community/Qwen2.5-0.5B-Instruct`), Lite chat and summary model | Apache-2.0 | https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct |
 | M2M-100 418M (ONNX build `Xenova/m2m100_418M`), translation between about 95 languages | MIT | https://huggingface.co/facebook/m2m100_418M |
+| Whisper base, multilingual (ONNX build `onnx-community/whisper-base`), speech to text in Audio to PDF | MIT | https://huggingface.co/openai/whisper-base |
 
 NLLB-200 (CC-BY-NC-4.0), Llama 3.2 (Llama Community Licence) and Gemma 3 (Gemma Terms of Use) were evaluated and are
 deliberately not used: their licences are not permissive.
