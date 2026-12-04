@@ -1,0 +1,87 @@
+import { Minus, Plus, ScanSearch } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { IconButton } from '../ui';
+
+const MIN = 0.25, MAX = 4;
+const clamp = (z: number) => Math.min(MAX, Math.max(MIN, z));
+
+/**
+ * Pan and zoom for a page canvas. Zoom with Cmd/Ctrl + and - (0 fits), ctrl-wheel or trackpad pinch, and a
+ * two-finger pinch on touch; pan by scrolling, by dragging with Space held, or with two fingers. The content is
+ * scaled with a transform from its top centre, so the caller keeps drawing at 1x and gets `zoom` for hit tests.
+ * `touch-action: none` hands the gestures to this component.
+ */
+export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidth }: {
+  children: ReactNode;
+  /** Controlled zoom; without it the viewport keeps its own. */
+  zoom?: number; onZoom?: (z: number) => void;
+  /** Natural width of the content in CSS px, used by Fit to fill the viewport. */
+  contentWidth?: number;
+}) {
+  const [own, setOwn] = useState(1);
+  const zoom = controlled ?? own;
+  const box = useRef<HTMLDivElement>(null);
+  const setZoom = useCallback((z: number) => { const c = clamp(z); onZoom ? onZoom(c) : setOwn(c); }, [onZoom]);
+  const fit = useCallback(() => { const w = box.current?.clientWidth; if (w && contentWidth) setZoom((w - 48) / contentWidth); else setZoom(1); }, [contentWidth, setZoom]);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const space = useRef(false);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !(e.target instanceof HTMLElement && e.target.closest('input, textarea, button, [contenteditable]'))) { space.current = e.type === 'keydown'; if (space.current) e.preventDefault(); }
+      if (e.type !== 'keydown' || !(e.metaKey || e.ctrlKey)) return;
+      if (e.key === '=' || e.key === '+') { e.preventDefault(); setZoom(zoomRef.current * 1.2); }
+      else if (e.key === '-') { e.preventDefault(); setZoom(zoomRef.current / 1.2); }
+      else if (e.key === '0') { e.preventDefault(); fit(); }
+    };
+    const wheel = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoomRef.current * Math.exp(-e.deltaY * 0.01)); } };
+    window.addEventListener('keydown', key); window.addEventListener('keyup', key);
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); el.removeEventListener('wheel', wheel); };
+  }, [fit, setZoom]);
+
+  // pointers: one with Space = pan, two = pinch (zoom) and pan
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const last = useRef<{ d: number; cx: number; cy: number } | undefined>(undefined);
+  const read = () => { const [a, b] = [...pts.current.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; };
+  const down = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch' || space.current) {
+      pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.current.size === 2) last.current = read();
+      if (space.current) { e.currentTarget.setPointerCapture(e.pointerId); last.current = undefined; }
+    }
+  };
+  const move = (e: React.PointerEvent) => {
+    const p = pts.current.get(e.pointerId), el = box.current;
+    if (!p || !el) return;
+    if (pts.current.size === 2 && last.current) {
+      pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const now = read();
+      setZoom(zoomRef.current * (now.d / last.current.d));
+      el.scrollBy(last.current.cx - now.cx, last.current.cy - now.cy);
+      last.current = now;
+    } else if (space.current && pts.current.size === 1) {
+      el.scrollBy(p.x - e.clientX, p.y - e.clientY);
+      pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+  };
+  const up = (e: React.PointerEvent) => { pts.current.delete(e.pointerId); last.current = undefined; };
+
+  return (
+    <div className="absolute inset-0">
+      <div ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        className="absolute inset-0 touch-none overflow-auto overscroll-contain p-6" role="region" aria-label="Page canvas" tabIndex={-1}>
+        <div style={{ transform: `scale(${zoom})`, transformOrigin: 'top center' }} className="mx-auto w-fit">{children}</div>
+      </div>
+      <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-full bg-raised p-1 shadow-[0_0_0_1px_var(--line),0_8px_24px_-12px_#0000004d]">
+        <IconButton label="Zoom out" onClick={() => setZoom(zoom / 1.2)}><Minus className="size-4" /></IconButton>
+        <span className="w-12 text-center font-mono text-[12px] text-muted tabular-nums" aria-live="polite">{Math.round(zoom * 100)}%</span>
+        <IconButton label="Zoom in" onClick={() => setZoom(zoom * 1.2)}><Plus className="size-4" /></IconButton>
+        <IconButton label="Fit to width" onClick={fit}><ScanSearch className="size-4" /></IconButton>
+      </div>
+    </div>
+  );
+}
