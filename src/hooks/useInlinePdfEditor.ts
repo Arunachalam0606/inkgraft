@@ -20,6 +20,8 @@ import {
   type FontChoice, type FontPlan, type FontSource, type ProgramData, type RankedFont, type Tier,
 } from '../lib/fontFallback';
 import { fontUrl } from '../lib/openFonts';
+import { handleSigns, rotate, type Box } from '../lib/transform';
+import type { TransformInfo } from '../components/TransformBox';
 import type { PdfFontModel } from '../lib/pdfFonts';
 import { readImageAsPng, type SignatureResult } from './useEditPdfLogic';
 
@@ -33,6 +35,8 @@ export interface OverlayElement {
   fy: number;
   fw: number;
   fh: number;
+  /** degrees clockwise about the box centre */
+  rot?: number;
   text?: string;
   size?: number;
   color?: string;
@@ -602,30 +606,42 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     window.addEventListener('pointercancel', up);
   }, [editing, selection, selectRun, beginEdit, remember, moveRuns, pageSize]);
 
-  /** Drag a selection handle: scales the font size of the selected runs (finger-friendly). */
-  const handlePointerDown = useCallback((e: ReactPointerEvent, id: string) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const run = runById(id);
-    if (!run) return;
+  /**
+   * A drag on a selected run's transform box. Returns the updater for the boxes it reports: the border moves the
+   * selection, a corner scales each run's font size with its own opposite corner held in place.
+   */
+  const startRunTransform = useCallback((id: string) => {
+    const vp = viewportsRef.current.get(page);
+    const lead = runById(id);
+    if (!vp || !lead) return undefined;
     const ids = selection.runs.includes(id) ? selection.runs : [id];
-    const sizes = Object.fromEntries(ids.map((r) => [r, runById(r)?.size ?? run.size]));
-    const k = ptPerPx();
-    const startX = e.clientX;
+    const from = runs.filter((r) => ids.includes(r.id));
+    const base = { ...stateRef.current.edits };
+    const k = scale;
+    const w0 = lead.width * k;
+    const c = rotate(w0 / 2, (-(lead.ascent + lead.descent) / 2) * k, lead.angle);
+    const centre = { x: lead.x * k + c.x, y: lead.y * k + c.y };
+    const [ox, oy] = vp.convertToPdfPoint(0, 0);
     remember();
-    const move = (ev: PointerEvent) => {
-      const f = Math.max(0.2, (run.width + (ev.clientX - startX) * k) / Math.max(1, run.width));
-      patchEdits(ids, (r) => ({ size: Math.round(sizes[r] * f * 100) / 100 }), false);
+    return (box: Box, info: TransformInfo) => {
+      const s = info.kind === 'size' ? box.w / w0 : 1;
+      patchEdits(ids, (rid) => {
+        const r = from.find((x) => x.id === rid);
+        if (!r) return {};
+        let shift = { x: (box.cx - centre.x) / k, y: (box.cy - centre.y) / k };
+        if (info.kind === 'size') {
+          const { sx, sy } = handleSigns(info.handle!);
+          shift = rotate((1 - s) * (sx < 0 ? r.width : 0), (1 - s) * (sy < 0 ? -r.descent : -r.ascent), r.angle);
+        }
+        const [px, py] = vp.convertToPdfPoint(shift.x, shift.y);
+        return {
+          dx: (base[rid]?.dx ?? 0) + px - ox,
+          dy: (base[rid]?.dy ?? 0) + py - oy,
+          ...(info.kind === 'size' ? { size: Math.round(r.size * s * 100) / 100 } : {}),
+        };
+      }, false);
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-  }, [runById, selection, remember, patchEdits, pageSize]);
+  }, [page, runById, runs, selection, scale, remember, patchEdits]);
 
   /** Press on empty page: the Text tool drops a text box there; otherwise the selection clears. */
   const canvasPointerDown = useCallback((e: ReactPointerEvent) => {
@@ -678,7 +694,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     try {
       const overlayInputs: InPlaceOverlay[] = overlays.map((o) => ({
         page: o.page, kind: o.kind === 'image' ? 'image' : o.kind === 'text' ? 'text' : 'rect',
-        fx: o.fx, fy: o.fy, fw: o.fw, fh: o.fh, text: o.text, size: o.size,
+        fx: o.fx, fy: o.fy, fw: o.fw, fh: o.fh, rot: o.rot, text: o.text, size: o.size,
         color: o.kind === 'white' ? [1, 1, 1] : hexToRgbTuple(o.color ?? (o.kind === 'mark' ? '#ffdc1a' : '#15171c')),
         opacity: o.kind === 'mark' ? 0.38 : 1, bold: o.bold, italic: o.italic, fontFamily: o.fontFamily, png: o.img?.png,
       }));
@@ -735,7 +751,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     // inspector
     inspector, setInspector, remember, deleteSelection, resetRuns, nudge,
     // pointer + keyboard
-    runPointerDown, handlePointerDown, canvasPointerDown, handleKey,
+    runPointerDown, startRunTransform, canvasPointerDown, handleKey,
     // overlays
     addOverlay, updateOverlay, removeOverlay, handleImageUpload, insertSignature, sigOpen, setSigOpen,
     selectedOverlay: selection.overlays.length === 1 ? overlays.find((o) => o.id === selection.overlays[0]) : undefined,

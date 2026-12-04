@@ -1,5 +1,7 @@
-import type { KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
 
+import { TransformBox } from '../components/TransformBox';
+import { toFractions } from '../lib/transform';
 import type { OverlayElement } from '../hooks/useInlinePdfEditor';
 import type { FontFamilyKind } from '../lib/pdfEdit';
 
@@ -13,56 +15,17 @@ export function OverlayItemBox(props: {
   overlay: OverlayElement;
   scalePxPerPt: number;
   selected: boolean;
-  containerRef: RefObject<HTMLDivElement | null>;
   onSelect: () => void;
   /** called once when a drag starts (record an undo step) */
   onDragStart: () => void;
   onChange: (patch: Partial<OverlayElement>) => void;
 }) {
-  const { overlay, scalePxPerPt, selected, containerRef, onSelect, onDragStart, onChange } = props;
+  const { overlay, scalePxPerPt, selected, onSelect, onDragStart, onChange } = props;
+  // covers and highlights stay upright; text scales evenly (its size follows the box)
+  const flat = overlay.kind === 'white' || overlay.kind === 'mark';
 
-  const startDrag = (event: ReactPointerEvent<HTMLElement>, mode: 'move' | 'size') => {
-    event.stopPropagation();
-    event.preventDefault();
-    onSelect();
-    onDragStart();
 
-    const container = containerRef.current;
-    if (!container) return;
-
-    const rect = container.getBoundingClientRect();
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const snap = { ...overlay };
-
-    const onMoveWindow = (moveEvent: PointerEvent) => {
-      const dx = (moveEvent.clientX - startX) / rect.width;
-      const dy = (moveEvent.clientY - startY) / rect.height;
-      if (mode === 'move') {
-        onChange({
-          fx: Math.min(1 - snap.fw, Math.max(0, snap.fx + dx)),
-          fy: Math.min(1 - snap.fh, Math.max(0, snap.fy + dy)),
-        });
-        return;
-      }
-
-      onChange({
-        fw: Math.max(0.02, Math.min(1 - snap.fx, snap.fw + dx)),
-        fh: Math.max(0.012, Math.min(1 - snap.fy, snap.fh + dy)),
-      });
-    };
-
-    const onUpWindow = () => {
-      window.removeEventListener('pointermove', onMoveWindow);
-      window.removeEventListener('pointerup', onUpWindow);
-    };
-
-    window.addEventListener('pointermove', onMoveWindow);
-    window.addEventListener('pointerup', onUpWindow);
-  };
-
-  const handleMovePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => startDrag(event, 'move');
-  const handleSizePointerDown = (event: ReactPointerEvent<HTMLSpanElement>) => startDrag(event, 'size');
+  const from = useRef({ size: 14, fw: 1 });
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const stepMap: Record<string, [number, number]> = {
@@ -90,16 +53,23 @@ export function OverlayItemBox(props: {
   };
 
   return (
-    <div
-      tabIndex={0}
+    <TransformBox
+      selected={selected}
+      rot={overlay.rot}
+      rotatable={!flat}
+      uniform={overlay.kind === 'text'}
       data-overlay={overlay.id}
       aria-label={`${overlay.kind} overlay`}
-      onPointerDown={handleMovePointerDown}
+      onPointerDown={onSelect}
       onKeyDown={handleKeyDown}
+      onStart={() => { from.current = { size: overlay.size ?? 14, fw: overlay.fw }; onDragStart(); }}
+      onChange={(box, { kind, stage }) => onChange({
+        ...toFractions(box, stage),
+        rot: box.rot,
+        ...(kind === 'size' && overlay.kind === 'text' ? { size: Math.round((from.current.size * box.w * 100) / (from.current.fw * stage.w)) / 100 } : {}),
+      })}
       style={style}
-      className={`absolute cursor-move touch-none ${
-        selected ? 'outline-2 outline-accent' : 'outline-1 outline-dashed outline-accent/45 hover:outline-accent/80'
-      }`}
+      className={selected ? '' : 'outline-1 outline-dashed outline-accent/45 hover:outline-accent/80'}
     >
       {overlay.kind === 'white' && <span className="block size-full bg-white" />}
 
@@ -129,13 +99,6 @@ export function OverlayItemBox(props: {
         </span>
       )}
 
-      {selected && (
-        <span
-          aria-hidden
-          onPointerDown={handleSizePointerDown}
-          className="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-sm border-2 border-white bg-accent"
-        />
-      )}
-    </div>
+    </TransformBox>
   );
 }
