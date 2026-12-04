@@ -133,4 +133,3 @@ export const TOOLS: Tool[] = [
 
 export const toolById = (id: string) => TOOLS.find((x) => x.id === id);
 export const toolHref = (tool: Tool) => tool.href ?? `/tools/${tool.id}`;
-export const FEATURED = ['scan-editor', 'merge', 'compress', 'sign', 'split', 'images-to-pdf', 'organize', 'ocr', 'encrypt'];

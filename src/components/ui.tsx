@@ -334,7 +334,6 @@ export function Group({ label, children, aside }: { label: string; children: Rea
 export const inputCls = 'w-full rounded-[10px] bg-raised px-3.5 py-2.5 text-[15px] text-fg shadow-[inset_0_0_0_1px_var(--line)] outline-none transition-shadow duration-150 placeholder:text-faint hover:shadow-[inset_0_0_0_1px_var(--line-2)] focus:shadow-[inset_0_0_0_1px_var(--line-2)] disabled:opacity-50';
 
 /** A grouped options card (radius 20). */
-export const panelCls = 'rounded-[20px] bg-surface p-5';
 
 // ---------------------------------------------------------------- segmented
 
