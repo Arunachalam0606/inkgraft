@@ -1,14 +1,20 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { motion } from 'motion/react';
 import {
-  AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, DownloadIcon, EraserIcon, HighlighterIcon, ImagePlusIcon,
-  ItalicIcon, MousePointer2Icon, ScanTextIcon, Redo2Icon, RotateCcwIcon, SignatureIcon, StrikethroughIcon, Trash2Icon, TypeIcon,
-  UnderlineIcon, Undo2Icon,
+  AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, EraserIcon, HighlighterIcon, ImagePlusIcon, ItalicIcon,
+  KeyboardIcon, MinusIcon, MoreHorizontalIcon, MousePointer2Icon, PlusIcon, Redo2Icon, RotateCcwIcon, ScanTextIcon,
+  SignatureIcon, StrikethroughIcon, Trash2Icon, TypeIcon, UnderlineIcon, Undo2Icon,
 } from 'lucide-react';
 
+import { CanvasViewport } from '../components/editor/CanvasViewport';
+import { ContextMenu, type MenuItem } from '../components/editor/ContextMenu';
+import { EditorShell } from '../components/editor/EditorShell';
+import { InspectorInput, InspectorNote, InspectorRow, InspectorSection } from '../components/editor/Inspector';
+import { PageRail } from '../components/editor/PageRail';
+import { ToolBar, type EditorTool } from '../components/editor/ToolBar';
+import { useEditorShortcuts } from '../components/editor/useEditorShortcuts';
 import type { LoadedPdf } from '../components/pages';
-import { Button, Checkbox, Group, Segmented, Thumb } from '../components/ui';
+import { Button, Checkbox, Segmented } from '../components/ui';
 import { useInlinePdfEditor, type InlinePdfEditor, type InspectorPatch, type OverlayElement, type RunView } from '../hooks/useInlinePdfEditor';
 import type { FontFamilyKind } from '../lib/pdfEdit';
 import { svgPath } from '../lib/glyphEngine';
@@ -35,12 +41,23 @@ const FONT_FAMILIES: { label: string; value: FontFamilyKind }[] = [
   { label: 'Mono', value: 'monospace' },
 ];
 
-const fieldCls = 'w-full rounded-[10px] border border-line-strong bg-bg px-2.5 py-1.5 text-[13px] text-fg outline-none focus:border-accent';
-const pillCls = (on: boolean) =>
-  `inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] transition-colors disabled:opacity-40 ${
-    on ? 'border-accent bg-accent/15 text-fg' : 'border-line text-muted hover:text-fg'
-  }`;
+/** Layout width of the page in CSS px; the viewport's zoom is a transform on top, so the hook's scale never changes with zoom. */
+const PAGE_W = 820;
 
+const fieldCls = 'h-9 w-full rounded-[10px] bg-surface-2 px-3 text-[13.5px] text-fg outline-none placeholder:text-faint pointer-coarse:h-11';
+const rowBtn = (on: boolean) =>
+  `inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-3 text-[13px] transition-colors pointer-coarse:h-11 ${on ? 'bg-fg text-bg' : 'bg-surface-2 text-muted hover:text-fg'}`;
+
+const TOOLS: EditorTool[] = [
+  { id: 'select', label: 'Select', icon: MousePointer2Icon, shortcut: 'V' },
+  { id: 'text', label: 'Text', icon: TypeIcon, shortcut: 'T' },
+  { id: 'cover', label: 'Cover (hides, does not remove)', icon: EraserIcon, shortcut: 'R' },
+  { id: 'highlight', label: 'Highlight', icon: HighlighterIcon },
+  { id: 'image', label: 'Image', icon: ImagePlusIcon },
+  { id: 'signature', label: 'Signature', icon: SignatureIcon },
+  { id: 'undo', label: 'Undo', icon: Undo2Icon, shortcut: '⌘Z' },
+  { id: 'redo', label: 'Redo', icon: Redo2Icon, shortcut: '⇧⌘Z' },
+];
 
 // ---------- Scan Editor hand-off ----------
 
@@ -58,6 +75,8 @@ function openInScanEditor(pdf: LoadedPdf) {
 
 // ---------- Editor ----------
 
+type Pending = { kind: 'delete' | 'font'; id: string };
+
 export function InPlaceEditor({
   pdf,
   onDone,
@@ -68,128 +87,157 @@ export function InPlaceEditor({
   onError: (message?: string) => void;
 }) {
   const ed = useInlinePdfEditor(pdf, onDone, onError);
-  const { handleKey } = ed;
+  const { handleKey, consent, sigOpen } = ed;
+  const [detent, setDetent] = useState<'peek' | 'half'>('peek');
+  const [pending, setPending] = useState<Pending>();
 
+  // Keys the shell hook doesn't own (select all, Enter to type, Esc) stay with the engine's handler; the rest
+  // come from useEditorShortcuts, so nothing is bound twice. Neither fires while typing or while a dialog is open.
+  const ownKeys = (e: KeyboardEvent) => e.key === 'Escape' || e.key === 'Enter' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a');
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => void handleKey(e);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && e.target instanceof HTMLElement && e.target.closest('button, a, [role="option"], [role="menuitem"]')) return;
+      if (ownKeys(e)) void handleKey(e);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [handleKey]);
+  useEditorShortcuts({
+    onTool: (k) => (k === 'r' ? ed.addOverlay('white') : ed.setTool(k === 'v' ? 'select' : 'text')),
+    onUndo: ed.undo, onRedo: ed.redo, onDelete: ed.deleteSelection, onNudge: ed.nudge,
+  }, !consent && !sigOpen);
+
+  // context-menu actions that act on the selection run once the new selection has rendered
+  useEffect(() => {
+    if (!pending || ed.selection.runs[0] !== pending.id) return;
+    setPending(undefined);
+    if (pending.kind === 'delete') ed.deleteSelection();
+    else {
+      setDetent('half');
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-font-search]')?.focus());
+    }
+  }, [pending, ed]);
+
+  const act = (id: string) => {
+    if (id === 'select') ed.setTool('select');
+    else if (id === 'text') ed.setTool('text');
+    else if (id === 'cover') ed.addOverlay('white');
+    else if (id === 'highlight') ed.addOverlay('mark');
+    else if (id === 'image') ed.fileInputRef.current?.click();
+    else if (id === 'signature') ed.setSigOpen(true);
+    else if (id === 'undo') ed.undo();
+    else if (id === 'redo') ed.redo();
+  };
+  const tools = TOOLS.map((t) => ({ ...t, disabled: (t.id === 'undo' && !ed.canUndo) || (t.id === 'redo' && !ed.canRedo) }));
+
+  const v = ed.inspector;
+  const bump = (d: number) => v?.size !== undefined && ed.setInspector({ size: Math.max(1, v.size + d) });
+  const phoneActions = v && ed.selection.runs.length ? [
+    { id: 'keyboard', label: 'Type', icon: KeyboardIcon, onClick: () => ed.beginEdit(ed.selection.runs[0]) },
+    { id: 'bold', label: 'Bold', icon: BoldIcon, on: !!v.bold, onClick: () => ed.setInspector({ bold: !v.bold }) },
+    { id: 'smaller', label: 'Smaller', icon: MinusIcon, onClick: () => bump(-1) },
+    { id: 'larger', label: 'Larger', icon: PlusIcon, onClick: () => bump(1) },
+    { id: 'underline', label: 'Underline', icon: UnderlineIcon, on: !!v.underline, onClick: () => ed.setInspector({ underline: !v.underline }) },
+    { id: 'more', label: 'More', icon: MoreHorizontalIcon, onClick: () => setDetent('half') },
+  ] : undefined;
+
+  const menuFor = (e: React.MouseEvent): MenuItem[] => {
+    if ((e.nativeEvent as PointerEvent).pointerType === 'touch') return [];
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-run],[data-overlay]');
+    if (el?.dataset.run) {
+      const id = el.dataset.run;
+      ed.selectRun(id);
+      return [
+        { id: 'edit', label: 'Edit text', hint: 'Enter', onSelect: () => ed.beginEdit(id) },
+        { id: 'font', label: 'Change font', onSelect: () => setPending({ kind: 'font', id }) },
+        { id: 'reset', label: 'Reset', onSelect: () => ed.resetRuns([id]) },
+        { id: 'delete', label: 'Delete', hint: '⌫', danger: true, onSelect: () => setPending({ kind: 'delete', id }) },
+      ];
+    }
+    if (el?.dataset.overlay) {
+      const id = Number(el.dataset.overlay);
+      ed.selectOverlay(id);
+      return [{ id: 'delete', label: 'Delete', hint: '⌫', danger: true, onSelect: () => ed.removeOverlay(id) }];
+    }
+    return [];
+  };
 
   const ovl = ed.selectedOverlay;
-
-  return (
-    <div className="mt-4">
-      <div className="sticky top-14 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/90 p-2.5 backdrop-blur-xl lg:top-2">
-        <button type="button" aria-pressed={ed.tool === 'select'} onClick={() => ed.setTool('select')} className={pillCls(ed.tool === 'select')}>
-          <MousePointer2Icon className="size-3.5" /> Select
-        </button>
-        <button type="button" aria-pressed={ed.tool === 'text'} onClick={() => ed.setTool('text')} className={pillCls(ed.tool === 'text')}>
-          <TypeIcon className="size-3.5" /> Text
-        </button>
-        <button type="button" onClick={() => ed.addOverlay('white')} className={pillCls(false)}>
-          <EraserIcon className="size-3.5" /> Cover (hides, doesn&rsquo;t remove)
-        </button>
-        <button type="button" onClick={() => ed.addOverlay('mark')} className={pillCls(false)}>
-          <HighlighterIcon className="size-3.5" /> Highlight
-        </button>
-        <button type="button" onClick={() => ed.fileInputRef.current?.click()} className={pillCls(false)}>
-          <ImagePlusIcon className="size-3.5" /> Image
-        </button>
-        <input ref={ed.fileInputRef} type="file" accept="image/*" hidden onChange={ed.handleImageUpload} />
-        <button type="button" onClick={() => ed.setSigOpen(true)} className={pillCls(false)}>
-          <SignatureIcon className="size-3.5" /> Signature
-        </button>
-        <button type="button" onClick={() => openInScanEditor(pdf)} title="For scanned or picture-only text: opens this PDF in the Scan Editor" className={pillCls(false)}>
-          <ScanTextIcon className="size-3.5" /> Open in Scan Editor
-        </button>
-
-        <span className="ml-auto flex items-center gap-1.5">
-          <button type="button" aria-label="Undo" disabled={!ed.canUndo} onClick={ed.undo} className={pillCls(false)}><Undo2Icon className="size-3.5" /></button>
-          <button type="button" aria-label="Redo" disabled={!ed.canRedo} onClick={ed.redo} className={pillCls(false)}><Redo2Icon className="size-3.5" /></button>
-          <Button busy={ed.busy} disabled={!ed.totalChanges} onClick={() => void ed.save()}>
-            <DownloadIcon className="size-4" />
-            <span>{ed.totalChanges > 0 ? `Save PDF (${ed.totalChanges})` : 'Save PDF'}</span>
-          </Button>
-        </span>
-      </div>
-
+  const inspector = (
+    <>
+      {ovl ? (
+        <OverlayInspector overlay={ovl} onRemember={ed.remember} onUpdate={(p) => ed.updateOverlay(ovl.id, p)} onRemove={() => ed.removeOverlay(ovl.id)} />
+      ) : v ? (
+        <TextInspector ed={ed} />
+      ) : (
+        <InspectorSection>
+          <p className="text-[13px] leading-relaxed text-muted">Click any text on the page to rewrite it, or drag it to move it. Enter saves a line, Esc cancels.</p>
+        </InspectorSection>
+      )}
       {ed.runs.length === 0 && !ed.loadingPage && (
-        <p className="mt-3 text-[13px] text-warning">
-          No editable text was found on page {ed.page} (it may be a scan or drawn as pictures). You can still add text, signatures, images, covers and highlights, or use Open in Scan Editor to rewrite it from the picture.
-        </p>
+        <InspectorNote tone="warn">No editable text on page {ed.page}. It may be a scan or drawn as pictures. You can still add text, images, covers and highlights.</InspectorNote>
       )}
       {ed.unsupportedOverlay.length > 0 && (
-        <p className="mt-2 text-[13px] text-warning">
-          The built-in PDF fonts can&rsquo;t draw {ed.unsupportedOverlay.slice(0, 4).join(' ')} in added text; they&rsquo;ll export as &ldquo;?&rdquo;.
-        </p>
+        <InspectorNote tone="warn">The built-in PDF fonts can&rsquo;t draw {ed.unsupportedOverlay.slice(0, 4).join(' ')} in added text; they&rsquo;ll export as &ldquo;?&rdquo;.</InspectorNote>
       )}
+      <InspectorSection title="Scanned text">
+        <p className="text-[12.5px] leading-snug text-muted">For scans or picture-only text, rewrite it from the picture in the Scan Editor.</p>
+        <Button variant="secondary" size="sm" onClick={() => openInScanEditor(pdf)} icon={<ScanTextIcon />}>Open in Scan Editor</Button>
+      </InspectorSection>
+    </>
+  );
 
-      <div className="mt-4 flex items-start gap-4">
-        <nav aria-label="Pages" className="hidden max-h-[80vh] w-[126px] shrink-0 space-y-2 overflow-y-auto md:block">
-          {Array.from({ length: ed.pageCount }, (_, i) => i + 1).map((n) => (
-            <button
-              key={n}
-              type="button"
-              aria-label={`Page ${n}`}
-              aria-current={n === ed.page}
-              onClick={() => ed.setPage(n)}
-              className={`relative block rounded-lg border p-1 ${n === ed.page ? 'border-accent' : 'border-line'}`}
-            >
-              <Thumb doc={pdf.doc} page={n} width={110} />
-              <span className="mt-0.5 block text-center text-[11px] text-muted">{n}{ed.editedPages.has(n) ? ' • edited' : ''}</span>
-            </button>
-          ))}
-        </nav>
+  return (
+    <div className="mt-4 [--chrome:52px] md:[--chrome:0px]">
+      <EditorShell
+        tabs={[{ id: 'file', name: pdf.file.name }]} activeTab="file" onTab={() => undefined}
+        onExport={() => void ed.save()} exportBusy={ed.busy} exportDisabled={!ed.totalChanges}
+        exportLabel={ed.totalChanges > 0 ? `Save PDF · ${ed.totalChanges}` : 'Save PDF'}
+        status={ed.totalChanges > 0 ? 'Edited · not uploaded' : 'Nothing changed yet'}
+        rail={<PageRail doc={pdf.doc} count={ed.pageCount} current={ed.page} onSelect={ed.setPage} edited={ed.editedPages} />}
+        inspector={inspector} inspectorTitle={v ? 'Text' : ovl ? 'Object' : 'Properties'} detent={detent} onDetent={(d) => setDetent(d === 'full' ? 'half' : d === 'closed' ? 'peek' : d)}
+        toolbar={<ToolBar tools={tools} active={ed.tool} onSelect={act} phoneActions={phoneActions} />}
+        canvas={(
+          <CanvasViewport contentWidth={PAGE_W}>
+            <ContextMenu items={menuFor} className="w-fit">
+              <div
+                ref={ed.boxRef}
+                onPointerDown={ed.canvasPointerDown}
+                style={{ width: PAGE_W }}
+                className={`relative overflow-hidden rounded-[4px] bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)] select-none ${ed.tool === 'text' ? 'cursor-text' : ''}`}
+              >
+                {ed.pageUrl ? (
+                  <img src={ed.pageUrl} data-page="1" alt={`Page ${ed.page}`} className="block w-full" draggable={false} />
+                ) : (
+                  <div className="aspect-[3/4]" />
+                )}
 
-        <div className="min-w-0 flex-1">
-          <div
-            ref={ed.boxRef}
-            onPointerDown={ed.canvasPointerDown}
-            className={`relative overflow-hidden rounded-lg bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)] select-none ${ed.tool === 'text' ? 'cursor-text' : ''}`}
-          >
-            {ed.pageUrl ? (
-              <img src={ed.pageUrl} data-page="1" alt={`Page ${ed.page}`} className="block w-full" draggable={false} />
-            ) : (
-              <div className="aspect-[3/4]" />
-            )}
+                {ed.runs.map((run) =>
+                  ed.editing?.id === run.id ? (
+                    <InlineText key={run.id} ed={ed} run={run} />
+                  ) : (
+                    <RunBox key={run.id} ed={ed} run={run} />
+                  ),
+                )}
 
-            {ed.runs.map((run) =>
-              ed.editing?.id === run.id ? (
-                <InlineText key={run.id} ed={ed} run={run} />
-              ) : (
-                <RunBox key={run.id} ed={ed} run={run} />
-              ),
-            )}
-
-            {ed.overlays.map((o) => (
-              <OverlayItemBox
-                key={o.id}
-                overlay={o}
-                scalePxPerPt={ed.scale}
-                selected={ed.selection.overlays.includes(o.id)}
-                containerRef={ed.boxRef}
-                onDragStart={ed.remember}
-                onSelect={() => ed.selectOverlay(o.id)}
-                onChange={(p) => ed.updateOverlay(o.id, p)}
-              />
-            ))}
-          </div>
-        </div>
-
-        <aside className="hidden w-[250px] shrink-0 lg:block" aria-label="Inspector">
-          {ovl ? (
-            <OverlayInspector overlay={ovl} onRemember={ed.remember} onUpdate={(p) => ed.updateOverlay(ovl.id, p)} onRemove={() => ed.removeOverlay(ovl.id)} />
-          ) : ed.inspector ? (
-            <TextInspector ed={ed} />
-          ) : (
-            <p className="rounded-2xl border border-line bg-surface p-3.5 text-[13px] text-muted">
-              Click any text on the page to rewrite it, or drag it to move it. Enter saves a line, Esc cancels.
-            </p>
-          )}
-        </aside>
-      </div>
-
+                {ed.overlays.map((o) => (
+                  <OverlayItemBox
+                    key={o.id}
+                    overlay={o}
+                    scalePxPerPt={ed.scale}
+                    selected={ed.selection.overlays.includes(o.id)}
+                    containerRef={ed.boxRef}
+                    onDragStart={ed.remember}
+                    onSelect={() => ed.selectOverlay(o.id)}
+                    onChange={(p) => ed.updateOverlay(o.id, p)}
+                  />
+                ))}
+              </div>
+            </ContextMenu>
+          </CanvasViewport>
+        )}
+      />
+      <input ref={ed.fileInputRef} type="file" accept="image/*" hidden onChange={ed.handleImageUpload} />
       <SignatureModal open={ed.sigOpen} onClose={() => ed.setSigOpen(false)} onInsert={ed.insertSignature} />
       {ed.consent && <ConsentDialog ed={ed} />}
     </div>
@@ -212,19 +260,20 @@ function RunBox({ ed, run }: { ed: InlinePdfEditor; run: RunView }) {
   return (
     <div
       role="button"
+      data-run={run.id}
       aria-label={`Text: ${run.text}`}
-      onPointerDown={(e) => ed.runPointerDown(e, run.id)}
+      onPointerDown={(e) => e.button === 0 && ed.runPointerDown(e, run.id)}
       style={{ ...runStyle(ed, run), touchAction: run.selected ? 'none' : undefined }}
       className={`absolute cursor-text ${run.selected ? 'outline-1 outline-accent' : 'hover:outline-1 hover:outline-accent/50'}`}
     >
       {badge && (
-        <span className="pointer-events-none absolute -top-4 left-0 rounded bg-accent px-1 text-[10px] whitespace-nowrap text-white">{badge}</span>
+        <span className="pointer-events-none absolute -top-4 left-0 rounded bg-mint px-1 text-[10px] whitespace-nowrap text-mint-ink">{badge}</span>
       )}
       {run.selected && (
         <span
           aria-hidden
           onPointerDown={(e) => ed.handlePointerDown(e, run.id)}
-          className="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-sm border-2 border-white bg-accent"
+          className="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-sm border-2 border-white bg-mint"
         />
       )}
     </div>
@@ -311,7 +360,7 @@ function InlineText({ ed, run }: { ed: InlinePdfEditor; run: RunView }) {
         whiteSpace: 'pre',
         transform: `rotate(${run.angle}deg)`,
         transformOrigin: `0 ${font.asc}px`,
-        outline: '1px solid var(--accent, #4f46e5)',
+        outline: '1px solid var(--accent)',
         caretColor: run.color,
       }}
     />
@@ -325,20 +374,15 @@ function NumField({ label, value, step = 1, min, max, scale = 1, onFocus, onChan
   onFocus: () => void; onChange: (v: number) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-2 text-[12.5px] text-muted">
-      <span>{label}</span>
-      <input
-        type="number"
-        step={step}
-        min={min}
-        max={max}
+    <InspectorRow label={label}>
+      <InspectorInput
+        label={label} type="number" step={step} min={min} max={max}
         placeholder={value === undefined ? 'mixed' : undefined}
         value={value === undefined ? '' : Math.round(value * scale * 100) / 100}
         onFocus={onFocus}
         onChange={(e) => e.target.value !== '' && Number.isFinite(Number(e.target.value)) && onChange(Number(e.target.value) / scale)}
-        className={`${fieldCls} w-[88px]`}
       />
-    </label>
+    </InspectorRow>
   );
 }
 
@@ -349,65 +393,68 @@ function TextInspector({ ed }: { ed: InlinePdfEditor }) {
   const live = (patch: InspectorPatch) => ed.setInspector(patch, false);
   const fonts = OPEN_FONTS.filter((f) => f.family.toLowerCase().includes(query.trim().toLowerCase()));
   const toggle = (key: 'bold' | 'italic' | 'underline' | 'strike', label: string, icon: ReactNode) => (
-    <button type="button" aria-label={label} aria-pressed={!!v[key]} onClick={() => set({ [key]: !v[key] })} className={pillCls(!!v[key])}>{icon}</button>
+    <button type="button" aria-label={label} title={label} aria-pressed={!!v[key]} onClick={() => set({ [key]: !v[key] })} className={`${rowBtn(!!v[key])} flex-1`}>{icon}</button>
   );
 
   return (
-    <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="space-y-3 rounded-2xl border border-line bg-surface p-3.5">
-      <div>
-        <div className="truncate text-[13px] font-medium" title={v.fontName}>{v.fontName ?? 'Mixed fonts'}</div>
-        <div className="text-[12px] text-muted">{v.fontNote}</div>
-      </div>
+    <>
+      <InspectorSection>
+        <div>
+          <div className="truncate text-[13px] font-medium" title={v.fontName}>{v.fontName ?? 'Mixed fonts'}</div>
+          <div className="mt-0.5 text-[12px] text-muted">{v.fontNote}</div>
+        </div>
+      </InspectorSection>
 
-      <Group label="Font">
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search open fonts" aria-label="Search open fonts" className={fieldCls} />
-        <div className="mt-1.5 max-h-36 space-y-0.5 overflow-y-auto" role="listbox" aria-label="Open fonts">
-          <button type="button" role="option" aria-selected={!v.pickedFamily} onClick={() => set({ family: null })} className={`${pillCls(!v.pickedFamily)} w-full rounded-[10px]`}>Original</button>
+      <InspectorSection title="Font">
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search open fonts" aria-label="Search open fonts" data-font-search dir="auto" className={fieldCls} />
+        <div className="grid max-h-40 gap-0.5 overflow-y-auto" role="listbox" aria-label="Open fonts">
+          <button type="button" role="option" aria-selected={!v.pickedFamily} onClick={() => set({ family: null })} className={`flex h-9 items-center rounded-[10px] px-3 text-left text-[13px] pointer-coarse:h-11 ${!v.pickedFamily ? 'bg-fg text-bg' : 'hover:bg-surface-2'}`}>Original</button>
           {fonts.map((f) => (
-            <button key={f.slug} type="button" role="option" aria-selected={v.pickedFamily === f.family} onClick={() => set({ family: f.family })} className={`${pillCls(v.pickedFamily === f.family)} w-full justify-between rounded-[10px]`}>
-              <span>{f.family}</span>
-              <span className="text-[10.5px] text-faint">{f.category} · {f.licence}</span>
+            <button key={f.slug} type="button" role="option" aria-selected={v.pickedFamily === f.family} onClick={() => set({ family: f.family })} className={`flex h-9 items-center justify-between gap-2 rounded-[10px] px-3 text-left text-[13px] pointer-coarse:h-11 ${v.pickedFamily === f.family ? 'bg-fg text-bg' : 'hover:bg-surface-2'}`}>
+              <span className="truncate">{f.family}</span>
+              <span className="shrink-0 font-mono text-[10.5px] opacity-60">{f.category} · {f.licence}</span>
             </button>
           ))}
         </div>
-      </Group>
+      </InspectorSection>
 
-      <div className="flex gap-1">
-        {toggle('bold', 'Bold', <BoldIcon className="size-3.5" />)}
-        {toggle('italic', 'Italic', <ItalicIcon className="size-3.5" />)}
-        {toggle('underline', 'Underline', <UnderlineIcon className="size-3.5" />)}
-        {toggle('strike', 'Strikethrough', <StrikethroughIcon className="size-3.5" />)}
-      </div>
+      <InspectorSection title="Style">
+        <div className="flex gap-1" role="group" aria-label="Style">
+          {toggle('bold', 'Bold', <BoldIcon className="size-4" />)}
+          {toggle('italic', 'Italic', <ItalicIcon className="size-4" />)}
+          {toggle('underline', 'Underline', <UnderlineIcon className="size-4" />)}
+          {toggle('strike', 'Strikethrough', <StrikethroughIcon className="size-4" />)}
+        </div>
+        <div className="flex gap-1" role="group" aria-label="Align">
+          {([['left', AlignLeftIcon], ['center', AlignCenterIcon], ['right', AlignRightIcon]] as const).map(([a, Icon]) => (
+            <button key={a} type="button" aria-label={`Align ${a}`} title={`Align ${a}`} aria-pressed={v.align === a} onClick={() => set({ align: a })} className={`${rowBtn(v.align === a)} flex-1`}><Icon className="size-4" /></button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <NumField label="Size" value={v.size} min={1} step={0.5} onFocus={ed.remember} onChange={(size) => live({ size })} />
+          <InspectorRow label="Colour">
+            <input type="color" aria-label="Colour" value={v.color ?? '#000000'} onFocus={ed.remember} onChange={(e) => live({ color: e.target.value })} className="h-9 w-full rounded-[10px] bg-surface-2 p-1 pointer-coarse:h-11" />
+          </InspectorRow>
+          <NumField label="Opacity %" value={v.opacity} min={0} max={100} scale={100} onFocus={ed.remember} onChange={(opacity) => live({ opacity: Math.min(1, Math.max(0, opacity)) })} />
+          <NumField label="Letter spacing" value={v.letterSpacing} step={0.1} onFocus={ed.remember} onChange={(letterSpacing) => live({ letterSpacing })} />
+        </div>
+        <InspectorRow label="Line height"><InspectorInput label="Line height" disabled placeholder="single line" className="opacity-50" /></InspectorRow>
+      </InspectorSection>
 
-      <NumField label="Size" value={v.size} min={1} step={0.5} onFocus={ed.remember} onChange={(size) => live({ size })} />
-      <label className="flex items-center justify-between gap-2 text-[12.5px] text-muted">
-        <span>Colour</span>
-        <input type="color" value={v.color ?? '#000000'} onFocus={ed.remember} onChange={(e) => live({ color: e.target.value })} className="h-7 w-[88px] rounded-[10px] border border-line-strong bg-bg" />
-      </label>
-      <NumField label="Opacity %" value={v.opacity} min={0} max={100} scale={100} onFocus={ed.remember} onChange={(opacity) => live({ opacity: Math.min(1, Math.max(0, opacity)) })} />
-      <label className="flex items-center justify-between gap-2 text-[12.5px] text-muted">
-        <span>Line height</span>
-        <input disabled placeholder="single line" aria-label="Line height" className={`${fieldCls} w-[88px] opacity-50`} />
-      </label>
-      <NumField label="Letter spacing" value={v.letterSpacing} step={0.1} onFocus={ed.remember} onChange={(letterSpacing) => live({ letterSpacing })} />
-
-      <div className="flex gap-1" role="group" aria-label="Align">
-        {([['left', AlignLeftIcon], ['center', AlignCenterIcon], ['right', AlignRightIcon]] as const).map(([a, Icon]) => (
-          <button key={a} type="button" aria-label={`Align ${a}`} aria-pressed={v.align === a} onClick={() => set({ align: a })} className={pillCls(v.align === a)}><Icon className="size-3.5" /></button>
-        ))}
-      </div>
-
-      <NumField label="X" value={v.x} step={0.5} onFocus={ed.remember} onChange={(x) => live({ x })} />
-      <NumField label="Y" value={v.y} step={0.5} onFocus={ed.remember} onChange={(y) => live({ y })} />
+      <InspectorSection title="Position">
+        <div className="grid grid-cols-2 gap-2">
+          <NumField label="X" value={v.x} step={0.5} onFocus={ed.remember} onChange={(x) => live({ x })} />
+          <NumField label="Y" value={v.y} step={0.5} onFocus={ed.remember} onChange={(y) => live({ y })} />
+        </div>
+      </InspectorSection>
 
       <div className="flex gap-2">
-        <Button variant="ghost" onClick={ed.deleteSelection}><Trash2Icon className="size-4" /><span>Delete text</span></Button>
-        <Button variant="ghost" onClick={() => ed.resetRuns(ed.selection.runs)}><RotateCcwIcon className="size-4" /><span>Reset</span></Button>
+        <Button variant="secondary" size="sm" onClick={ed.deleteSelection} icon={<Trash2Icon />}>Delete text</Button>
+        <Button variant="secondary" size="sm" onClick={() => ed.resetRuns(ed.selection.runs)} icon={<RotateCcwIcon />}>Reset</Button>
       </div>
-    </motion.div>
+    </>
   );
 }
-
 
 function OverlayInspector(props: {
   overlay: OverlayElement;
@@ -416,114 +463,52 @@ function OverlayInspector(props: {
   onRemove: () => void;
 }) {
   const { overlay, onRemember, onUpdate, onRemove } = props;
-
-  const handleToggleBold = () => onUpdate({ bold: !overlay.bold });
-  const handleToggleItalic = () => onUpdate({ italic: !overlay.italic });
-  const handleSizeChange = (event: ChangeEvent<HTMLInputElement>) =>
-    onUpdate({ size: Math.max(6, Number(event.target.value) || 14) });
-  const handleTextInput = (event: ChangeEvent<HTMLTextAreaElement>) => onUpdate({ text: event.target.value });
+  const toggle = (key: 'bold' | 'italic', label: string, icon: ReactNode) => (
+    <button type="button" aria-label={label} title={label} aria-pressed={!!overlay[key]} onClick={() => onUpdate({ [key]: !overlay[key] })} className={`${rowBtn(!!overlay[key])} flex-1`}>{icon}</button>
+  );
   const imageHint = overlay.isSignature
-    ? 'Signature — drag to place, corner handle to resize'
-    : 'Image — drag to place, corner handle to resize';
+    ? 'Signature. Drag to place, corner handle to resize.'
+    : 'Image. Drag to place, corner handle to resize.';
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-3.5"
-    >
+    <>
       {overlay.kind === 'text' && (
         <>
-          <textarea
-            value={overlay.text ?? ''}
-            onFocus={onRemember}
-            onChange={handleTextInput}
-            rows={2}
-            aria-label="Added text"
-            className="min-w-[220px] flex-1 rounded-xl border border-line-strong bg-bg px-3 py-2 text-[14px] outline-none focus:border-accent"
-          />
-
-          <Group label="Font">
-            <Segmented
-              id="overlay-font"
-              value={overlay.fontFamily ?? 'sans-serif'}
-              onChange={(fontFamily) => onUpdate({ fontFamily })}
-              options={FONT_FAMILIES}
-            />
-          </Group>
-
-          <label className="flex items-center gap-1.5 text-[13px] text-muted">
-            <span>Size</span>
-
-            <input
-              type="number"
-              min={6}
-              max={72}
-              value={overlay.size ?? 14}
-              onChange={handleSizeChange}
-              className="w-16 rounded-lg border border-line-strong bg-bg px-2 py-1 text-fg"
-            />
-          </label>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Bold"
-              aria-pressed={!!overlay.bold}
-              onClick={handleToggleBold}
-              className={`rounded-lg border p-2 transition-colors ${
-                overlay.bold ? 'border-accent bg-accent/15 text-fg' : 'border-line text-muted'
-              }`}
-            >
-              <BoldIcon className="size-4" />
-            </button>
-
-            <button
-              type="button"
-              aria-label="Italic"
-              aria-pressed={!!overlay.italic}
-              onClick={handleToggleItalic}
-              className={`rounded-lg border p-2 transition-colors ${
-                overlay.italic ? 'border-accent bg-accent/15 text-fg' : 'border-line text-muted'
-              }`}
-            >
-              <ItalicIcon className="size-4" />
-            </button>
-          </div>
-
-          <Group label="Colour">
-            <Segmented
-              id="overlay-color"
-              value={overlay.color ?? '#15171c'}
-              onChange={(color) => onUpdate({ color })}
-              options={TEXT_COLORS.slice(0, 3).map((colorOpt) => ({ value: colorOpt.value, label: colorOpt.label }))}
-            />
-          </Group>
+          <InspectorSection>
+            <InspectorRow label="Added text">
+              <textarea
+                dir="auto" aria-label="Added text" rows={3} value={overlay.text ?? ''} onFocus={onRemember}
+                onChange={(e) => onUpdate({ text: e.target.value })}
+                className="w-full resize-none rounded-[10px] bg-surface-2 px-3 py-2 text-[13.5px] text-fg outline-none"
+              />
+            </InspectorRow>
+          </InspectorSection>
+          <InspectorSection title="Style">
+            <Segmented size="sm" id="overlay-font" label="Font" value={overlay.fontFamily ?? 'sans-serif'} onChange={(fontFamily) => onUpdate({ fontFamily })} options={FONT_FAMILIES} />
+            <div className="flex gap-1">
+              {toggle('bold', 'Bold', <BoldIcon className="size-4" />)}
+              {toggle('italic', 'Italic', <ItalicIcon className="size-4" />)}
+            </div>
+            <NumField label="Size" value={overlay.size ?? 14} min={6} max={72} onFocus={onRemember} onChange={(size) => onUpdate({ size: Math.max(6, size || 14) })} />
+            <Segmented size="sm" id="overlay-color" label="Colour" value={overlay.color ?? '#15171c'} onChange={(color) => onUpdate({ color })} options={TEXT_COLORS.map((c) => ({ value: c.value, label: c.label }))} />
+          </InspectorSection>
         </>
       )}
 
       {overlay.kind === 'mark' && (
-        <Group label="Highlight colour">
-          <Segmented
-            id="highlight-color"
-            value={overlay.color ?? '#ffdc1a'}
-            onChange={(color) => onUpdate({ color })}
-            options={HIGHLIGHT_COLORS.map((colorOpt) => ({ value: colorOpt.value, label: colorOpt.label }))}
-          />
-        </Group>
+        <InspectorSection title="Highlight">
+          <Segmented size="sm" id="highlight-color" label="Colour" value={overlay.color ?? '#ffdc1a'} onChange={(color) => onUpdate({ color })} options={HIGHLIGHT_COLORS.map((c) => ({ value: c.value, label: c.label }))} />
+        </InspectorSection>
       )}
 
-      {overlay.kind === 'image' && <span className="text-[13px] text-muted">{imageHint}</span>}
+      {overlay.kind === 'image' && <InspectorNote>{imageHint}</InspectorNote>}
 
       {overlay.kind === 'white' && (
-        <span className="text-[13px] text-muted">Cover box: hides the area in view and print, but the content underneath stays in the file. To really remove text, click it and delete it.</span>
+        <InspectorNote tone="warn">Cover box: hides the area in view and print, but the content underneath stays in the file. To really remove text, click it and delete it.</InspectorNote>
       )}
 
-      <Button variant="ghost" className="ml-auto" onClick={onRemove}>
-        <Trash2Icon className="size-4" />
-        <span>Remove</span>
-      </Button>
-    </motion.div>
+      <Button variant="secondary" size="sm" onClick={onRemove} icon={<Trash2Icon />}>Remove</Button>
+    </>
   );
 }
 
@@ -552,7 +537,7 @@ function FontOption({ font, text, match, covers, onPick }: { font: OpenFont; tex
     void face.load().then((f) => document.fonts.add(f)).catch(() => undefined);
   }, [font, family]);
   return (
-    <button type="button" disabled={!covers} onClick={onPick} className="flex w-full items-center justify-between gap-3 rounded-[10px] border border-line px-3 py-2 text-left hover:border-accent disabled:opacity-40">
+    <button type="button" disabled={!covers} onClick={onPick} className="flex w-full items-center justify-between gap-3 rounded-[14px] bg-surface px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:opacity-40">
       <span className="min-w-0">
         <span className="block truncate text-[18px]" style={{ fontFamily: `"${family}", sans-serif` }}>{text}</span>
         <span className="text-[11.5px] text-muted">{font.family} · {font.licence} · {font.category}{covers ? '' : ' · missing characters'}</span>
@@ -571,9 +556,9 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
   const pick = () => { setPicking(true); void ed.loadRanking(); };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Font choice" className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="max-h-[90vh] w-full max-w-[520px] space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-2xl">
-        <h2 className="text-[16px] font-semibold">{c.model.displayName} isn&rsquo;t fully in this PDF</h2>
+    <div role="dialog" aria-modal="true" aria-label="Font choice" className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
+      <div className="max-h-[90vh] w-full max-w-[520px] space-y-4 overflow-y-auto rounded-[20px] bg-raised p-6 shadow-[0_0_0_1px_var(--line),0_24px_64px_-16px_#00000066]">
+        <h2 className="text-[18px] font-medium tracking-[-0.02em]">{c.model.displayName} isn&rsquo;t fully in this PDF</h2>
         <p className="text-[13.5px] leading-relaxed text-muted">
           A PDF only carries the letters it already used. This one doesn&rsquo;t have {c.missing.map((m) => `“${m}”`).join(' ')}, so it can&rsquo;t be typed in {c.model.displayName} as it is.
           Pick how to draw {c.missing.length > 1 ? 'them' : 'it'}; the rest of the line keeps its own font.
@@ -582,7 +567,7 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
         {!picking ? (
           <div className="space-y-2">
             {plan?.tier === 'lookalike' && plan.lookalike && (
-              <button type="button" onClick={() => resolve({ kind: 'lookalike' })} className="w-full rounded-[10px] border border-accent bg-accent/10 p-3 text-left">
+              <button type="button" onClick={() => resolve({ kind: 'lookalike' })} className="w-full rounded-[14px] bg-mint-wash p-3.5 text-left shadow-[inset_0_0_0_1px_var(--accent)]">
                 <span className="block text-[14px] font-medium">Create a look-alike font <span className="text-[12px] font-normal text-muted">(recommended, {plan.match}% match)</span></span>
                 <span className="mt-1 block text-[12.5px] text-muted">Keeps every original letter and adds the missing ones in a matching style. It will look very close but may not be identical.</span>
                 <span className="mt-2 flex items-center gap-3">
@@ -592,12 +577,12 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
               </button>
             )}
             {plan?.tier === 'metric' && (
-              <button type="button" onClick={() => resolve({ kind: 'open', family: plan.font.family })} className="w-full rounded-[10px] border border-accent bg-accent/10 p-3 text-left">
+              <button type="button" onClick={() => resolve({ kind: 'open', family: plan.font.family })} className="w-full rounded-[14px] bg-mint-wash p-3.5 text-left shadow-[inset_0_0_0_1px_var(--accent)]">
                 <span className="block text-[14px] font-medium">Use {plan.font.family} (same character widths)</span>
                 <span className="mt-1 block text-[12.5px] text-muted">The text around it stays where it is.</span>
               </button>
             )}
-            <button type="button" onClick={pick} className="w-full rounded-[10px] border border-line p-3 text-left text-[14px] font-medium hover:border-accent">Pick an open font</button>
+            <button type="button" onClick={pick} className="w-full rounded-[14px] bg-surface p-3.5 text-left text-[14px] font-medium transition-colors hover:bg-surface-2">Pick an open font</button>
           </div>
         ) : (
           <div className="max-h-[320px] space-y-1.5 overflow-y-auto">
@@ -613,8 +598,8 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
         </Checkbox>
 
         <div className="flex justify-end gap-2">
-          {picking && <Button variant="ghost" onClick={() => setPicking(false)}><span>Back</span></Button>}
-          <Button variant="ghost" onClick={() => ed.resolveConsent(null, false)}><span>Cancel</span></Button>
+          {picking && <Button variant="secondary" size="sm" onClick={() => setPicking(false)}>Back</Button>}
+          <Button variant="secondary" size="sm" onClick={() => ed.resolveConsent(null, false)}>Cancel</Button>
         </div>
       </div>
     </div>

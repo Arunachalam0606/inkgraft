@@ -15,7 +15,7 @@ export function useEditorShortcuts(h: EditorShortcuts, enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     const on = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable="true"], [role="listbox"], [role="menu"]')) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="listbox"], [role="menu"]')) return;
       const { onTool, onUndo, onRedo, onDelete, onNudge } = ref.current, k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
       if (mod && k === 'z') { e.preventDefault(); (e.shiftKey ? onRedo : onUndo)?.(); }
       else if (mod && k === 'y') { e.preventDefault(); onRedo?.(); }

@@ -1,5 +1,5 @@
 import { Minus, Plus, ScanSearch } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from '../ui';
 
 const MIN = 0.25, MAX = 4;
@@ -8,7 +8,7 @@ const clamp = (z: number) => Math.min(MAX, Math.max(MIN, z));
 /**
  * Pan and zoom for a page canvas. Zoom with Cmd/Ctrl + and - (0 fits), ctrl-wheel or trackpad pinch, and a
  * two-finger pinch on touch; pan by scrolling, by dragging with Space held, or with two fingers. The content is
- * scaled with a transform from its top centre, so the caller keeps drawing at 1x and gets `zoom` for hit tests.
+ * scaled with a transform from its top left, so the caller keeps drawing at 1x and gets `zoom` for hit tests.
  * `touch-action: none` hands the gestures to this component.
  */
 export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidth }: {
@@ -26,6 +26,24 @@ export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidt
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const space = useRef(false);
+
+  // The scaled layer keeps its natural layout size, so a sizer of natural * zoom gives the scroll area its true extent.
+  const layer = useRef<HTMLDivElement>(null);
+  const [natural, setNatural] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = layer.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setNatural({ w: el.offsetWidth, h: el.offsetHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // start fitted to the viewport (never enlarged past 100%)
+  useLayoutEffect(() => {
+    const w = box.current?.clientWidth;
+    if (w && contentWidth) setZoom(Math.min(1, (w - 48) / contentWidth));
+    // mount only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const el = box.current;
@@ -74,7 +92,9 @@ export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidt
     <div className="absolute inset-0">
       <div ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         className="absolute inset-0 touch-none overflow-auto overscroll-contain p-6" role="region" aria-label="Page canvas" tabIndex={-1}>
-        <div style={{ transform: `scale(${zoom})`, transformOrigin: 'top center' }} className="mx-auto w-fit">{children}</div>
+        <div style={{ width: natural.w * zoom, height: natural.h * zoom }} className="mx-auto">
+          <div ref={layer} style={{ transform: `scale(${zoom})`, transformOrigin: '0 0' }} className="w-fit">{children}</div>
+        </div>
       </div>
       <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-full bg-raised p-1 shadow-[0_0_0_1px_var(--line),0_8px_24px_-12px_#0000004d]">
         <IconButton label="Zoom out" onClick={() => setZoom(zoom / 1.2)}><Minus className="size-4" /></IconButton>

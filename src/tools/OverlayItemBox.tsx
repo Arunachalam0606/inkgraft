@@ -75,6 +75,7 @@ export function OverlayItemBox(props: {
     if (!delta) return;
 
     event.preventDefault();
+    event.stopPropagation(); // the editor's window-level nudge must not move it twice
     onChange({
       fx: Math.min(1 - overlay.fw, Math.max(0, overlay.fx + delta[0])),
       fy: Math.min(1 - overlay.fh, Math.max(0, overlay.fy + delta[1])),
@@ -91,6 +92,7 @@ export function OverlayItemBox(props: {
   return (
     <div
       tabIndex={0}
+      data-overlay={overlay.id}
       aria-label={`${overlay.kind} overlay`}
       onPointerDown={handleMovePointerDown}
       onKeyDown={handleKeyDown}
