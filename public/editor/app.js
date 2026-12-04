@@ -1103,3 +1103,14 @@ document.addEventListener('mousedown', (e) => {
   if (e.shiftKey && e.target.closest('.word')) closeEditor(true, false);
   else commitEditor();
 });
+
+// Hand-off from Edit PDF: it posts the file once this page says it is ready (same origin only).
+if (new URLSearchParams(location.search).get('from') === 'edit-pdf' && window.opener) {
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== window.opener) return;
+    const d = e.data;
+    if (!d || d.type !== 'inkgraft:file' || !(d.bytes instanceof Uint8Array) || typeof d.name !== 'string') return;
+    openFile(new File([d.bytes], d.name, { type: 'application/pdf' }));
+  });
+  window.opener.postMessage({ type: 'inkgraft:ready' }, location.origin);
+}
