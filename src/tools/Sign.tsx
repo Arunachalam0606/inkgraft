@@ -1,4 +1,6 @@
 import { motion } from 'motion/react';
+import { TransformBox } from '../components/TransformBox';
+import { pdfPlacement, toFractions } from '../lib/transform';
 import { ZoomButton } from '../components/Zoom';
 import { ChevronLeft, ChevronRight, Eraser, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -9,8 +11,9 @@ import { stampImage } from '../lib/ops';
 
 const INKS = { black: '#111318', blue: '#1d3fbf' } as const;
 type Ink = keyof typeof INKS;
-// a placed signature: page (1-based) and box as fractions of the rendered page
-interface Placed { id: number; page: number; fx: number; fy: number; fw: number }
+// a placed signature: page (1-based), box as fractions of the rendered page, degrees clockwise.
+// fh stays unset until stretched, so a redrawn signature keeps its own proportions.
+interface Placed { id: number; page: number; fx: number; fy: number; fw: number; fh?: number; rot?: number }
 let seq = 0;
 
 /** Crop a canvas to its inked pixels and return a PNG blob and aspect ratio. */
@@ -80,7 +83,6 @@ export default function Sign() {
   const [placed, setPlaced] = useState<Placed[]>([]);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
-  const box = useRef<HTMLDivElement>(null);
 
   // rebuild the signature image whenever its source changes
   useEffect(() => {
@@ -109,11 +111,9 @@ export default function Sign() {
       const png = new Uint8Array(await sig.blob.arrayBuffer());
       const places = await Promise.all(placed.map(async (p) => {
         const vp = (await pdf.doc.getPage(p.page)).getViewport({ scale: 1 });
-        const w = p.fw * vp.width, h = w * sig.aspect;
-        // viewport (top-left origin, rotation applied) -> PDF user space
-        const [ax, ay] = vp.convertToPdfPoint(p.fx * vp.width, p.fy * vp.height);
-        const [bx, by] = vp.convertToPdfPoint(p.fx * vp.width + w, p.fy * vp.height + h);
-        return { page: p.page - 1, x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) };
+        const w = p.fw * vp.width, h = p.fh === undefined ? w * sig.aspect : p.fh * vp.height;
+        const box = { cx: p.fx * vp.width + w / 2, cy: p.fy * vp.height + h / 2, w, h, rot: p.rot ?? 0 };
+        return { page: p.page - 1, ...pdfPlacement(vp, box) };
       }));
       const out = await stampImage(pdf.bytes, png, places);
       const fileName = `${baseName(pdf.file.name)}-signed.pdf`;
@@ -142,18 +142,18 @@ export default function Sign() {
 
         <div>
           <div className="mb-3 flex items-center justify-between">
-            <span className="text-[13px] text-muted">Drag to position · drag the corner to resize</span>
+            <span className="text-[13px] text-muted">Drag to place · handles stretch (Shift keeps proportions) · knob rotates</span>
             <span className="flex items-center gap-1 text-[13px]">
               <button aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"><ChevronLeft className="size-4" /></button>
               <span className="tabular-nums">Page {page} / {pdf.count}</span>
               <button aria-label="Next page" disabled={page >= pdf.count} onClick={() => setPage((p) => p + 1)} className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"><ChevronRight className="size-4" /></button>
             </span>
           </div>
-          <div ref={box} className="relative overflow-hidden rounded-lg bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)]">
+          <div className="relative overflow-hidden rounded-lg bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)]">
             {preview ? <img src={preview} alt={`Page ${page}`} className="block w-full select-none" draggable={false} /> : <div className="aspect-[3/4]" />}
             {preview && <ZoomButton src={preview} label={`Page ${page}`} />}
             {sig && here.map((p) => (
-              <SigBox key={p.id} p={p} url={sig.url} aspect={sig.aspect} container={box}
+              <SigBox key={p.id} p={p} url={sig.url} aspect={sig.aspect}
                 onChange={(n) => setPlaced((all) => all.map((x) => (x.id === p.id ? n : x)))} onRemove={() => setPlaced((all) => all.filter((x) => x.id !== p.id))} />
             ))}
           </div>
@@ -166,33 +166,19 @@ export default function Sign() {
   );
 }
 
-function SigBox({ p, url, aspect, container, onChange, onRemove }: {
-  p: Placed; url: string; aspect: number; container: React.RefObject<HTMLDivElement | null>; onChange: (p: Placed) => void; onRemove: () => void;
+function SigBox({ p, url, aspect, onChange, onRemove }: {
+  p: Placed; url: string; aspect: number; onChange: (p: Placed) => void; onRemove: () => void;
 }) {
-  const drag = (e: React.PointerEvent, mode: 'move' | 'size') => {
-    e.preventDefault(); e.stopPropagation();
-    const r = container.current!.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, start = { ...p };
-    const mv = (ev: PointerEvent) => {
-      const dx = (ev.clientX - sx) / r.width, dy = (ev.clientY - sy) / r.height;
-      if (mode === 'move') onChange({ ...start, fx: Math.min(1 - start.fw, Math.max(0, start.fx + dx)), fy: Math.min(1 - (start.fw * aspect * r.width) / r.height, Math.max(0, start.fy + dy)) });
-      else onChange({ ...start, fw: Math.min(1 - start.fx, Math.max(0.05, start.fw + dx)) });
-    };
-    const upH = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', upH); };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', upH);
-  };
-  const nudge = (e: React.KeyboardEvent) => {
-    const k = { ArrowLeft: [-0.01, 0], ArrowRight: [0.01, 0], ArrowUp: [0, -0.01], ArrowDown: [0, 0.01] }[e.key];
-    if (!k) return;
-    e.preventDefault();
-    onChange({ ...p, fx: Math.min(1 - p.fw, Math.max(0, p.fx + k[0])), fy: Math.max(0, p.fy + k[1]) });
-  };
   return (
-    <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} tabIndex={0} onKeyDown={nudge} aria-label="Signature: arrow keys move it"
-      onPointerDown={(e) => drag(e, 'move')} className="group absolute cursor-move touch-none outline-1 outline-dashed outline-accent/70 hover:outline-accent focus-visible:outline-2"
-      style={{ left: `${p.fx * 100}%`, top: `${p.fy * 100}%`, width: `${p.fw * 100}%`, aspectRatio: `1 / ${aspect}` }}>
-      <img src={url} alt="" className="pointer-events-none size-full" draggable={false} />
-      <button onPointerDown={(e) => e.stopPropagation()} onClick={onRemove} aria-label="Remove signature" className="absolute -top-3 -right-3 grid size-6 place-items-center rounded-full bg-neutral-900 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"><X className="size-3.5" /></button>
-      <span onPointerDown={(e) => drag(e, 'size')} aria-hidden className="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-sm border-2 border-white bg-mint" />
-    </motion.div>
+    <TransformBox selected rot={p.rot} rotatable minSize={12} aria-label="Signature: arrow keys move it"
+      onChange={(box, { kind, stage }) => {
+        const f = toFractions(box, stage);
+        onChange({ ...p, fx: f.fx, fy: f.fy, fw: f.fw, fh: kind === 'size' ? f.fh : p.fh, rot: box.rot });
+      }}
+      className="group focus-visible:outline-2"
+      style={{ left: `${p.fx * 100}%`, top: `${p.fy * 100}%`, width: `${p.fw * 100}%`, ...(p.fh === undefined ? { aspectRatio: `1 / ${aspect}` } : { height: `${p.fh * 100}%` }) }}>
+      <motion.img initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} src={url} alt="" className="pointer-events-none size-full" draggable={false} />
+      <button onPointerDown={(e) => e.stopPropagation()} onClick={onRemove} aria-label="Remove signature" className={`absolute top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-full bg-neutral-900 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100 ${p.fx + p.fw > 0.85 ? '-left-10 pointer-coarse:-left-12' : '-right-10 pointer-coarse:-right-12'}`}><X className="size-3.5" /></button>
+    </TransformBox>
   );
 }
