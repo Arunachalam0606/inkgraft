@@ -37,7 +37,6 @@ Nothing is sent to an AI service. The AI tools run models in your browser. Some 
 |---|---|---|---|
 | multilingual-e5-small | Meaning-based search in Chat, across languages | about 118 MB | MIT |
 | Qwen3 0.6B (Standard) | Chat and summaries | about 570 MB (919 MB on GPUs without half-precision shaders) | Apache-2.0 |
-| Qwen2.5 0.5B Instruct (Lite) | Chat and summaries | about 794 MB | Apache-2.0 |
 | M2M-100 418M | Translate PDF, answers in another language, transcript translation | about 632 MB | MIT |
 | Whisper base (multilingual) | Audio to PDF | about 80 MB (wasm), about 209 MB (WebGPU) | MIT |
 

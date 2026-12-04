@@ -8,9 +8,8 @@ import { loadOcrManifest, ocrBytes, ocrLanguages, suggestLanguages, tesseractCod
 import { LangPicker } from '../components/LangPicker';
 import { Button, Group, Segmented } from '../components/ui';
 import { ScanLamp } from '../components/ScanLamp';
-import { CHAT_MODELS, formatMb, pickDtype } from '../lib/llm';
+import { CHAT_MODEL, formatMb, pickDtype } from '../lib/llm';
 import { cachedSize, deleteCached, gpuInfo, isChatLoaded, loadChatModel, loadTranslateModel, TRANSLATE_MODEL, type GpuInfo } from '../lib/localAi';
-import { localModelSize } from '../lib/prefs';
 
 export interface PageText { page: number; text: string }
 
@@ -130,13 +129,12 @@ export function EngineBadge({ engine, label }: { engine: Engine; label: string }
 }
 
 /**
- * State of the downloadable WebGPU chat model: adapter support, which model (standard / Lite), whether its weights are
+ * State of the downloadable WebGPU chat model: adapter support, whether its weights are
  * already in Cache Storage, download progress. `ensure()` loads it into the worker (from the cache when possible).
  */
 export function useLocalModel() {
   const [gpu, setGpu] = useState<GpuInfo>();
-  const size = localModelSize.use();
-  const model = CHAT_MODELS[size];
+  const model = CHAT_MODEL;
   const dtype = pickDtype(model, !!gpu?.f16);
   const [cached, setCached] = useState(0);
   const [progress, setProgress] = useState<{ loaded: number; total: number; status: string }>();
@@ -159,7 +157,7 @@ export function useLocalModel() {
       });
       rerender((n) => n + 1);
     } catch (e) {
-      setError(`The local model couldn’t load (${(e as Error).message}). Try Lite, or use another engine.`);
+      setError(`The local model couldn’t load (${(e as Error).message}). Use another engine.`);
       throw e;
     } finally {
       setProgress(undefined);
@@ -167,7 +165,7 @@ export function useLocalModel() {
     }
   };
   const remove = async () => { await deleteCached(model.repo); await refresh(); };
-  return { gpu, size, model, dtype, mb: model.weights[dtype]!.mb, cached, loaded, progress, error, ensure, remove };
+  return { gpu, model, dtype, mb: model.weights[dtype]!.mb, cached, loaded, progress, error, ensure, remove };
 }
 export type LocalModel = ReturnType<typeof useLocalModel>;
 
@@ -195,12 +193,6 @@ export function LocalModelPanel({ local }: { local: LocalModel }) {
   return (
     <div className="mt-4 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-end gap-4">
-        <Group label="Model">
-          <Segmented id="model" value={local.size} onChange={(v) => localModelSize.set(v)} options={[
-            { value: 'standard', label: `Standard · ${formatMb(CHAT_MODELS.standard.weights[pickDtype(CHAT_MODELS.standard, !!local.gpu?.f16)]!.mb)}` },
-            { value: 'lite', label: `Lite · ${formatMb(CHAT_MODELS.lite.weights[pickDtype(CHAT_MODELS.lite, !!local.gpu?.f16)]!.mb)}` },
-          ]} />
-        </Group>
         {!progress && (cached || loaded ? (
           <div className="flex flex-wrap items-center gap-3 text-[13px] text-muted">
             <span>{cached
@@ -214,7 +206,6 @@ export function LocalModelPanel({ local }: { local: LocalModel }) {
       </div>
       <p className="mt-3 max-w-[70ch] text-[12.5px] text-faint">
         {model.label} runs on your GPU (WebGPU, {local.dtype}). Your PDF never leaves this device: only the model weights are downloaded, from Hugging Face, and the browser keeps them for next time.
-        {local.size === 'standard' && ' Choose Lite on older or integrated graphics.'}
       </p>
       {progress && <ScanLamp className="mt-4" status={progress.status} progress={progress.total ? progress.loaded / progress.total : undefined} />}
       {error && <p className="mt-3 text-[13px] text-warning">{error}</p>}
