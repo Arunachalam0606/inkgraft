@@ -43,3 +43,18 @@ export function findPii(words: Word[], kinds: PiiKind[] = RULES.map((r) => r.kin
   }
   return hits;
 }
+
+/**
+ * The PDF's own words plus the OCR words that are not a re-read of one of them. An OCR word is dropped only when it
+ * overlaps a text-layer word substantially (IoU > 0.5) and reads the same, so hostile junk or invisible text laid over
+ * a scan cannot hide the scanned words. shortcut: exact match after normalising, so an OCR misread of a typed word is
+ * kept as a harmless duplicate; text render mode is not available from getTextContent.
+ */
+export function mergeOcrWords(text: Word[], ocr: Word[]): Word[] {
+  const norm = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+  const iou = (a: Word, b: Word) => {
+    const i = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return i / (a.w * a.h + b.w * b.h - i || 1);
+  };
+  return [...text, ...ocr.filter((o) => !text.some((t) => iou(o, t) > 0.5 && norm(o.text) === norm(t.text)))];
+}
