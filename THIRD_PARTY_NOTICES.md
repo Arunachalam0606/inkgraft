@@ -34,7 +34,8 @@ All fonts are under the SIL Open Font License 1.1.
 
 | Font | Licence text |
 |---|---|
-| Geist | `licenses/fonts/Geist-OFL.txt` |
+| Host Grotesk | `licenses/fonts/HostGrotesk-OFL.txt` |
+| JetBrains Mono | `licenses/fonts/JetBrainsMono-OFL.txt` |
 | Instrument Serif | `licenses/fonts/InstrumentSerif-OFL.txt` |
 | Caveat | `licenses/fonts/Caveat-OFL.txt` |
 

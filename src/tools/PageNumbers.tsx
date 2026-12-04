@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, inputCls } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, inputCls } from '../components/ui';
 import { PreviewPane, friendly, usePreview, useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes } from '../lib/pdf';
 import { pageNumbers, unsupportedChars, type Corner, type NumberOpts } from '../lib/ops';
@@ -54,9 +54,7 @@ export default function PageNumbers() {
             <Field label="Start at"><input type="number" min={0} value={start} onChange={(e) => setStart(+e.target.value)} className={`${inputCls} max-w-24`} /></Field>
             <Field label="Size"><input type="number" min={6} max={36} value={size} onChange={(e) => setSize(+e.target.value)} className={`${inputCls} max-w-24`} /></Field>
           </div>
-          <label className="flex items-center gap-2.5 text-[14px] text-muted">
-            <input type="checkbox" checked={skipFirst} onChange={(e) => setSkipFirst(e.target.checked)} className="size-4 accent-[var(--accent)]" />Don’t number the first page (cover)
-          </label>
+          <Checkbox checked={skipFirst} onChange={setSkipFirst}>Don’t number the first page (cover)</Checkbox>
           <Button busy={busy} disabled={!!badMsg} onClick={run} className="w-full">Add page numbers</Button>
           <ErrorNote error={badMsg || preview.err || error} />
         </div>

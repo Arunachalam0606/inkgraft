@@ -3,7 +3,7 @@ import '@fontsource/caveat/600.css';
 import { ChevronLeft, ChevronRight, FileText, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
-import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented } from '../components/ui';
+import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, Select, Slider } from '../components/ui';
 import { baseName, download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
 import { ocrWorker } from '../lib/raster';
 
@@ -254,11 +254,11 @@ export function PdfToHandwriting() {
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong bg-bg px-4 py-3">
             <span className="flex items-center gap-2 text-[13px] text-muted">
-              <FileText className="size-4 text-ink" />
+              <FileText className="size-4 text-fg" />
               Import text from a PDF or type below
             </span>
             <Button
-              variant="ghost"
+              variant="secondary"
               busy={extracting}
               onClick={() => fileInputRef.current?.click()}
               className="px-3.5 py-1.5 text-[13px]"
@@ -280,12 +280,12 @@ export function PdfToHandwriting() {
           </div>
         )}
 
-        <textarea
+        <textarea dir="auto"
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={11}
           aria-label="Text to render as handwriting"
-          className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 text-[14px] leading-relaxed outline-none focus:border-accent"
+          className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 text-[14px] leading-relaxed outline-none focus:border-line-strong"
         />
 
         <div className="flex flex-wrap gap-4">
@@ -314,30 +314,9 @@ export function PdfToHandwriting() {
           </Group>
         </div>
 
-        <label className="block text-[13px] text-muted">
-          Font size · {size}px
-          <input
-            type="range"
-            min={32}
-            max={64}
-            value={size}
-            onChange={(e) => setSize(Number(e.target.value))}
-            className="mt-1 w-full accent-[var(--accent)]"
-          />
-        </label>
+        <Slider label="Font size" value={size} min={32} max={64} format={(v) => `${v}px`} onChange={setSize} />
 
-        <label className="block text-[13px] text-muted">
-          Natural variation · {Math.round(messy * 100)}%
-          <input
-            type="range"
-            min={0}
-            max={2}
-            step={0.1}
-            value={messy}
-            onChange={(e) => setMessy(Number(e.target.value))}
-            className="mt-1 w-full accent-[var(--accent)]"
-          />
-        </label>
+        <Slider label="Natural variation" value={messy} min={0} max={2} step={0.1} format={(v) => `${Math.round(v * 100)}%`} onChange={setMessy} />
 
         <Button onClick={handleSave} busy={busy} disabled={!text.trim() || !ready} className="w-full">
           Download Handwritten PDF · {pageCount} page{pageCount === 1 ? '' : 's'}
@@ -588,27 +567,15 @@ export function HandwritingToPdf() {
             <span className="text-[13px] font-medium text-muted">
               Recognized text (edit before exporting if needed)
             </span>
-            <label className="flex items-center gap-2 text-[13px] text-muted">
-              Font size
-              <select
-                value={fontSize}
-                onChange={(e) => setFontSize(Number(e.target.value))}
-                className="rounded-lg border border-line-strong bg-bg px-2.5 py-1 text-[13px] text-fg outline-none"
-              >
-                <option value={10}>10 pt</option>
-                <option value={11}>11 pt</option>
-                <option value={12}>12 pt</option>
-                <option value={14}>14 pt</option>
-              </select>
-            </label>
+            <span className="flex items-center gap-2 text-[13px] text-muted">Font size<Select size="sm" label="Font size" value={fontSize} onChange={setFontSize} options={[10, 11, 12, 14].map((n) => ({ value: n, label: `${n} pt` }))} /></span>
           </div>
 
-          <textarea
+          <textarea dir="auto"
             value={recognized}
             onChange={(e) => setRecognized(e.target.value)}
             rows={14}
             aria-label="Recognized handwritten text"
-            className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-accent"
+            className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-line-strong"
           />
 
           <Button onClick={exportTypedPdf} className="w-full">

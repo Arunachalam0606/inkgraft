@@ -54,11 +54,11 @@ function CornerEditor({ shot, onChange }: { shot: Shot; onChange: (c: Pt[]) => v
     <div ref={ref} className="relative touch-none overflow-hidden rounded-lg select-none">
       <img src={url.current} alt="Captured page" className="block w-full" draggable={false} />
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 size-full">
-        <polygon points={poly} fill="rgb(124 147 255 / 0.14)" stroke="#7c93ff" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />
+        <polygon points={poly} fill="var(--mint-wash)" stroke="#a1ffcb" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />
       </svg>
       {shot.corners.map((p, i) => { const q = shot.corners[(i + 1) % 4], [x, y] = pct([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); return (
         <button key={`e${i}`} onPointerDown={drag([i, (i + 1) % 4])} aria-label={`Edge ${SIDES[i]}`}
-          className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-accent/80 shadow-lg active:cursor-grabbing ${i % 2 ? 'h-9 w-4' : 'h-4 w-9'}`} style={{ left: `${x}%`, top: `${y}%` }} />
+          className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-mint shadow-lg active:cursor-grabbing ${i % 2 ? 'h-9 w-4' : 'h-4 w-9'}`} style={{ left: `${x}%`, top: `${y}%` }} />
       ); })}
       {shot.corners.map((p, i) => { const [x, y] = pct(p); return (
         <button key={i} onPointerDown={drag([i])} aria-label={`Corner ${['top left', 'top right', 'bottom right', 'bottom left'][i]}`}
@@ -122,9 +122,9 @@ export function Scanner() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
-        {cam ? <Button onClick={() => { cam.getTracks().forEach((t) => t.stop()); setCam(undefined); }} variant="ghost"><X className="size-4" />Close camera</Button>
+        {cam ? <Button onClick={() => { cam.getTracks().forEach((t) => t.stop()); setCam(undefined); }} variant="secondary"><X className="size-4" />Close camera</Button>
           : <Button onClick={startCam}><Camera className="size-4" />Use camera</Button>}
-        <Button variant="ghost" onClick={() => files.current?.click()}><ImagePlus className="size-4" />Add photos</Button>
+        <Button variant="secondary" onClick={() => files.current?.click()}><ImagePlus className="size-4" />Add photos</Button>
         <input ref={files} type="file" accept="image/*" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }} />
         {shots.length > 0 && <Button className="ml-auto" busy={busy} onClick={save}>Save PDF · {shots.length} page{shots.length > 1 ? 's' : ''}</Button>}
       </div>
@@ -158,8 +158,8 @@ export function Scanner() {
           </div>
           <div className="space-y-4">
             <div className="flex flex-wrap items-end gap-3">
-              <Button variant="ghost" onClick={() => upd({ rotate: shot.rotate + 90 })}><RotateCw className="size-4" />Rotate</Button>
-              <Button variant="ghost" onClick={() => { setShots((all) => all.filter((x) => x.id !== shot.id)); setCur(shots.find((x) => x.id !== shot.id)?.id); }}><Trash2 className="size-4" />Remove</Button>
+              <Button variant="secondary" onClick={() => upd({ rotate: shot.rotate + 90 })}><RotateCw className="size-4" />Rotate</Button>
+              <Button variant="secondary" onClick={() => { setShots((all) => all.filter((x) => x.id !== shot.id)); setCur(shots.find((x) => x.id !== shot.id)?.id); }}><Trash2 className="size-4" />Remove</Button>
             </div>
             <div className="grid min-h-[300px] place-items-center rounded-2xl border border-line bg-surface-2 p-3">
               {preview ? <img src={preview} alt="Straightened page" className="max-h-[70vh] rounded shadow-lg" /> : <span className="size-6 animate-pulse rounded-full bg-line-strong" />}

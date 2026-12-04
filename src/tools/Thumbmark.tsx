@@ -1,6 +1,6 @@
 import { Camera, Download, RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Done, Dropzone, ErrorNote, Group, Segmented } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, Group, Segmented, Slider } from '../components/ui';
 import { baseName, download, formatBytes } from '../lib/pdf';
 
 const INK_COLORS = {
@@ -251,7 +251,7 @@ export function ThumbmarkMaker() {
           onFiles={([f]) => loadFile(f)}
         />
         <div className="flex justify-center">
-          <Button variant="ghost" onClick={() => void startCamera()}>
+          <Button variant="secondary" onClick={() => void startCamera()}>
             <Camera className="size-4" />
             Capture from Camera
           </Button>
@@ -276,62 +276,15 @@ export function ThumbmarkMaker() {
           />
         </Group>
 
-        <label className="block text-[13px] text-muted">
-          Threshold · {threshold}
-          <input
-            type="range"
-            min={30}
-            max={235}
-            value={threshold}
-            onChange={(e) => setThreshold(Number(e.target.value))}
-            className="mt-1 w-full accent-[var(--accent)]"
-          />
-        </label>
+        <Slider label="Threshold" value={threshold} min={30} max={235} format={(v) => `${v}`} onChange={setThreshold} />
 
-        <label className="block text-[13px] text-muted">
-          Contrast · {contrast.toFixed(1)}×
-          <input
-            type="range"
-            min={0.5}
-            max={3}
-            step={0.1}
-            value={contrast}
-            onChange={(e) => setContrast(Number(e.target.value))}
-            className="mt-1 w-full accent-[var(--accent)]"
-          />
-        </label>
+        <Slider label="Contrast" value={contrast} min={0.5} max={3} step={0.1} format={(v) => `${v.toFixed(1)}×`} onChange={setContrast} />
 
-        <label className="block text-[13px] text-muted">
-          Edge feather · {softness}
-          <input
-            type="range"
-            min={1}
-            max={40}
-            value={softness}
-            onChange={(e) => setSoftness(Number(e.target.value))}
-            className="mt-1 w-full accent-[var(--accent)]"
-          />
-        </label>
+        <Slider label="Edge feather" value={softness} min={1} max={40} format={(v) => `${v}`} onChange={setSoftness} />
 
         <div className="space-y-2.5 text-[14px]">
-          <label className="flex items-center gap-2.5">
-            <input
-              type="checkbox"
-              checked={autoCrop}
-              onChange={(e) => setAutoCrop(e.target.checked)}
-              className="size-4 accent-[var(--accent)]"
-            />
-            Auto-crop to thumbprint bounds
-          </label>
-          <label className="flex items-center gap-2.5">
-            <input
-              type="checkbox"
-              checked={invert}
-              onChange={(e) => setInvert(e.target.checked)}
-              className="size-4 accent-[var(--accent)]"
-            />
-            Invert (light ink on dark background)
-          </label>
+          <Checkbox checked={autoCrop} onChange={setAutoCrop}>Auto-crop to thumbprint bounds</Checkbox>
+          <Checkbox checked={invert} onChange={setInvert}>Invert (light ink on dark background)</Checkbox>
         </div>
 
         <Button onClick={() => void handleDownload()} className="w-full">
@@ -339,7 +292,7 @@ export function ThumbmarkMaker() {
           Download Transparent PNG
         </Button>
 
-        <Button variant="ghost" onClick={resetAll} className="w-full">
+        <Button variant="secondary" onClick={resetAll} className="w-full">
           <RotateCcw className="size-4" />
           Choose another image
         </Button>

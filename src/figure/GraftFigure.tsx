@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { theme } from '../lib/prefs';
+import { shownTheme } from '../lib/prefs';
 import { ARM, AXES, CLIP, LAYERS, MOVES, HOME, STATIC, UP, REF, VIEW, WIPE } from './graft.generated';
 import './iso.css';
 import './graft.css';
@@ -38,7 +38,7 @@ function poseAt(t: number): Pose {
 }
 
 export default function GraftFigure() {
-  const th = theme.use();
+  const th = shownTheme.use();
   const root = useRef<HTMLDivElement>(null);
   const readout = useRef<HTMLSpanElement>(null);
 

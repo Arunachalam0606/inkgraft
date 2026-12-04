@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 
 import type { LoadedPdf } from '../components/pages';
-import { Button, Group, Segmented, Thumb } from '../components/ui';
+import { Button, Checkbox, Group, Segmented, Thumb } from '../components/ui';
 import { useInlinePdfEditor, type InlinePdfEditor, type InspectorPatch, type OverlayElement, type RunView } from '../hooks/useInlinePdfEditor';
 import type { FontFamilyKind } from '../lib/pdfEdit';
 import { svgPath } from '../lib/glyphEngine';
@@ -115,12 +115,12 @@ export function InPlaceEditor({
       </div>
 
       {ed.runs.length === 0 && !ed.loadingPage && (
-        <p className="mt-3 text-[13px] text-amber-400">
+        <p className="mt-3 text-[13px] text-warning">
           No editable text was found on page {ed.page} (it may be a scan or drawn as pictures). You can still add text, signatures, images, covers and highlights, or use Open in Scan Editor to rewrite it from the picture.
         </p>
       )}
       {ed.unsupportedOverlay.length > 0 && (
-        <p className="mt-2 text-[13px] text-amber-400">
+        <p className="mt-2 text-[13px] text-warning">
           The built-in PDF fonts can&rsquo;t draw {ed.unsupportedOverlay.slice(0, 4).join(' ')} in added text; they&rsquo;ll export as &ldquo;?&rdquo;.
         </p>
       )}
@@ -608,10 +608,9 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
           </div>
         )}
 
-        <label className="flex items-center gap-2 text-[13px] text-muted">
-          <input type="checkbox" checked={applyAll} onChange={(e) => setApplyAll(e.target.checked)} />
-          <span>Use this choice for every edit in {c.model.displayName}</span>
-        </label>
+        <Checkbox checked={applyAll} onChange={setApplyAll}>
+          Use this choice for every edit in {c.model.displayName}
+        </Checkbox>
 
         <div className="flex justify-end gap-2">
           {picking && <Button variant="ghost" onClick={() => setPicking(false)}><span>Back</span></Button>}

@@ -295,7 +295,7 @@ export function CreatePdf() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-4 rounded-2xl border border-line bg-surface p-4">
           <Field label="Document Title">
-            <input
+            <input dir="auto"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className={`${inputCls} w-56`}
@@ -333,13 +333,13 @@ export function CreatePdf() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="ghost" onClick={() => addBlock('h1')}><Plus className="size-3.5" />H1</Button>
-          <Button variant="ghost" onClick={() => addBlock('h2')}><Plus className="size-3.5" />H2</Button>
-          <Button variant="ghost" onClick={() => addBlock('p')}><Plus className="size-3.5" />Paragraph</Button>
-          <Button variant="ghost" onClick={() => addBlock('bullets')}><Plus className="size-3.5" />Bullets</Button>
-          <Button variant="ghost" onClick={() => addBlock('quote')}><Plus className="size-3.5" />Quote</Button>
-          <Button variant="ghost" onClick={() => addBlock('hr')}><Plus className="size-3.5" />Divider</Button>
-          <Button variant="ghost" onClick={() => imgInput.current?.click()}>
+          <Button variant="secondary" onClick={() => addBlock('h1')}><Plus className="size-3.5" />H1</Button>
+          <Button variant="secondary" onClick={() => addBlock('h2')}><Plus className="size-3.5" />H2</Button>
+          <Button variant="secondary" onClick={() => addBlock('p')}><Plus className="size-3.5" />Paragraph</Button>
+          <Button variant="secondary" onClick={() => addBlock('bullets')}><Plus className="size-3.5" />Bullets</Button>
+          <Button variant="secondary" onClick={() => addBlock('quote')}><Plus className="size-3.5" />Quote</Button>
+          <Button variant="secondary" onClick={() => addBlock('hr')}><Plus className="size-3.5" />Divider</Button>
+          <Button variant="secondary" onClick={() => imgInput.current?.click()}>
             <ImagePlus className="size-3.5" />Image
           </Button>
           <input
@@ -382,7 +382,7 @@ export function CreatePdf() {
                     type="button"
                     onClick={() => removeBlock(block.id)}
                     aria-label="Remove block"
-                    className="rounded-lg p-1 text-rose-400 hover:bg-surface-2"
+                    className="rounded-lg p-1 text-danger hover:bg-surface-2"
                   >
                     <Trash2 className="size-3.5" />
                   </button>
@@ -394,7 +394,7 @@ export function CreatePdf() {
               {block.kind === 'image' && (
                 <div className="flex flex-wrap items-center gap-3">
                   <img src={block.previewUrl} alt={block.name} className="h-16 w-16 rounded-lg object-cover" />
-                  <input
+                  <input dir="auto"
                     value={block.caption}
                     onChange={(e) => updateBlock(block.id, { caption: e.target.value })}
                     placeholder="Image caption (optional)"
@@ -404,7 +404,7 @@ export function CreatePdf() {
               )}
 
               {(block.kind === 'h1' || block.kind === 'h2') && (
-                <input
+                <input dir="auto"
                   value={block.text}
                   onChange={(e) => updateBlock(block.id, { text: e.target.value })}
                   className={inputCls}
@@ -412,7 +412,7 @@ export function CreatePdf() {
               )}
 
               {(block.kind === 'p' || block.kind === 'bullets' || block.kind === 'quote') && (
-                <textarea
+                <textarea dir="auto"
                   value={block.text}
                   onChange={(e) => updateBlock(block.id, { text: e.target.value })}
                   rows={block.kind === 'bullets' ? 3 : 2}
@@ -424,7 +424,7 @@ export function CreatePdf() {
         </div>
 
         {bad.length > 0 && (
-          <p className="text-[13px] text-amber-400">
+          <p className="text-[13px] text-warning">
             The built-in PDF fonts can’t draw {bad.slice(0, 4).join(' ')} — those characters will show as “?”.
           </p>
         )}
@@ -864,7 +864,7 @@ export function ResumeBuilder() {
           </Group>
 
           <div className="ml-auto flex flex-wrap gap-2">
-            <Button variant="ghost" onClick={exportTex}>Export .tex</Button>
+            <Button variant="secondary" onClick={exportTex}>Export .tex</Button>
             <Button busy={busy} onClick={exportPdf}>Export PDF</Button>
           </div>
         </div>
@@ -874,22 +874,22 @@ export function ResumeBuilder() {
           <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Header</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Full Name">
-              <input value={data.name} onChange={(e) => setData({ ...data, name: e.target.value })} className={inputCls} />
+              <input dir="auto" value={data.name} onChange={(e) => setData({ ...data, name: e.target.value })} className={inputCls} />
             </Field>
             <Field label="Role / Title">
-              <input value={data.role} onChange={(e) => setData({ ...data, role: e.target.value })} className={inputCls} />
+              <input dir="auto" value={data.role} onChange={(e) => setData({ ...data, role: e.target.value })} className={inputCls} />
             </Field>
             <Field label="Email">
-              <input value={data.email} onChange={(e) => setData({ ...data, email: e.target.value })} className={inputCls} />
+              <input dir="auto" value={data.email} onChange={(e) => setData({ ...data, email: e.target.value })} className={inputCls} />
             </Field>
             <Field label="Phone">
-              <input value={data.phone} onChange={(e) => setData({ ...data, phone: e.target.value })} className={inputCls} />
+              <input dir="auto" value={data.phone} onChange={(e) => setData({ ...data, phone: e.target.value })} className={inputCls} />
             </Field>
             <Field label="Location">
-              <input value={data.location} onChange={(e) => setData({ ...data, location: e.target.value })} className={inputCls} />
+              <input dir="auto" value={data.location} onChange={(e) => setData({ ...data, location: e.target.value })} className={inputCls} />
             </Field>
             <Field label="Website / GitHub">
-              <input value={data.website} onChange={(e) => setData({ ...data, website: e.target.value })} className={inputCls} />
+              <input dir="auto" value={data.website} onChange={(e) => setData({ ...data, website: e.target.value })} className={inputCls} />
             </Field>
           </div>
         </div>
@@ -897,7 +897,7 @@ export function ResumeBuilder() {
         {/* Summary */}
         <div className="space-y-2 rounded-2xl border border-line bg-surface p-4">
           <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Summary</h3>
-          <textarea
+          <textarea dir="auto"
             value={data.summary}
             onChange={(e) => setData({ ...data, summary: e.target.value })}
             rows={3}
@@ -910,7 +910,7 @@ export function ResumeBuilder() {
           <div className="flex items-center justify-between">
             <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Experience</h3>
             <Button
-              variant="ghost"
+              variant="secondary"
               onClick={() =>
                 setData({
                   ...data,
@@ -928,7 +928,7 @@ export function ResumeBuilder() {
           {data.experience.map((exp) => (
             <div key={exp.id} className="space-y-2.5 rounded-xl border border-line bg-bg p-3">
               <div className="flex items-center justify-between gap-2">
-                <input
+                <input dir="auto"
                   value={exp.role}
                   onChange={(e) =>
                     setData({
@@ -945,13 +945,13 @@ export function ResumeBuilder() {
                     setData({ ...data, experience: data.experience.filter((x) => x.id !== exp.id) })
                   }
                   aria-label="Remove experience"
-                  className="rounded-lg p-1.5 text-rose-400 hover:bg-surface-2"
+                  className="rounded-lg p-1.5 text-danger hover:bg-surface-2"
                 >
                   <Trash2 className="size-4" />
                 </button>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
-                <input
+                <input dir="auto"
                   value={exp.company}
                   onChange={(e) =>
                     setData({
@@ -962,7 +962,7 @@ export function ResumeBuilder() {
                   placeholder="Company"
                   className={inputCls}
                 />
-                <input
+                <input dir="auto"
                   value={exp.dates}
                   onChange={(e) =>
                     setData({
@@ -974,7 +974,7 @@ export function ResumeBuilder() {
                   className={inputCls}
                 />
               </div>
-              <textarea
+              <textarea dir="auto"
                 value={exp.bullets}
                 onChange={(e) =>
                   setData({
@@ -995,7 +995,7 @@ export function ResumeBuilder() {
           <div className="flex items-center justify-between">
             <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Education</h3>
             <Button
-              variant="ghost"
+              variant="secondary"
               onClick={() =>
                 setData({
                   ...data,
@@ -1013,7 +1013,7 @@ export function ResumeBuilder() {
           {data.education.map((edu) => (
             <div key={edu.id} className="space-y-2.5 rounded-xl border border-line bg-bg p-3">
               <div className="flex items-center justify-between gap-2">
-                <input
+                <input dir="auto"
                   value={edu.degree}
                   onChange={(e) =>
                     setData({
@@ -1030,13 +1030,13 @@ export function ResumeBuilder() {
                     setData({ ...data, education: data.education.filter((x) => x.id !== edu.id) })
                   }
                   aria-label="Remove education"
-                  className="rounded-lg p-1.5 text-rose-400 hover:bg-surface-2"
+                  className="rounded-lg p-1.5 text-danger hover:bg-surface-2"
                 >
                   <Trash2 className="size-4" />
                 </button>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
-                <input
+                <input dir="auto"
                   value={edu.school}
                   onChange={(e) =>
                     setData({
@@ -1047,7 +1047,7 @@ export function ResumeBuilder() {
                   placeholder="School / University"
                   className={inputCls}
                 />
-                <input
+                <input dir="auto"
                   value={edu.dates}
                   onChange={(e) =>
                     setData({
@@ -1059,7 +1059,7 @@ export function ResumeBuilder() {
                   className={inputCls}
                 />
               </div>
-              <input
+              <input dir="auto"
                 value={edu.details}
                 onChange={(e) =>
                   setData({
@@ -1077,7 +1077,7 @@ export function ResumeBuilder() {
         {/* Skills */}
         <div className="space-y-2 rounded-2xl border border-line bg-surface p-4">
           <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Skills</h3>
-          <input
+          <input dir="auto"
             value={data.skills}
             onChange={(e) => setData({ ...data, skills: e.target.value })}
             placeholder="Comma-separated skills…"
@@ -1086,7 +1086,7 @@ export function ResumeBuilder() {
         </div>
 
         {bad.length > 0 && (
-          <p className="text-[13px] text-amber-400">
+          <p className="text-[13px] text-warning">
             The built-in PDF fonts can’t draw {bad.slice(0, 4).join(' ')} — those characters will show as “?”.
           </p>
         )}

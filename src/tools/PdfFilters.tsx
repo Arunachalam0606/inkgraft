@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented } from '../components/ui';
+import { ScanLamp } from '../components/ScanLamp';
 import { BeforeAfter, FilterPanel, useFilterPages } from '../components/Filters';
 import { ORIGINAL, applyFilter, isBinary } from '../lib/filters';
 import { addImagePage } from '../lib/raster';
@@ -53,13 +54,12 @@ export function PdfFilters() {
     <div>
       <FileChip file={files[0]} extra={`${files.length > 1 ? ` · +${files.length - 1} more` : ''} · ${pages.length} page${pages.length > 1 ? 's' : ''}`} onRemove={again} />
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
-        <BeforeAfter before={before} after={after} cur={cur} count={pages.length} onPage={setCur} />
+        {busy && status ? <ScanLamp after={after} status={status} /> : <BeforeAfter before={before} after={after} cur={cur} count={pages.length} onPage={setCur} />}
         <div className="space-y-5 rounded-2xl border border-line bg-surface p-5">
           <FilterPanel page={before} filters={filters} cur={cur} onChange={setFilters} />
           <Group label="Resolution"><Segmented id="pf-dpi" value={dpi} onChange={setDpi} options={[{ value: 150, label: '150' }, { value: 200, label: '200' }, { value: 300, label: '300 DPI' }]} /></Group>
           <p className="rounded-xl bg-surface-2 p-3 text-[12.5px] text-muted">Filtered pages are saved as images, so any selectable text becomes part of the picture. B&W and Eco pages are stored as compact 1-bit images.</p>
           <Button busy={busy} onClick={run} className="w-full">Save filtered PDF · {pages.length} page{pages.length > 1 ? 's' : ''}</Button>
-          {status && <p aria-live="polite" className="text-[12px] text-muted">{status}</p>}
           <ErrorNote error={error} />
         </div>
       </div>

@@ -502,7 +502,7 @@ export function PdfToMarkdown() {
       <ErrorNote error={error} />
 
       {isEmpty && (
-        <p className="mt-4 text-[14px] text-amber-400">
+        <p className="mt-4 text-[14px] text-warning">
           No selectable text — this looks like a scan. Run{' '}
           <a className="underline" href="/tools/ocr">
             Searchable PDF (OCR)
@@ -516,7 +516,7 @@ export function PdfToMarkdown() {
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={handleDownload}>Download .md</Button>
 
-            <Button variant="ghost" onClick={() => void handleCopy()}>
+            <Button variant="secondary" onClick={() => void handleCopy()}>
               {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
               <span>{copied ? 'Copied' : 'Copy Markdown'}</span>
             </Button>

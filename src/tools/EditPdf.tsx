@@ -2,7 +2,7 @@ import { useState, type ChangeEvent } from 'react';
 
 import { useSinglePdf, type LoadedPdf } from '../components/pages';
 import { useDocumentEditorLogic, type EditorMode } from '../hooks/useEditPdfLogic';
-import { Button, Done, Dropzone, ErrorNote, FileChip, Segmented } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, FileChip, Segmented, Select } from '../components/ui';
 import { type DocBlock } from '../lib/pdfEdit';
 import { InPlaceEditor } from './EditPdfInPlace';
 import { SignatureModal } from './SignatureModal';
@@ -108,48 +108,43 @@ function DocumentEditor({
   const handlePickImage = () => logic.imageInputRef.current?.click();
   const handleOpenSig = () => logic.setSigOpen(true);
   const handleCloseSig = () => logic.setSigOpen(false);
-  const handleToggleBreaks = (event: ChangeEvent<HTMLInputElement>) =>
-    logic.setKeepPageBreaks(event.target.checked);
+  const handleToggleBreaks = (checked: boolean) => logic.setKeepPageBreaks(checked);
 
   return (
     <div className="mt-4">
       <div className="sticky top-14 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/90 p-2.5 backdrop-blur-xl lg:top-2">
-        <Button variant="ghost" onClick={handleAddParagraph}>
+        <Button variant="secondary" onClick={handleAddParagraph}>
           <PenLineIcon className="size-4" />
           <span>+ Paragraph</span>
         </Button>
 
-        <Button variant="ghost" onClick={handleAddHeading}>
+        <Button variant="secondary" onClick={handleAddHeading}>
           <HeadingIcon className="size-4" />
           <span>+ Heading</span>
         </Button>
 
-        <Button variant="ghost" onClick={handleAddList}>
+        <Button variant="secondary" onClick={handleAddList}>
           <ListIcon className="size-4" />
           <span>+ List item</span>
         </Button>
 
-        <Button variant="ghost" onClick={handlePickImage}>
+        <Button variant="secondary" onClick={handlePickImage}>
           <ImagePlusIcon className="size-4" />
           <span>+ Image</span>
         </Button>
 
-        <Button variant="ghost" onClick={handleOpenSig}>
+        <Button variant="secondary" onClick={handleOpenSig}>
           <SignatureIcon className="size-4" />
           <span>+ Signature</span>
         </Button>
 
         <input ref={logic.imageInputRef} type="file" accept="image/*" hidden onChange={logic.handleImageFile} />
 
-        <label className="ml-2 flex items-center gap-1.5 text-[12.5px] text-muted">
-          <input type="checkbox" checked={logic.keepPageBreaks} onChange={handleToggleBreaks} />
-
-          <span>Keep page breaks</span>
-        </label>
+        <Checkbox className="ml-2" checked={logic.keepPageBreaks} onChange={handleToggleBreaks}>Keep page breaks</Checkbox>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
-            variant="ghost"
+            variant="secondary"
             busy={logic.busyMode === 'docx'}
             disabled={logic.loading || !logic.totalBlocks}
             onClick={logic.handleExportDocx}
@@ -170,7 +165,7 @@ function DocumentEditor({
       </div>
 
       {logic.unsupportedList.length > 0 && (
-        <p className="mt-3 text-[13px] text-amber-400">
+        <p className="mt-3 text-[13px] text-warning">
           PDF standard fonts can’t draw {logic.unsupportedList.slice(0, 4).join(' ')} (shown as “?” in PDF). Exporting to .docx preserves all characters.
         </p>
       )}
@@ -239,8 +234,7 @@ function DocBlockCard(props: {
 }) {
   const { block, canMoveUp, canMoveDown, onUpdate, onMove, onRemove } = props;
 
-  const handleKindChange = (event: ChangeEvent<HTMLSelectElement>) => {
-    const val = event.target.value;
+  const handleKindChange = (val: string) => {
     onUpdate((current) => {
       if (current.kind === 'image') return current;
       if (val === 'h1' || val === 'h2' || val === 'h3') {
@@ -286,22 +280,9 @@ function DocBlockCard(props: {
           </span>
         ) : (
           <>
-            <select
-              aria-label="Block type"
-              value={block.kind === 'heading' ? `h${block.level}` : block.kind}
+            <Select size="sm" label="Block type" value={block.kind === 'heading' ? `h${block.level}` : block.kind}
               onChange={handleKindChange}
-              className="rounded-lg border border-line-strong bg-surface px-2 py-1 text-[12px] text-fg outline-none"
-            >
-              <option value="h1">Heading 1</option>
-
-              <option value="h2">Heading 2</option>
-
-              <option value="h3">Heading 3</option>
-
-              <option value="paragraph">Paragraph</option>
-
-              <option value="list">List item</option>
-            </select>
+              options={[{ value: 'h1', label: 'Heading 1' }, { value: 'h2', label: 'Heading 2' }, { value: 'h3', label: 'Heading 3' }, { value: 'paragraph', label: 'Paragraph' }, { value: 'list', label: 'List item' }]} />
 
             <button
               type="button"
@@ -356,7 +337,7 @@ function DocBlockCard(props: {
             type="button"
             aria-label="Delete block"
             onClick={onRemove}
-            className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-rose-400"
+            className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
           >
             <Trash2Icon className="size-3.5" />
           </button>
@@ -371,16 +352,16 @@ function DocBlockCard(props: {
             </div>
           )}
 
-          <input
+          <input dir="auto"
             value={block.caption ?? ''}
             onChange={handleCaptionChange}
             placeholder="Optional image caption"
             aria-label="Image caption"
-            className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] outline-none focus:border-accent"
+            className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] outline-none focus:border-line-strong"
           />
         </div>
       ) : (
-        <textarea
+        <textarea dir="auto"
           value={block.text}
           rows={block.kind === 'heading' ? 1 : Math.min(8, Math.max(2, Math.ceil(block.text.length / 72)))}
           onChange={handleTextChange}

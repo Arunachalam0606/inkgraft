@@ -2,7 +2,8 @@ import * as pdfjs from 'pdfjs-dist';
 import { AlertTriangle, ChevronLeft, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { Button, Done, Dropzone, ErrorNote, FileChip } from '../components/ui';
+import { ScanLamp } from '../components/ScanLamp';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, FileChip } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, renderPage } from '../lib/pdf';
 import { scrubMetadata } from '../lib/scrubMeta';
@@ -177,7 +178,7 @@ export function RedactionChecker() {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
           <div className="space-y-4 rounded-2xl border border-line bg-surface p-5 lg:sticky lg:top-6 lg:self-start">
             {exposedBoxes.length > 0 ? (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-300">
+              <div className="rounded-xl border border-danger/30 bg-danger/10 p-4 text-danger">
                 <div className="flex items-center gap-2 font-medium">
                   <ShieldAlert className="size-5 shrink-0" />
                   <span>Insecure redaction detected</span>
@@ -187,7 +188,7 @@ export function RedactionChecker() {
                 </p>
               </div>
             ) : (
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-300">
+              <div className="rounded-xl border border-success/30 bg-success/10 p-4 text-success">
                 <div className="flex items-center gap-2 font-medium">
                   <ShieldCheck className="size-5 shrink-0" />
                   <span>No hidden text under boxes</span>
@@ -270,8 +271,8 @@ export function RedactionChecker() {
                   title={b.exposedText.length ? `Exposed: ${b.exposedText.join(' ')}` : 'Clean dark box'}
                   className={`pointer-events-none absolute border-2 ${
                     b.exposedText.length
-                      ? 'border-rose-500 bg-rose-500/20'
-                      : 'border-emerald-500 bg-emerald-500/10'
+                      ? 'border-danger bg-danger/20'
+                      : 'border-success bg-success/10'
                   }`}
                   style={{
                     left: `${b.x * 100}%`,
@@ -465,11 +466,7 @@ export function PrivacyScanner() {
       <FileChip file={pdf.file} extra={` · ${pdf.count} page(s)`} onRemove={again} />
       <ErrorNote error={error} />
 
-      {scanning && (
-        <div className="rounded-2xl border border-line bg-surface p-5 text-[14px] text-muted" aria-live="polite">
-          {scanStatus ?? 'Scanning document…'}
-        </div>
-      )}
+      {scanning && <ScanLamp doc={pdf.doc} look="ink" status={scanStatus ?? 'Scanning document…'} />}
 
       {!scanning && (
         <>
@@ -477,9 +474,9 @@ export function PrivacyScanner() {
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 font-medium">
                 {findings.length + metaRisks.length > 0 ? (
-                  <AlertTriangle className="size-5 text-amber-400" />
+                  <AlertTriangle className="size-5 text-warning" />
                 ) : (
-                  <ShieldCheck className="size-5 text-emerald-400" />
+                  <ShieldCheck className="size-5 text-success" />
                 )}
                 Privacy Audit Summary
               </span>
@@ -490,15 +487,7 @@ export function PrivacyScanner() {
 
             {metaRisks.length > 0 && (
               <div className="space-y-2 rounded-xl border border-line bg-bg p-4">
-                <label className="flex items-center justify-between gap-2 text-[13px] font-medium">
-                  <span>Document Metadata Risks ({metaRisks.length})</span>
-                  <input
-                    type="checkbox"
-                    checked={scrubMeta}
-                    onChange={(e) => setScrubMeta(e.target.checked)}
-                    className="size-4 accent-[var(--accent)]"
-                  />
-                </label>
+                <Checkbox checked={scrubMeta} onChange={setScrubMeta}><span className="font-medium">Document metadata risks ({metaRisks.length})</span></Checkbox>
                 <ul className="space-y-1 text-[12.5px] text-muted">
                   {metaRisks.map((m) => (
                     <li key={m.key} className="flex justify-between gap-4">
@@ -529,27 +518,15 @@ export function PrivacyScanner() {
                 <ul className="max-h-[300px] space-y-1.5 overflow-y-auto pr-1">
                   {findings.map((f) => (
                     <li key={f.id}>
-                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[13px] hover:border-line-strong">
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <input
-                            type="checkbox"
-                            checked={f.selected}
-                            onChange={(e) =>
-                              setFindings((list) =>
-                                list.map((item) =>
-                                  item.id === f.id ? { ...item, selected: e.target.checked } : item,
-                                ),
-                              )
-                            }
-                            className="size-4 accent-[var(--accent)]"
-                          />
-                          <span className="rounded bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">
-                            {f.kind}
+                      <div className="flex items-center justify-between gap-3 rounded-xl bg-surface px-3.5 py-2.5 text-[13px]">
+                        <Checkbox className="min-w-0 flex-1" checked={f.selected} onChange={(v) => setFindings((list) => list.map((item) => (item.id === f.id ? { ...item, selected: v } : item)))}>
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <span className="rounded bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">{f.kind}</span>
+                            <span className="truncate font-mono text-fg">{f.text}</span>
                           </span>
-                          <span className="truncate font-mono text-fg">{f.text}</span>
-                        </span>
-                        <span className="shrink-0 text-[12px] text-faint">p.{f.page}</span>
-                      </label>
+                        </Checkbox>
+                        <span className="shrink-0 font-mono text-[12px] text-faint">p.{f.page}</span>
+                      </div>
                     </li>
                   ))}
                 </ul>

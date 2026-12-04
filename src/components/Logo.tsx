@@ -8,7 +8,7 @@ export function LogoMark({ size = 28 }: { size?: number }) {
       <path d="M10 7.5h8.5l4.5 4.5v12a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1z" fill="none" stroke="var(--bg)" strokeWidth="1.8" />
       <motion.path
         d="M12 20.5c1.6-4.6 3.4 1.6 5-2.6s2.6 1.2 3.6-.6"
-        fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinecap="round"
+        fill="none" stroke="var(--mint)" strokeWidth="2.2" strokeLinecap="round"
         initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1], delay: 0.2 }}
       />
     </svg>
@@ -17,9 +17,9 @@ export function LogoMark({ size = 28 }: { size?: number }) {
 
 export function Logo() {
   return (
-    <span className="flex items-center gap-2.5 font-semibold tracking-tight text-[17px]">
+    <span className="flex items-center gap-2.5 font-medium tracking-[-0.04em] text-[18px]">
       <LogoMark />
-      <span>ink<span className="font-serif italic font-normal text-[19px] text-ink">graft</span></span>
+      <span>inkgraft</span>
     </span>
   );
 }

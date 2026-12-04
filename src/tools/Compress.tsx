@@ -1,6 +1,7 @@
 import { motion } from 'motion/react';
 import { useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
+import { ScanLamp } from '../components/ScanLamp';
 import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, renderPage } from '../lib/pdf';
@@ -58,21 +59,18 @@ export default function Compress() {
         <Group label="Compression"><Segmented id="cmp" value={level} onChange={(v) => { setLevel(v); setResult(undefined); }} options={[{ value: 'lossless', label: 'Lossless' }, { value: 'strong', label: 'Strong' }, { value: 'extreme', label: 'Extreme' }]} /></Group>
         <p className="text-[13px] text-muted">{LEVELS[level].note}</p>
         <Button busy={busy} onClick={run} className="w-full">Compress</Button>
-        {busy && level !== 'lossless' && (
-          <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${progress * 100}%` }} />
-          </div>
-        )}
       </div>
+      {busy && <ScanLamp className="mt-4 max-w-[640px]" doc={pdf.doc} page={Math.min(pdf.count, Math.floor(progress * pdf.count) + 1)} look="scan" progress={level === 'lossless' ? undefined : progress}
+        status={level === 'lossless' ? 'Rewriting the file structure' : `Recompressing page ${Math.min(pdf.count, Math.floor(progress * pdf.count) + 1)} of ${pdf.count}`} />}
       <ErrorNote error={error} />
       {result && (
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-6 max-w-[640px] rounded-2xl border border-line bg-surface p-5">
           <div className="flex items-baseline justify-between text-[14px]">
             <span className="text-muted">{formatBytes(result.before)} → <span className="text-fg">{formatBytes(result.after)}</span></span>
-            <span className={`text-[22px] font-semibold tracking-tight ${result.kept ? 'text-muted' : 'text-emerald-400'}`}>{result.kept ? '0%' : `−${Math.round(saved * 100)}%`}</span>
+            <span className={`text-[22px] font-semibold tracking-tight ${result.kept ? 'text-muted' : 'text-success'}`}>{result.kept ? '0%' : `−${Math.round(saved * 100)}%`}</span>
           </div>
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-2">
-            <motion.div className="h-full rounded-full bg-emerald-400" initial={{ width: '100%' }} animate={{ width: `${(result.after / result.before) * 100}%` }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }} />
+            <motion.div className="h-full rounded-full bg-success" initial={{ width: '100%' }} animate={{ width: `${(result.after / result.before) * 100}%` }} transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }} />
           </div>
           {result.kept && <p className="mt-3 text-[13px] text-muted">This file is already well compressed — you got the original back. Try a stronger level.</p>}
         </motion.div>

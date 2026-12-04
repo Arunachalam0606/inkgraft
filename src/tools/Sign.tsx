@@ -131,10 +131,10 @@ export default function Sign() {
         <div className="space-y-5 rounded-2xl border border-line bg-surface p-5 lg:sticky lg:top-6 lg:self-start">
           <Segmented id="sig-mode" value={mode} onChange={setMode} options={[{ value: 'draw', label: 'Draw' }, { value: 'type', label: 'Type' }]} />
           {mode === 'draw' ? <DrawPad key={ink} ink={ink} onChange={setDrawn} />
-            : <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Type your name" aria-label="Your name" className={inputCls} />}
+            : <input dir="auto" value={name} onChange={(e) => setName(e.target.value)} placeholder="Type your name" aria-label="Your name" className={inputCls} />}
           {mode === 'type' && sig && <div className="grid h-24 place-items-center rounded-xl bg-white p-3"><img src={sig.url} alt="Typed signature" className="max-h-full" /></div>}
           <Group label="Ink"><Segmented id="sig-ink" value={ink} onChange={setInk} options={[{ value: 'black', label: 'Black' }, { value: 'blue', label: 'Blue' }]} /></Group>
-          <Button variant="ghost" disabled={!sig} onClick={place} className="w-full"><Plus className="size-4" />Place on page {page}</Button>
+          <Button variant="secondary" disabled={!sig} onClick={place} className="w-full"><Plus className="size-4" />Place on page {page}</Button>
           <Button busy={busy} disabled={!sig || !placed.length} onClick={save} className="w-full">Sign & download</Button>
           <p className="text-[12px] text-faint">A picture of your signature is added to the page. It isn’t a certificate-based digital signature.</p>
         </div>
@@ -190,7 +190,7 @@ function SigBox({ p, url, aspect, container, onChange, onRemove }: {
       style={{ left: `${p.fx * 100}%`, top: `${p.fy * 100}%`, width: `${p.fw * 100}%`, aspectRatio: `1 / ${aspect}` }}>
       <img src={url} alt="" className="pointer-events-none size-full" draggable={false} />
       <button onPointerDown={(e) => e.stopPropagation()} onClick={onRemove} aria-label="Remove signature" className="absolute -top-3 -right-3 grid size-6 place-items-center rounded-full bg-neutral-900 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"><X className="size-3.5" /></button>
-      <span onPointerDown={(e) => drag(e, 'size')} aria-hidden className="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-sm border-2 border-white bg-accent" />
+      <span onPointerDown={(e) => drag(e, 'size')} aria-hidden className="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-sm border-2 border-white bg-mint" />
     </motion.div>
   );
 }

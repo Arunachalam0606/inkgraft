@@ -38,16 +38,16 @@ export default function Rotate() {
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={again} />
       <div className="sticky top-14 z-10 mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/90 p-3 backdrop-blur-xl lg:top-2">
         <span className="mr-auto px-2 text-[13px] text-muted">Rotate {target}</span>
-        <Button variant="ghost" onClick={() => turn(-90)}><RotateCcw className="size-4" />Left</Button>
-        <Button variant="ghost" onClick={() => turn(90)}><RotateCw className="size-4" />Right</Button>
-        <Button variant="ghost" onClick={() => turn(180)}><Repeat className="size-4" />180°</Button>
+        <Button variant="secondary" onClick={() => turn(-90)}><RotateCcw className="size-4" />Left</Button>
+        <Button variant="secondary" onClick={() => turn(90)}><RotateCw className="size-4" />Right</Button>
+        <Button variant="secondary" onClick={() => turn(180)}><Repeat className="size-4" />180°</Button>
         <Button busy={busy} onClick={save} disabled={!changed}>Download</Button>
       </div>
       <ErrorNote error={error} />
       <Done show={!!done} title="Rotated — downloading" detail={done} onAgain={again} />
       <p className="mt-6 mb-3 text-[13px] text-faint">Select pages to rotate only those · with none selected, every page turns</p>
       <PageGrid doc={pdf.doc} count={pdf.count} selected={sel} onToggle={toggle} rotation={(n) => rot[n] ?? 0}
-        badge={(n) => (rot[n] ?? 0) % 360 ? <span className="text-ink tabular-nums">{(((rot[n] % 360) + 360) % 360)}°</span> : null} />
+        badge={(n) => (rot[n] ?? 0) % 360 ? <span className="text-fg tabular-nums">{(((rot[n] % 360) + 360) % 360)}°</span> : null} />
     </div>
   );
 }

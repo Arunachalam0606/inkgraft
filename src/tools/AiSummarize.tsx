@@ -101,7 +101,7 @@ export default function AiSummarize() {
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages${ocr ? ` · ${ocr} read with OCR` : ''}`} onRemove={reset} />
       {status && readingPage && <ScanLamp className="mt-5" status={status}><Thumb doc={pdf.doc} page={readingPage} width={160} /></ScanLamp>}
       <ErrorNote error={readError} />
-      {noText && <p className="mt-4 text-[14px] text-amber-400">No text found in this PDF, even with OCR.</p>}
+      {noText && <p className="mt-4 text-[14px] text-warning">No text found in this PDF, even with OCR.</p>}
       {pages && !noText && (
         <>
           <div className="mt-6 grid gap-5 sm:grid-cols-2">
@@ -122,7 +122,7 @@ export default function AiSummarize() {
               <p className="min-h-24 rounded-2xl border border-line bg-surface p-5 text-[14.5px] leading-relaxed whitespace-pre-wrap text-muted">{stream || ' '}</p>
             </ScanLamp>
           )}
-          {failure && <p className="mt-4 text-[13px] text-amber-400">{failure}</p>}
+          {failure && <p className="mt-4 text-[13px] text-warning">{failure}</p>}
           {result && (
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-6 rounded-2xl border border-line bg-surface p-5">
               <div className="flex flex-wrap items-center gap-3">
@@ -133,9 +133,9 @@ export default function AiSummarize() {
                 ? <ul className="mt-4 list-disc space-y-2 pl-5 text-[14.5px] leading-relaxed">{result.items.map((i, k) => <li key={k}>{i}</li>)}</ul>
                 : <p className="mt-4 text-[14.5px] leading-relaxed whitespace-pre-wrap">{result.paragraph}</p>}
               <div className="mt-5 flex flex-wrap gap-2">
-                <Button variant="ghost" onClick={async () => { await navigator.clipboard.writeText(body); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Copy className="size-4" />{copied ? 'Copied' : 'Copy'}</Button>
-                <Button variant="ghost" onClick={() => save(false)}>Download .txt</Button>
-                <Button variant="ghost" onClick={() => save(true)}>Download .md</Button>
+                <Button variant="secondary" onClick={async () => { await navigator.clipboard.writeText(body); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Copy className="size-4" />{copied ? 'Copied' : 'Copy'}</Button>
+                <Button variant="secondary" onClick={() => save(false)}>Download .txt</Button>
+                <Button variant="secondary" onClick={() => save(true)}>Download .md</Button>
               </div>
             </motion.div>
           )}
