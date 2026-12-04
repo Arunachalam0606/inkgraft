@@ -12,7 +12,7 @@ const SCALE = 3; // PDF raster scale: 216 dpi
 const FONTS = ['Times New Roman', 'Times', 'Georgia', 'Palatino', 'Book Antiqua', 'Cambria', 'Garamond', 'Liberation Serif',
   'Baskerville', 'Hoefler Text', 'Didot', 'Optima', 'Candara', 'Gill Sans', 'Segoe UI', 'Avenir', 'Futura', 'Century Gothic',
   'Arial', 'Helvetica', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Calibri', 'Liberation Sans', 'Courier New', 'Courier'];
-const state = { pages: [], undo: [], matches: [], sel: null, name: 'document', zoom: 1, group: 0 };
+const state = { pages: [], undo: [], redo: [], tool: 'select', place: null, matches: [], sel: null, name: 'document', zoom: 1, group: 0 };
 
 function mkCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -73,7 +73,7 @@ function toLines(data) {
 async function openFile(file) {
   if (!file) return;
   try {
-    closeEditor(true); state.pages = []; state.undo = []; state.sel = null;
+    closeEditor(true); state.pages = []; state.undo = []; state.redo = []; state.sel = null;
     $('#pages').innerHTML = ''; $('#empty').hidden = true;
     state.name = file.name.replace(/\.[^.]+$/, '');
     // canvas draws with a fallback until a web font is loaded
@@ -110,6 +110,7 @@ async function openFile(file) {
       state.pages[i].glyphs = buildGlyphs(state.pages[i]); // before any edit, so letters come from the untouched scan
       renderOverlay(i);
     }
+    $('#docName').textContent = file.name; buildRail();
     toast(`Ready — ${state.pages.reduce((n, p) => n + p.lines.reduce((m, l) => m + l.words.length, 0), 0)} words found`);
     $('#exportBtn').disabled = false;
     refreshFind(); renderHistory();
@@ -835,14 +836,19 @@ function transformWords(pi, li, wi, wj, dx, dy, s, group, st, rot = 0) {
   return true;
 }
 
-function popGroup() {
+function popGroup(keep) {
   const top = state.undo[state.undo.length - 1];
   const touched = new Set();
   while (top && state.undo.length && state.undo[state.undo.length - 1].group === top.group) {
     const u = state.undo.pop();
     const pg = state.pages[u.pi];
+    if (keep) { // remember what is on the page now, for redo
+      u.after = pg.ctx.getImageData(u.snap.x, u.snap.y, u.snap.w, u.snap.h);
+      if (u.li !== null) u.added = pg.lines[u.li].words.slice(u.wi, u.wi + u.count);
+      state.redo.push(u);
+    }
     pg.ctx.putImageData(u.before, u.snap.x, u.snap.y);
-    pg.lines[u.li].words.splice(u.wi, u.count, ...u.removed);
+    if (u.li !== null) pg.lines[u.li].words.splice(u.wi, u.count, ...u.removed);
     if (u.shifted) u.shifted.rest.forEach((w) => { w.x0 -= u.shifted.dx; w.x1 -= u.shifted.dx; w.y0 -= u.shifted.dy; w.y1 -= u.shifted.dy; });
     touched.add(u.pi);
   }
@@ -851,9 +857,22 @@ function popGroup() {
 
 function undo() {
   closeEditor(true);
-  const touched = popGroup();
+  const touched = popGroup(true);
   refreshFind(); renderHistory();
   touched.forEach(renderOverlay);
+}
+
+function redo() {
+  closeEditor(true);
+  const group = state.redo.length && state.redo[state.redo.length - 1].group;
+  while (state.redo.length && state.redo[state.redo.length - 1].group === group) {
+    const u = state.redo.pop(), pg = state.pages[u.pi];
+    pg.ctx.putImageData(u.after, u.snap.x, u.snap.y);
+    if (u.li !== null) pg.lines[u.li].words.splice(u.wi, u.removed.length, ...u.added);
+    if (u.shifted) u.shifted.rest.forEach((w) => { w.x0 += u.shifted.dx; w.x1 += u.shifted.dx; w.y0 += u.shifted.dy; w.y1 += u.shifted.dy; });
+    state.undo.push(u);
+  }
+  refreshFind(); renderHistory();
 }
 
 /* ---------- page UI ---------- */
@@ -985,7 +1004,7 @@ function startTransform(e) {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
     cancelAnimationFrame(raf);
     if (live) popGroup();
-    if (last && (Math.abs(last.dx) + Math.abs(last.dy) >= 0.5 || last.s !== 1 || last.rot)) transformWords(pi, li, wi, wj, last.dx, last.dy, last.s, ++state.group, st, last.rot);
+    if (last && (Math.abs(last.dx) + Math.abs(last.dy) >= 0.5 || last.s !== 1 || last.rot)) state.redo = [], transformWords(pi, li, wi, wj, last.dx, last.dy, last.s, ++state.group, st, last.rot);
     closeEditor(false, false);
     refreshFind(); renderHistory();
     openEditor(); // keep the moved text selected for further nudges / edits
@@ -1005,6 +1024,7 @@ function commitEditor() {
   preview(); // flush the latest keystroke
   if (ed.live) { const g = ++state.group; state.undo.forEach((u) => { if (u.group === 'live') u.group = g; }); ed.live = false; }
   closeEditor(false);
+  if (state.undo.some((u) => u.group === state.group)) state.redo = [];
   refreshFind(); renderHistory();
 }
 
@@ -1037,6 +1057,7 @@ function refreshFind() {
 
 function replaceMatches(list) {
   const repl = $('#replace').value, group = ++state.group;
+  state.redo = [];
   // right-to-left inside each line so earlier word indices/offsets stay valid
   const ms = [...list].sort((a, b) => a.pi - b.pi || a.li - b.li || b.start - a.start);
   const lowest = {}; let n = 0;
@@ -1069,6 +1090,8 @@ function renderHistory() {
     `<li title="Matched ${esc(u.font)} (${Math.round(u.score * 100)}% overlap)"><span class="pg">p${u.pi + 1}</span><span class="ctx">${esc(u.label)}</span><span class="pg">${esc(u.font)}</span></li>`).join('');
   $('#histHint').hidden = !!state.undo.length;
   $('#undoBtn').disabled = !state.undo.length;
+  $('#redoBtn').disabled = !state.redo.length;
+  renderThumbs();
 }
 
 /* ---------- export ---------- */
@@ -1098,7 +1121,12 @@ const drop = $('#drop');
 window.addEventListener('drop', (e) => openFile(e.dataTransfer.files[0]));
 window.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
+  if (mod && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+  if (!mod && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+    const t = { v: 'select', t: 'text', r: 'cover', h: 'highlight' }[e.key.toLowerCase()];
+    if (t) setTool(t);
+    if (e.key === 'Escape') setTool('select');
+  }
   if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#find').focus(); $('#find').select(); }
 });
 // clicking elsewhere keeps the edit (shift-click on a word extends the selection instead)
@@ -1133,3 +1161,148 @@ $('#fullBtn').addEventListener('click', () => {
   setFull(on);
 });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });
+
+/* ---------- page rail ---------- */
+function buildRail() {
+  $('#rail').innerHTML = state.pages.map((_, i) => `<li><button data-pi="${i}" aria-label="Page ${i + 1}"><canvas></canvas><span>${i + 1}</span></button></li>`).join('');
+  renderThumbs();
+}
+function renderThumbs() {
+  document.querySelectorAll('#rail canvas').forEach((c, i) => {
+    const src = state.pages[i].canvas;
+    c.width = 200; c.height = Math.round(200 * src.height / src.width);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  });
+}
+$('#rail').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) state.pages[+b.dataset.pi].el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+
+/* ---------- tools: add text, cover, highlight, image, signature ---------- */
+function setTool(tool, place = null) {
+  commitEditor();
+  state.tool = tool; state.place = place;
+  $('.app').dataset.tool = tool;
+  document.querySelectorAll('#tools [data-tool]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tool === tool));
+}
+
+// median colour of the pixels just inside the box edge: the paper the box sits on
+function paperOf(pg, r) {
+  const d = pg.ctx.getImageData(r.x, r.y, r.w, r.h).data, ch = [[], [], []];
+  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
+    if (x > 2 && x < r.w - 3 && y > 2 && y < r.h - 3) continue;
+    for (let k = 0; k < 3; k++) ch[k].push(d[(y * r.w + x) * 4 + k]);
+  }
+  return ch.map((a) => a.sort((p, q) => p - q)[a.length >> 1]);
+}
+
+// draw on a page as one undo step
+function annotate(pi, rect, label, paint) {
+  const pg = state.pages[pi];
+  const snap = clampRect(rect, pg.canvas.width, pg.canvas.height);
+  const before = pg.ctx.getImageData(snap.x, snap.y, snap.w, snap.h);
+  pg.ctx.save(); paint(pg.ctx, snap, pg); pg.ctx.restore();
+  state.redo = [];
+  state.undo.push({ pi, li: null, snap, before, group: ++state.group, label, font: '', score: 1 });
+  refreshFind(); renderHistory();
+}
+
+function addText(pi, x, y) {
+  const pg = state.pages[pi], G = pg.glyphs, k = pg.el.clientWidth / pg.canvas.width;
+  const family = $('#font').value && $('#font').value !== '__font' ? $('#font').value : (G && G.font.family) || AVAILABLE[0];
+  const size = (G && G.medT ? G.medT * 2 : pg.canvas.width / 60);
+  const angle = pg.lines.length ? pg.lines[0].angle : 0;
+  const inp = document.createElement('input');
+  inp.className = 'newtext'; inp.setAttribute('aria-label', 'New text'); inp.dir = 'auto';
+  Object.assign(inp.style, { left: `${x * k}px`, top: `${(y - size) * k}px`, font: `400 ${size * k}px "${family}"` });
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    done = true; inp.remove();
+    const text = inp.value.trim();
+    if (!keep || !text) return;
+    const st = { family, weight: 400, size, hs: 1, angle, ox: x, oy: y, stroke: 0, color: '#26262a', blur: Math.max(0.3, size / 90) };
+    const b = textBox(st, text);
+    annotate(pi, { x: b.x0 - 8, y: b.y0 - 8, w: b.x1 - b.x0 + 16, h: b.y1 - b.y0 + 16 }, `Text: ${text}`, (ctx) => drawText(ctx, st, text));
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); e.stopPropagation(); });
+  inp.addEventListener('blur', () => finish(true));
+  pg.el.append(inp);
+  inp.focus();
+}
+
+$('#pages').addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.page');
+  if (!el || state.tool === 'select' || e.target.closest('input')) return;
+  e.preventDefault();
+  const pi = +el.dataset.pi, pg = state.pages[pi], pr = el.getBoundingClientRect(), k = pg.canvas.width / pr.width;
+  const at = (ev) => ({ x: (ev.clientX - pr.left) * k, y: (ev.clientY - pr.top) * k });
+  const a = at(e);
+  if (state.tool === 'text') { setTimeout(() => addText(pi, a.x, a.y)); return; }
+  const mark = document.createElement('div');
+  mark.className = 'drag-rect'; el.append(mark);
+  let b = a;
+  const box = () => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+  const move = (ev) => {
+    b = at(ev); const r = box();
+    Object.assign(mark.style, { left: `${r.x / k}px`, top: `${r.y / k}px`, width: `${r.w / k}px`, height: `${r.h / k}px` });
+  };
+  const up = (ev) => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    mark.remove();
+    if (ev.type === 'pointercancel') return;
+    let r = box();
+    if (state.place) { // image or signature: drag sets the width, a tap uses a default
+      const img = state.place, w = r.w > 20 ? r.w : pg.canvas.width * 0.25, h = w * img.height / img.width;
+      r = r.w > 20 ? { x: r.x, y: r.y, w, h } : { x: a.x - w / 2, y: a.y - h / 2, w, h };
+      annotate(pi, r, state.tool === 'signature' ? 'Signature' : 'Image', (ctx) => ctx.drawImage(img, r.x, r.y, r.w, r.h));
+      setTool('select');
+    } else if (r.w > 4 && r.h > 4) {
+      if (state.tool === 'cover') annotate(pi, r, 'Covered', (ctx, s) => erase(ctx, s, paperOf(pg, s), 2));
+      else annotate(pi, r, 'Highlight', (ctx, s) => { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#ffe94a'; ctx.fillRect(s.x, s.y, s.w, s.h); });
+    }
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+});
+
+$('#imageFile').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { setTool('image', await createImageBitmap(f)); toast('Tap or drag on the page to place it'); }
+  catch { toast('That file is not an image this browser can read'); }
+};
+
+// signature pad: draw, then place like an image
+const sig = $('#sigPad'), sigCtx = sig.getContext('2d');
+let sigBox = null;
+sig.addEventListener('pointerdown', (e) => {
+  sig.setPointerCapture(e.pointerId);
+  const at = (ev) => { const r = sig.getBoundingClientRect(); return [(ev.clientX - r.left) * sig.width / r.width, (ev.clientY - r.top) * sig.height / r.height]; };
+  const grow = ([x, y]) => { sigBox = sigBox ? [Math.min(sigBox[0], x), Math.min(sigBox[1], y), Math.max(sigBox[2], x), Math.max(sigBox[3], y)] : [x, y, x, y]; };
+  Object.assign(sigCtx, { lineWidth: 4, lineCap: 'round', lineJoin: 'round', strokeStyle: '#15213c' });
+  let p = at(e); grow(p);
+  const move = (ev) => { const q = at(ev); sigCtx.beginPath(); sigCtx.moveTo(...p); sigCtx.lineTo(...q); sigCtx.stroke(); p = q; grow(q); };
+  const up = () => { sig.removeEventListener('pointermove', move); sig.removeEventListener('pointerup', up); sig.removeEventListener('pointercancel', up); };
+  sig.addEventListener('pointermove', move); sig.addEventListener('pointerup', up); sig.addEventListener('pointercancel', up);
+});
+const clearSig = () => { sigCtx.clearRect(0, 0, sig.width, sig.height); sigBox = null; };
+$('#sigClear').onclick = clearSig;
+$('#sigCancel').onclick = () => $('#sigDialog').close();
+$('#sigUse').onclick = async () => {
+  if (!sigBox) return;
+  const [x0, y0, x1, y1] = sigBox;
+  const img = await createImageBitmap(sig, Math.max(0, x0 - 6), Math.max(0, y0 - 6), x1 - x0 + 12, y1 - y0 + 12);
+  $('#sigDialog').close(); setTool('signature', img); toast('Tap or drag on the page to place it');
+};
+
+$('#tools').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const t = b.dataset.tool;
+  if (!t) return;
+  if (!state.pages.length) return toast('Open a scan first');
+  if (t === 'image') $('#imageFile').click();
+  else if (t === 'signature') { clearSig(); $('#sigDialog').showModal(); }
+  else setTool(t);
+});
+$('#redoBtn').onclick = redo;
+$('#panelBtn').onclick = () => $('#panelBtn').setAttribute('aria-expanded', $('.app').classList.toggle('panel'));
+setTool('select');

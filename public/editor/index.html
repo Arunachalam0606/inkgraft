@@ -125,21 +125,65 @@
     .btn { padding: 6px 10px; }
     .back { display: none; }
   }
+
+  /* editor shell, matching Edit PDF: page rail, canvas with a floating tool pill, panel on the right */
+  .app { grid-template-columns: 132px minmax(0, 1fr) 300px; position: relative; }
+  header { grid-row: 1; }
+  .rail { grid-column: 1; grid-row: 2; margin: 0; padding: 12px; list-style: none; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); display: grid; gap: 12px; align-content: start; }
+  .rail button { display: grid; gap: 6px; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 11px; }
+  .rail canvas { width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px var(--line-2); background: #fff; }
+  main { grid-column: 2; grid-row: 2; min-height: 0; }
+  aside { grid-column: 3; grid-row: 2; border-right: 0; border-left: 1px solid var(--line); }
+  .toolbar { grid-column: 2; grid-row: 2; align-self: start; justify-self: center; margin-top: 12px; z-index: 10; display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 12px 32px -12px #0000004d; max-width: calc(100% - 12px); }
+  .toolbar button { width: 40px; height: 40px; display: grid; place-items: center; flex: 0 1 auto; min-width: 0; border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; }
+  .toolbar button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+  .toolbar button:disabled { opacity: .3; cursor: default; }
+  .toolbar button:active:not(:disabled) { transform: scale(.94); }
+  .toolbar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .pages { padding-top: 80px; }
+  .doc { color: var(--muted); font-size: 13px; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 8px; }
+  #panelBtn { display: none; }
+  .app:not([data-tool="select"]) .overlay { pointer-events: none; }
+  .app:not([data-tool="select"]) .page { cursor: crosshair; touch-action: none; }
+  .drag-rect { position: absolute; z-index: 6; border: 1.5px dashed var(--accent); background: var(--sel); pointer-events: none; }
+  .newtext { position: absolute; z-index: 6; min-width: 12ch; padding: 0; border: 0; outline: 1.5px dashed var(--accent); outline-offset: 3px; background: transparent; color: #26262a; }
+  #sigDialog { width: min(480px, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); color: var(--ink); }
+  #sigDialog::backdrop { background: #0009; }
+  #sigPad { display: block; width: 100%; height: auto; margin-bottom: 10px; border-radius: 10px; background: #fff; touch-action: none; cursor: crosshair; }
+  .app.full { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px minmax(0, 1fr); }
+  .app.full .rail, .app.full aside { display: none; }
+  .app.full main, .app.full .toolbar { grid-column: 1; }
+  @media (max-width: 900px) {
+    .app, .app.full { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px minmax(0, 1fr); }
+    .rail, .doc { display: none; }
+    main, .toolbar { grid-column: 1; grid-row: 2; }
+    .toolbar { align-self: end; margin: 0 0 calc(10px + env(safe-area-inset-bottom)); }
+    .toolbar button { width: 44px; height: 44px; }
+    .pages { padding-top: 10px; }
+    #panelBtn { display: inline-block; }
+    /* the panel is a bottom sheet, opened with Find */
+    aside, .app.full aside { display: none; }
+    .app.panel aside { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; max-height: 60dvh; border: 0; border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .app:has(.pop) .toolbar { visibility: hidden; }
+  }
 </style>
 </head>
 <body>
 <div class="app">
   <header>
     <a class="brand" href="/" title="All inkgraft tools"><span class="back">←</span><svg viewBox="112 96 560 162" role="img" aria-label="inkgraft" fill="currentColor"><rect x="116" y="105" width="32" height="11" rx="2" style="fill:var(--accent)"/><rect x="124" y="132" width="16" height="88"/><path d="M 162 220 L 162 132 L 177 132 L 177 145 C 182 135 191 130 203 130 C 219 130 228 141 228 160 L 228 220 L 212 220 L 212 162 C 212 150 206 144 196 144 C 185 144 178 151 178 163 L 178 220 ZM 248 100 L 264 100 L 264 169 L 295 132 L 314 132 L 284 167 L 316 220 L 297 220 L 273 179 L 264 189 L 264 220 L 248 220 Z"/><rect x="335" y="114" width="6" height="122" rx="2" style="fill:var(--accent)"/><path fill-rule="evenodd" d="M 426 132 L 426 224 C 426 244 413 254 392 254 C 376 254 365 247 362 236 L 377 232 C 380 238 385 241 393 241 C 404 241 410 235 410 223 L 410 208 C 405 215 397 219 388 219 C 371 219 360 202 360 175 C 360 148 371 130 389 130 C 398 130 405 134 410 141 L 410 132 Z M 393 144 C 382 144 376 156 376 175 C 376 194 382 205 393 205 C 404 205 410 194 410 175 C 410 156 404 144 393 144 Z"/><path fill-rule="evenodd" d="M 446 220 L 446 132 L 461 132 L 461 146 C 465 136 473 130 484 130 C 487 130 489 130.5 491 131 L 491 146 C 488 145.5 485 145 482 145 C 469 145 462 153 462 167 L 462 220 ZM 505 154 C 508 138 520 130 536 130 C 554 130 564 140 564 159 L 564 220 L 549 220 L 549 208 C 544 216 535 221 524 221 C 510 221 501 212 501 198 C 501 182 513 173 534 170 L 548 168 L 548 160 C 548 149 543 143 534 143 C 525 143 520 148 519 156 Z M 548 180 L 535 182 C 522 184 516 189 516 197 C 516 204 521 209 529 209 C 540 209 548 201 548 190 ZM 588 220 L 588 145 L 576 145 L 576 132 L 588 132 L 588 121 C 588 106 597 98 612 98 C 615 98 618 98.5 620 99 L 620 112 C 618 111.5 616 111 614 111 C 607 111 604 115 604 122 L 604 132 L 619 132 L 619 145 L 604 145 L 604 220 ZM 636 108 L 652 108 L 652 132 L 665 132 L 665 145 L 652 145 L 652 198 C 652 205 655 208 662 208 C 664 208 666 207.5 668 207 L 668 220 C 665 220.5 662 221 659 221 C 644 221 636 213 636 198 L 636 145 L 625 145 L 625 132 L 636 132 Z"/></svg></a>
+    <span class="doc" id="docName" dir="auto"></span>
     <div class="zoom"><button class="btn small" id="zoomOut" aria-label="Zoom out">−</button><span id="zoomLbl">100%</span><button class="btn small" id="zoomIn" aria-label="Zoom in">+</button></div>
     <button class="btn" id="fullBtn" aria-pressed="false" aria-label="Full screen"><span aria-hidden="true">⤢</span><span class="wide"> Full screen</span></button>
-    <button class="btn" id="undoBtn" disabled title="Undo (⌘Z)">Undo</button>
+    <button class="btn" id="panelBtn" aria-expanded="false" aria-controls="panel">Find</button>
     <button class="btn" id="openBtn">Open<span class="wide">…</span></button>
     <button class="btn primary" id="exportBtn" disabled>Export<span class="wide"> PDF</span></button>
     <input type="file" id="file" accept="application/pdf,image/*" hidden>
   </header>
 
-  <aside>
+  <ol class="rail" id="rail" aria-label="Pages"></ol>
+
+  <aside id="panel">
     <section>
       <h3>Find &amp; replace</h3>
       <input class="field" id="find" placeholder="Find (e.g. October)" autocomplete="off">
@@ -173,6 +217,12 @@
     </div>
     <div class="pages" id="pages"></div>
   </main>
+  <div class="toolbar" id="tools" role="toolbar" aria-label="Tools"><button type="button" data-tool="select" aria-label="Edit words (V)" title="Edit words (V)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l7 18 2.5-7.5L21 11z"/></svg></button><button type="button" data-tool="text" aria-label="Add text (T)" title="Add text (T)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button><button type="button" data-tool="cover" aria-label="Cover with paper colour (R)" title="Cover with paper colour (R)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20h13M5 15l9-9 5 5-8 8H8z"/></svg></button><button type="button" data-tool="highlight" aria-label="Highlight (H)" title="Highlight (H)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h7M8 13l7-8 5 5-8 7H8z"/></svg></button><button type="button" data-tool="image" aria-label="Image" title="Image" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M5 19l6-6 4 4 3-3 3 3"/></svg></button><button type="button" data-tool="signature" aria-label="Signature" title="Signature" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16c4-9 7-9 6-3s3 4 5 0 2 4 7 0M3 20h18"/></svg></button><button type="button" id="undoBtn" disabled aria-label="Undo" title="Undo (⌘Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/></svg></button><button type="button" id="redoBtn" disabled aria-label="Redo" title="Redo (⇧⌘Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3"/></svg></button></div>
+  <input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" hidden>
+  <dialog id="sigDialog" aria-label="Draw your signature">
+    <canvas id="sigPad" width="900" height="360"></canvas>
+    <div class="row"><button class="btn" id="sigClear" type="button">Clear</button><span style="margin-right:auto"></span><button class="btn" id="sigCancel" type="button">Cancel</button><button class="btn primary" id="sigUse" type="button">Place</button></div>
+  </dialog>
 </div>
 <div class="status" id="status" hidden></div>
 
