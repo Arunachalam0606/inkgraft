@@ -8,8 +8,8 @@ import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, renderPage } from '../lib/pdf';
 import { scrubMetadata } from '../lib/scrubMeta';
 import { findFilledBoxes } from '../lib/redactionCheck';
-import { findPii, type PiiKind } from '../lib/pii';
-import { mergeOcrWords, ocrWorker, ocrWords, pageNeedsOcr, rasterize, textWords, type FRect } from '../lib/raster';
+import { findPiiBoth, type PiiKind, type Word } from '../lib/pii';
+import { ocrWorker, ocrWords, pageNeedsOcr, rasterize, textWords, type FRect } from '../lib/raster';
 
 // ---------- Redaction Checker ----------
 
@@ -358,14 +358,15 @@ export function PrivacyScanner() {
         const piiList: PiiFinding[] = [];
         for (let n = 1; n <= pdf.count; n++) {
           if (!alive) return;
-          let words = await textWords(pdf.doc, n);
+          const words = await textWords(pdf.doc, n);
+          let ocr: Word[] = [];
           const needsOcr = await pageNeedsOcr(pdf.doc, n, words.length);
           setScanStatus(`${needsOcr ? 'OCR scanning' : 'Scanning'} page ${n} of ${pdf.count}…`);
           if (needsOcr) {
             worker ??= await ocrWorker();
-            words = mergeOcrWords(words, await ocrWords(pdf.doc, n, worker));
+            ocr = await ocrWords(pdf.doc, n, worker);
           }
-          for (const hit of findPii(words)) {
+          for (const hit of findPiiBoth(words, ocr)) {
             piiList.push({
               id: findingSeq++,
               page: n,

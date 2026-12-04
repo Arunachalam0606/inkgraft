@@ -78,8 +78,6 @@ export async function pageNeedsOcr(doc: PDFDocumentProxy, n: number, textWordCou
   return imageCoverage(await page.getOperatorList(), OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 })) > OCR_IMAGE_SHARE;
 }
 
-export { mergeOcrWords } from './pii';
-
 /** Words from OCR of the rendered page (for scans), same fraction units. */
 export async function ocrWords(doc: PDFDocumentProxy, n: number, worker: Awaited<ReturnType<typeof ocrWorker>>): Promise<Word[]> {
   const c = await renderPage(doc, n, { scale: 2.5 });

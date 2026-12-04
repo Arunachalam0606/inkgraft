@@ -44,17 +44,29 @@ export function findPii(words: Word[], kinds: PiiKind[] = RULES.map((r) => r.kin
   return hits;
 }
 
+const touch = (a: Word, b: Word) => Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x) && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y);
+
 /**
- * The PDF's own words plus the OCR words that are not a re-read of one of them. An OCR word is dropped only when it
- * overlaps a text-layer word substantially (IoU > 0.5) and reads the same, so hostile junk or invisible text laid over
- * a scan cannot hide the scanned words. shortcut: exact match after normalising, so an OCR misread of a typed word is
- * kept as a harmless duplicate; text render mode is not available from getTextContent.
+ * PII hits from the PDF's text layer and from OCR of the page image, each searched in its own reading order so a
+ * hostile text layer cannot split or alter what OCR reads. Overlapping hits are merged into the union of their
+ * boxes (a box is never dropped, so the redaction covers whichever source is larger).
  */
-export function mergeOcrWords(text: Word[], ocr: Word[]): Word[] {
-  const norm = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
-  const iou = (a: Word, b: Word) => {
-    const i = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
-    return i / (a.w * a.h + b.w * b.h - i || 1);
-  };
-  return [...text, ...ocr.filter((o) => !text.some((t) => iou(o, t) > 0.5 && norm(o.text) === norm(t.text)))];
+export function findPiiBoth(text: Word[], ocr: Word[], kinds?: PiiKind[]): Hit[] {
+  const out: Hit[] = [];
+  for (const h of [...findPii(text, kinds), ...findPii(ocr, kinds)]) {
+    const same = out.filter((o) => o.boxes.some((a) => h.boxes.some((b) => touch(a, b))));
+    if (!same.length) { out.push({ ...h, boxes: [...h.boxes] }); continue; }
+    const keep = same[0];
+    for (const o of same.slice(1)) { keep.boxes.push(...o.boxes); out.splice(out.indexOf(o), 1); }
+    keep.boxes.push(...h.boxes);
+    // fuse touching boxes into their union until none touch
+    for (let i = 0; i < keep.boxes.length; i++) for (let j = keep.boxes.length - 1; j > i; j--) {
+      const a = keep.boxes[i], b = keep.boxes[j];
+      if (!touch(a, b)) continue;
+      const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+      keep.boxes[i] = { text: a.text, x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+      keep.boxes.splice(j, 1); i = -1; break;
+    }
+  }
+  return out;
 }

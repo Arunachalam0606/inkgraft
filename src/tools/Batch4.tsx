@@ -7,8 +7,8 @@ import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, inputCls
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
 import { buildFrom } from '../lib/ops';
-import { findPii, type PiiKind, type Word } from '../lib/pii';
-import { mergeOcrWords, ocrWorker, ocrWords, pageNeedsOcr, rasterize, textWords, type FRect } from '../lib/raster';
+import { findPiiBoth, type PiiKind, type Word } from '../lib/pii';
+import { ocrWorker, ocrWords, pageNeedsOcr, rasterize, textWords, type FRect } from '../lib/raster';
 import { comparePageText, scanChangedTextPages, type DiffLine, type PageTextDiff } from '../lib/textDiff';
 
 // ---------- Invert colours ----------
@@ -64,7 +64,7 @@ function RedactTool({ auto }: { auto: boolean }) {
   const { pdf, error, open, reset, setError } = useSinglePdf();
   const [page, setPage] = useState(1);
   const [boxes, setBoxes] = useState<Box[]>([]);
-  const [words, setWords] = useState<Record<number, Word[]>>();
+  const [words, setWords] = useState<Record<number, { text: Word[]; ocr: Word[] }>>();
   const [scan, setScan] = useState<{ n: number; ocr: boolean }>();
   const [kinds, setKinds] = useState<PiiKind[]>(KINDS);
   const [term, setTerm] = useState('');
@@ -74,15 +74,15 @@ function RedactTool({ auto }: { auto: boolean }) {
   // collect words on every page: the PDF's text, or OCR when a page has none (scans)
   const readWords = async () => {
     if (!pdf) return {};
-    const all: Record<number, Word[]> = {};
+    const all: Record<number, { text: Word[]; ocr: Word[] }> = {};
     let worker: Awaited<ReturnType<typeof ocrWorker>> | undefined;
     try {
       for (let n = 1; n <= pdf.count; n++) {
-        let w = await textWords(pdf.doc, n);
+        const w = await textWords(pdf.doc, n); let ocrW: Word[] = [];
         const ocr = await pageNeedsOcr(pdf.doc, n, w.length);
         setScan({ n, ocr });
-        if (ocr) { worker ??= await ocrWorker(); w = mergeOcrWords(w, await ocrWords(pdf.doc, n, worker)); }
-        all[n] = w;
+        if (ocr) { worker ??= await ocrWorker(); ocrW = await ocrWords(pdf.doc, n, worker); }
+        all[n] = { text: w, ocr: ocrW };
       }
     } finally { await worker?.terminate(); setScan(undefined); }
     setWords(all);
@@ -91,7 +91,7 @@ function RedactTool({ auto }: { auto: boolean }) {
   const detect = async () => {
     const all = words ?? (await readWords());
     const found: Box[] = [];
-    for (const [n, w] of Object.entries(all)) for (const h of findPii(w, kinds)) for (const b of h.boxes) found.push({ id: bid++, page: +n, x: b.x - 0.002, y: b.y - 0.002, w: b.w + 0.004, h: b.h + 0.004, label: `${h.kind}: ${h.text}`, on: true });
+    for (const [n, w] of Object.entries(all)) for (const h of findPiiBoth(w.text, w.ocr, kinds)) for (const b of h.boxes) found.push({ id: bid++, page: +n, x: b.x - 0.002, y: b.y - 0.002, w: b.w + 0.004, h: b.h + 0.004, label: `${h.kind}: ${h.text}`, on: true });
     setBoxes((cur) => [...cur.filter((b) => !b.label?.match(/^(Aadhaar|PAN|Card|Account|IFSC|Phone|Email):/)), ...found]);
     if (!found.length) setError('No personal data of the selected kinds was found.'); else setError(undefined);
   };
@@ -99,7 +99,7 @@ function RedactTool({ auto }: { auto: boolean }) {
     const q = term.trim().toLowerCase(); if (!q) return;
     const all = words ?? (await readWords());
     const found: Box[] = [];
-    for (const [n, w] of Object.entries(all)) w.forEach((x) => { if (x.text.toLowerCase().includes(q)) found.push({ id: bid++, page: +n, x: x.x - 0.002, y: x.y - 0.002, w: x.w + 0.004, h: x.h + 0.004, label: `“${x.text}”`, on: true }); });
+    for (const [n, w] of Object.entries(all)) [...w.text, ...w.ocr].forEach((x) => { if (x.text.toLowerCase().includes(q)) found.push({ id: bid++, page: +n, x: x.x - 0.002, y: x.y - 0.002, w: x.w + 0.004, h: x.h + 0.004, label: `“${x.text}”`, on: true }); });
     setBoxes((c) => [...c, ...found]);
     setError(found.length ? undefined : `“${term}” wasn’t found.`);
   };
