@@ -65,9 +65,13 @@ const TOOLS: EditorTool[] = [
 function openInScanEditor(pdf: LoadedPdf) {
   const w = window.open('/editor/?from=edit-pdf');
   if (!w) return;
+  // Give up if the popup closes or never answers, so the listener does not linger.
+  const stop = () => { window.removeEventListener('message', onMessage); clearInterval(poll); clearTimeout(timer); };
+  const poll = setInterval(() => { if (w.closed) stop(); }, 1000);
+  const timer = setTimeout(stop, 30_000);
   const onMessage = (e: MessageEvent) => {
     if (e.origin !== location.origin || e.source !== w || e.data?.type !== 'inkgraft:ready') return;
-    window.removeEventListener('message', onMessage);
+    stop();
     w.postMessage({ type: 'inkgraft:file', name: pdf.file.name, bytes: pdf.bytes }, location.origin);
   };
   window.addEventListener('message', onMessage);
