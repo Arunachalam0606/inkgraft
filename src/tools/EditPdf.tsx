@@ -54,15 +54,16 @@ export function EditPdf() {
       ? 'Click any existing text on the page to rewrite or delete it right at its original coordinates—preserving layout, tables, and graphics. Add new text, images, signatures, white-out, and highlights.'
       : 'Extracts text and images into flowing, editable blocks per page so text reflows cleanly when edited or reordered. Export a freshly typeset PDF or an editable Word (.docx) file.';
 
+  // on phones the on-the-page editor shares the screen with these two cards instead of scrolling below them
   return (
-    <section>
+    <section className={mode === 'in-place' ? 'max-md:flex max-md:h-full max-md:flex-col' : undefined}>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={handleReset} />
 
       <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 md:flex-row md:items-center md:justify-between">
         <div className="space-y-1">
           <span className="block text-[12px] font-medium tracking-wide text-muted uppercase">Editing Mode</span>
 
-          <p className="max-w-[660px] text-[13px] leading-relaxed text-muted">{modeDescription}</p>
+          <p className={`max-w-[660px] text-[13px] leading-relaxed text-muted ${mode === 'in-place' ? 'max-md:hidden' : ''}`}>{modeDescription}</p>
         </div>
 
         <Segmented

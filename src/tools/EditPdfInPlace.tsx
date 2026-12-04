@@ -188,7 +188,7 @@ export function InPlaceEditor({
   );
 
   return (
-    <div className="mt-4 [--chrome:52px] md:[--chrome:0px]">
+    <div data-phone-editor className="mt-4 max-md:mt-3 max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col max-md:px-2">
       <EditorShell
         tabs={[{ id: 'file', name: pdf.file.name }]} activeTab="file" onTab={() => undefined}
         onExport={() => void ed.save()} exportBusy={ed.busy} exportDisabled={!ed.totalChanges}
@@ -552,6 +552,7 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
   const [applyAll, setApplyAll] = useState(false);
   const [picking, setPicking] = useState(false);
   const plan = c.plan;
+  const suggested = plan?.tier === 'metric' || plan?.tier === 'open' ? plan.font : undefined;
   const resolve = (choice: Parameters<typeof ed.resolveConsent>[0]) => ed.resolveConsent(choice, applyAll);
   const pick = () => { setPicking(true); void ed.loadRanking(); };
 
@@ -561,7 +562,7 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
         <h2 className="text-[18px] font-medium tracking-[-0.02em]">{c.model.displayName} isn&rsquo;t fully in this PDF</h2>
         <p className="text-[13.5px] leading-relaxed text-muted">
           A PDF only carries the letters it already used. This one doesn&rsquo;t have {c.missing.map((m) => `“${m}”`).join(' ')}, so it can&rsquo;t be typed in {c.model.displayName} as it is.
-          Pick how to draw {c.missing.length > 1 ? 'them' : 'it'}; the rest of the line keeps its own font.
+          {plan?.tier !== 'none' && <>Pick how to draw {c.missing.length > 1 ? 'them' : 'it'}; the rest of the line keeps its own font.</>}
         </p>
 
         {!picking ? (
@@ -576,13 +577,19 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
                 </span>
               </button>
             )}
-            {plan?.tier === 'metric' && (
-              <button type="button" onClick={() => resolve({ kind: 'open', family: plan.font.family })} className="w-full rounded-[14px] bg-mint-wash p-3.5 text-left shadow-[inset_0_0_0_1px_var(--accent)]">
-                <span className="block text-[14px] font-medium">Use {plan.font.family} (same character widths)</span>
-                <span className="mt-1 block text-[12.5px] text-muted">The text around it stays where it is.</span>
+            {suggested && (
+              <button type="button" onClick={() => resolve({ kind: 'open', family: suggested.family })} className="w-full rounded-[14px] bg-mint-wash p-3.5 text-left shadow-[inset_0_0_0_1px_var(--accent)]">
+                <span className="block text-[14px] font-medium">Use {suggested.family}{plan?.tier === 'metric' ? ' (same character widths)' : ' (draws what you typed)'}</span>
+                <span className="mt-1 block text-[12.5px] text-muted">{plan?.tier === 'metric' ? 'The text around it stays where it is.' : 'Only the characters this PDF lacks are drawn with it; the rest of the line keeps its own font.'}</span>
               </button>
             )}
-            <button type="button" onClick={pick} className="w-full rounded-[14px] bg-surface p-3.5 text-left text-[14px] font-medium transition-colors hover:bg-surface-2">Pick an open font</button>
+            {plan?.tier === 'none' ? (
+              <p className="rounded-[14px] bg-surface p-3.5 text-[13.5px] leading-relaxed text-muted">
+                None of the fonts built into this tool can draw every character you typed, so this edit can&rsquo;t be added to the PDF. Remove the unsupported characters (supported: Latin, Greek, Cyrillic, Vietnamese and Tamil) and try again.
+              </p>
+            ) : (
+              <button type="button" onClick={pick} className="w-full rounded-[14px] bg-surface p-3.5 text-left text-[14px] font-medium transition-colors hover:bg-surface-2">Pick an open font</button>
+            )}
           </div>
         ) : (
           <div className="max-h-[320px] space-y-1.5 overflow-y-auto">
@@ -593,9 +600,11 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
           </div>
         )}
 
-        <Checkbox checked={applyAll} onChange={setApplyAll}>
-          Use this choice for every edit in {c.model.displayName}
-        </Checkbox>
+        {plan?.tier !== 'none' && (
+          <Checkbox checked={applyAll} onChange={setApplyAll}>
+            Use this choice for every edit in {c.model.displayName}
+          </Checkbox>
+        )}
 
         <div className="flex justify-end gap-2">
           {picking && <Button variant="secondary" size="sm" onClick={() => setPicking(false)}>Back</Button>}

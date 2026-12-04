@@ -5,12 +5,12 @@ import fontkit, { create, type Font } from '@cantoo/fontkit';
 import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
 import { OPS, getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
-import { applyEditsWithFonts, type FontSource, type ProgramData } from '../src/lib/fontFallback.ts';
+import { applyEditsWithFonts, planFont, type FontSource, type ProgramData } from '../src/lib/fontFallback.ts';
 import { bbox, measureMetrics, outlineFromPath, scan, toCubic, type Outline } from '../src/lib/glyphEngine.ts';
 import { analyzePageText, matchPdfjsFonts, missingGlyphs } from '../src/lib/pdfTextEdit.ts';
 
 const LIBERATION_PATH = 'node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf';
-const loadFile = async (file: string) => readFileSync(`node_modules/@fontsource/${file.replace(/-(latin|latin-ext|tamil)-\d.*$/, '')}/files/${file}`);
+const loadFile = async (file: string) => readFileSync(`node_modules/@fontsource/${file.replace(/-(latin|latin-ext|tamil|greek|cyrillic|vietnamese)-\d.*$/, '')}/files/${file}`);
 
 /** What pdf.js sees: text, font names, and each font's converted program keyed by our font ids. */
 async function inspect(bytes: Uint8Array) {
@@ -175,4 +175,30 @@ test('mixed scripts on one line: English keeps its own font, the new Tamil word 
   assert.equal(after.fontOf('world'), 'Helvetica');
   assert.match(after.fontOf('வ')!, /NotoSansTamil/);
   assert.ok(after.text.replace(/\s/g, '').includes('Hello'));
+});
+
+async function helveticaModel(text: string) {
+  const doc0 = await PDFDocument.create();
+  doc0.addPage([400, 200]).drawText(text, { x: 30, y: 100, size: 18, font: await doc0.embedFont(StandardFonts.Helvetica) });
+  const doc = await PDFDocument.load(await doc0.save());
+  const [item] = analyzePageText(doc, 0).items;
+  return { doc, item, model: [...analyzePageText(doc, 0).fonts.values()].find((m) => m.id === item.fontId)! };
+}
+
+for (const [ch, name] of [['Ω', 'Greek'], ['Ж', 'Cyrillic']] as const) {
+  test(`font plan: ${name} ${ch} in a non-embedded Helvetica run gets a font that covers it`, async () => {
+    const { doc, item, model } = await helveticaModel('Price 100');
+    const plan = await planFont(model, { loadFile }, undefined, `Price ${ch}`);
+    assert.equal(plan.tier, 'open');
+    assert.match(plan.font!.family, /^Noto/);
+    const [outcome] = await applyEditsWithFonts(doc, new Map([[item.id, { text: `Price ${ch}` }]]), { src: { loadFile } });
+    assert.equal(outcome.tier, 'open');
+    assert.equal((await inspect(await doc.save())).text.trim(), `Price ${ch}`);
+  });
+}
+
+test('font plan: a character no bundled font has yields a "none" plan and an explicit open pick is refused', async () => {
+  const { model } = await helveticaModel('Price 100');
+  assert.deepEqual(await planFont(model, { loadFile }, undefined, 'Price \u{1F600}'), { tier: 'none' });
+  assert.equal((await planFont(model, { loadFile }, { kind: 'open', family: 'Arimo' }, 'Ω')).tier, 'none');
 });

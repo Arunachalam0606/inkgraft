@@ -9,6 +9,7 @@ const clamp = (z: number) => Math.min(MAX, Math.max(MIN, z));
  * Pan and zoom for a page canvas. Zoom with Cmd/Ctrl + and - (0 fits), ctrl-wheel or trackpad pinch, and a
  * two-finger pinch on touch; pan by scrolling, by dragging with Space held, or with two fingers. The content is
  * scaled with a transform from its top left, so the caller keeps drawing at 1x and gets `zoom` for hit tests.
+ * Zoom keeps the point under the pointer (the viewport centre for keys and buttons) fixed by adjusting scroll.
  * `touch-action: none` hands the gestures to this component.
  */
 export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidth }: {
@@ -29,6 +30,24 @@ export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidt
 
   // The scaled layer keeps its natural layout size, so a sizer of natural * zoom gives the scroll area its true extent.
   const layer = useRef<HTMLDivElement>(null);
+  // Zoom so the content point now under `from` (client px; default the viewport centre) ends up under `to`.
+  const anchor = useRef<{ u: number; v: number; x: number; y: number } | undefined>(undefined);
+  const zoomAt = useCallback((z: number, to?: { x: number; y: number }, from = to) => {
+    const el = box.current, lay = layer.current;
+    if (!el || !lay) return setZoom(z);
+    const b = el.getBoundingClientRect(), r = lay.getBoundingClientRect();
+    const t = to ?? { x: b.left + b.width / 2, y: b.top + b.height / 2 }, f = from ?? t;
+    if (clamp(z) === zoomRef.current) return el.scrollBy(f.x - t.x, f.y - t.y); // at the limit: only the pan
+    anchor.current = { u: (f.x - r.left) / zoomRef.current, v: (f.y - r.top) / zoomRef.current, x: t.x, y: t.y };
+    setZoom(z);
+  }, [setZoom]);
+  useLayoutEffect(() => {
+    const a = anchor.current, el = box.current, lay = layer.current;
+    anchor.current = undefined;
+    if (!a || !el || !lay) return;
+    const r = lay.getBoundingClientRect();
+    el.scrollBy(r.left + a.u * zoom - a.x, r.top + a.v * zoom - a.y);
+  }, [zoom]);
   const [natural, setNatural] = useState({ w: 0, h: 0 });
   useEffect(() => {
     const el = layer.current;
@@ -51,15 +70,15 @@ export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidt
     const key = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !(e.target instanceof HTMLElement && e.target.closest('input, textarea, button, [contenteditable]'))) { space.current = e.type === 'keydown'; if (space.current) e.preventDefault(); }
       if (e.type !== 'keydown' || !(e.metaKey || e.ctrlKey)) return;
-      if (e.key === '=' || e.key === '+') { e.preventDefault(); setZoom(zoomRef.current * 1.2); }
-      else if (e.key === '-') { e.preventDefault(); setZoom(zoomRef.current / 1.2); }
+      if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomAt(zoomRef.current * 1.2); }
+      else if (e.key === '-') { e.preventDefault(); zoomAt(zoomRef.current / 1.2); }
       else if (e.key === '0') { e.preventDefault(); fit(); }
     };
-    const wheel = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoomRef.current * Math.exp(-e.deltaY * 0.01)); } };
+    const wheel = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomAt(zoomRef.current * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY }); } };
     window.addEventListener('keydown', key); window.addEventListener('keyup', key);
     el.addEventListener('wheel', wheel, { passive: false });
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); el.removeEventListener('wheel', wheel); };
-  }, [fit, setZoom]);
+  }, [fit, zoomAt]);
 
   // pointers: one with Space = pan, two = pinch (zoom) and pan
   const pts = useRef(new Map<number, { x: number; y: number }>());
@@ -78,8 +97,7 @@ export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidt
     if (pts.current.size === 2 && last.current) {
       pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const now = read();
-      setZoom(zoomRef.current * (now.d / last.current.d));
-      el.scrollBy(last.current.cx - now.cx, last.current.cy - now.cy);
+      zoomAt(zoomRef.current * (now.d / last.current.d), { x: now.cx, y: now.cy }, { x: last.current.cx, y: last.current.cy });
       last.current = now;
     } else if (space.current && pts.current.size === 1) {
       el.scrollBy(p.x - e.clientX, p.y - e.clientY);
@@ -97,9 +115,9 @@ export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidt
         </div>
       </div>
       <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-full bg-raised p-1 shadow-[0_0_0_1px_var(--line),0_8px_24px_-12px_#0000004d]">
-        <IconButton label="Zoom out" onClick={() => setZoom(zoom / 1.2)}><Minus className="size-4" /></IconButton>
+        <IconButton label="Zoom out" onClick={() => zoomAt(zoom / 1.2)}><Minus className="size-4" /></IconButton>
         <span className="w-12 text-center font-mono text-[12px] text-muted tabular-nums" aria-live="polite">{Math.round(zoom * 100)}%</span>
-        <IconButton label="Zoom in" onClick={() => setZoom(zoom * 1.2)}><Plus className="size-4" /></IconButton>
+        <IconButton label="Zoom in" onClick={() => zoomAt(zoom * 1.2)}><Plus className="size-4" /></IconButton>
         <IconButton label="Fit to width" onClick={fit}><ScanSearch className="size-4" /></IconButton>
       </div>
     </div>
