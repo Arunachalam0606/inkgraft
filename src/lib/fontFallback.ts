@@ -189,7 +189,8 @@ export async function prepareLookalike(model: PdfFontModel, prog: ProgramData, s
   const originals = await originalGlyphs(model, prog);
   if ([...originals.keys()].filter((u) => u.trim()).length < 2) return null;
   const orig: Lookup = (ch) => originals.get(ch)?.outline ?? null;
-  const ranked = (await rankOpenFonts(model, orig, src)).filter((r) => r.font.category !== 'handwriting');
+  const ranked = (await rankOpenFonts(model, orig, src, text)).filter((r) => r.font.category !== 'handwriting');
+  if (!ranked[0].covers) return null; // no donor can draw the typed characters
   const { font: donor, match } = ranked[0];
   const donorGlyph = await openFontLookup(src, donor, bestStyle(donor, model.bold, model.italic));
   const { from, to: target } = measurePair(orig, donorGlyph);
@@ -384,24 +385,36 @@ async function buildOpen(doc: PDFDocument, model: PdfFontModel, font: OpenFont, 
 const categoryDefault = (m: PdfFontModel) => OPEN_FONTS.find((f) => f.slug === (m.mono ? 'cousine' : m.serif ? 'tinos' : 'arimo'))!;
 
 export interface FontPlan {
-  tier: Exclude<Tier, 'native'>;
-  /** the open font the fallback is drawn with or built from */
-  font: OpenFont;
+  /** 'none': no bundled font can draw every typed character, so nothing is offered */
+  tier: Exclude<Tier, 'native'> | 'none';
+  /** the open font the fallback is drawn with or built from (absent for tier 'none') */
+  font?: OpenFont;
   match?: number;
   lookalike?: Lookalike;
 }
 
+const NONE: FontPlan = { tier: 'none' };
+
+/** Whether an open font has a glyph for every visible character of `text`. */
+async function coversText(src: FontSource, font: OpenFont, model: PdfFontModel, text: string): Promise<boolean> {
+  const lookup = await openFontLookup(src, font, bestStyle(font, model.bold, model.italic));
+  return [...text].every((c) => !c.trim() || !!lookup(c));
+}
+
 /** How a font's missing glyphs would be handled for a given choice (drives the consent dialog). */
 export async function planFont(model: PdfFontModel, src: FontSource, choice: FontChoice = { kind: 'lookalike' }, text = ''): Promise<FontPlan> {
-  if (choice.kind === 'open') return { tier: 'open', font: OPEN_FONTS.find((f) => f.family === choice.family) ?? categoryDefault(model) };
+  if (choice.kind === 'open') {
+    const font = OPEN_FONTS.find((f) => f.family === choice.family) ?? categoryDefault(model);
+    return (await coversText(src, font, model, text)) ? { tier: 'open', font } : NONE;
+  }
   const prog = src.programs?.get(model.id);
   const la = model.program && prog ? await prepareLookalike(model, prog, src, text) : null;
   if (la) return { tier: 'lookalike', font: la.donor, match: la.match, lookalike: la };
   const shaping = [...text].some(needsShaping);
   const metric = metricCompatible(model.baseFont) ?? categoryDefault(model);
-  if (!model.program && !shaping) return { tier: 'metric', font: metric };
+  if (!model.program && !shaping && (await coversText(src, metric, model, text))) return { tier: 'metric', font: metric };
   const [best] = await rankOpenFonts(model, null, src, text);
-  return { tier: 'open', font: best.font, match: best.match };
+  return best.covers ? { tier: 'open', font: best.font, match: best.match } : NONE;
 }
 
 export interface TieredOutcome extends EditOutcome {
@@ -454,6 +467,7 @@ export async function applyEditsWithFonts(doc: PDFDocument, edits: Map<string, I
   const built = new Map<string, BuiltFont>();
   for (const [key, { model, chars, texts, choice }] of needs) {
     const plan = await planFont(model, opts.src, choice, texts.join(''));
+    if (!plan.font || plan.tier === 'none') continue;
     const font =
       (plan.lookalike && (await buildLookalike(doc, model, plan.lookalike, chars))) ||
       (await buildOpen(doc, model, plan.font, chars, opts.src, plan.tier === 'lookalike' ? 'open' : plan.tier, texts));

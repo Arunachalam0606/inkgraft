@@ -22,6 +22,8 @@ export interface OpenFont {
 }
 
 const ALL: FontStyleKey[] = ['regular', 'bold', 'italic'];
+// Noto Sans/Serif carry the non-Latin scripts the Latin-only families can't draw
+const NOTO_SUBSETS = ['latin', 'latin-ext', 'greek', 'cyrillic', 'vietnamese'];
 
 export const OPEN_FONTS: OpenFont[] = [
   { family: 'Arimo', slug: 'arimo', licence: 'OFL-1.1', category: 'sans', styles: ALL, names: /arimo/i,
@@ -32,8 +34,8 @@ export const OPEN_FONTS: OpenFont[] = [
     metricAliases: /courier|liberation ?mono|nimbus ?mono/i },
   { family: 'Carlito', slug: 'carlito', licence: 'OFL-1.1', category: 'sans', styles: ALL, names: /carlito/i, metricAliases: /calibri/i },
   { family: 'Caladea', slug: 'caladea', licence: 'OFL-1.1', category: 'serif', styles: ALL, names: /caladea/i, metricAliases: /cambria/i },
-  { family: 'Noto Sans', slug: 'noto-sans', licence: 'OFL-1.1', category: 'sans', styles: ALL, names: /noto ?sans(?! ?mono)/i },
-  { family: 'Noto Serif', slug: 'noto-serif', licence: 'OFL-1.1', category: 'serif', styles: ALL, names: /noto ?serif/i },
+  { family: 'Noto Sans', slug: 'noto-sans', licence: 'OFL-1.1', category: 'sans', styles: ALL, names: /noto ?sans(?! ?mono)/i, subsets: NOTO_SUBSETS },
+  { family: 'Noto Serif', slug: 'noto-serif', licence: 'OFL-1.1', category: 'serif', styles: ALL, names: /noto ?serif/i, subsets: NOTO_SUBSETS },
   { family: 'Roboto', slug: 'roboto', licence: 'OFL-1.1', category: 'sans', styles: ALL, names: /roboto(?! ?(mono|slab|condensed))/i },
   { family: 'Open Sans', slug: 'open-sans', licence: 'OFL-1.1', category: 'sans', styles: ALL, names: /open ?sans/i },
   { family: 'Lato', slug: 'lato', licence: 'OFL-1.1', category: 'sans', styles: ALL, names: /\blato/i },

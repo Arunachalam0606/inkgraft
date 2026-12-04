@@ -16,7 +16,8 @@ const FONT_PKGS = ['arimo', 'tinos', 'cousine', 'carlito', 'caladea', 'noto-sans
   'montserrat', 'source-serif-4', 'merriweather', 'eb-garamond', 'pt-serif', 'fira-mono', 'jetbrains-mono', 'caveat', 'noto-sans-tamil'];
 for (const pkg of FONT_PKGS) {
   for (const f of readdirSync(`node_modules/@fontsource/${pkg}/files`)) {
-    if (/-(latin|latin-ext|tamil)-(400-normal|700-normal|400-italic)\.woff2$/.test(f)) copy(`node_modules/@fontsource/${pkg}/files/${f}`, `${out}/fonts/${f}`);
+    const subsets = pkg.startsWith('noto-s') && pkg !== 'noto-sans-tamil' ? 'latin|latin-ext|greek|cyrillic|vietnamese' : 'latin|latin-ext|tamil';
+    if (new RegExp(`-(${subsets})-(400-normal|700-normal|400-italic)\\.woff2$`).test(f)) copy(`node_modules/@fontsource/${pkg}/files/${f}`, `${out}/fonts/${f}`);
   }
 }
 // ONNX Runtime for the on-device LLM / Whisper worker; transformers.js would otherwise fetch these from jsDelivr.

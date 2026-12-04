@@ -552,6 +552,7 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
   const [applyAll, setApplyAll] = useState(false);
   const [picking, setPicking] = useState(false);
   const plan = c.plan;
+  const metricFont = plan?.tier === 'metric' ? plan.font : undefined;
   const resolve = (choice: Parameters<typeof ed.resolveConsent>[0]) => ed.resolveConsent(choice, applyAll);
   const pick = () => { setPicking(true); void ed.loadRanking(); };
 
@@ -576,13 +577,19 @@ function ConsentDialog({ ed }: { ed: InlinePdfEditor }) {
                 </span>
               </button>
             )}
-            {plan?.tier === 'metric' && (
-              <button type="button" onClick={() => resolve({ kind: 'open', family: plan.font.family })} className="w-full rounded-[14px] bg-mint-wash p-3.5 text-left shadow-[inset_0_0_0_1px_var(--accent)]">
-                <span className="block text-[14px] font-medium">Use {plan.font.family} (same character widths)</span>
+            {metricFont && (
+              <button type="button" onClick={() => resolve({ kind: 'open', family: metricFont.family })} className="w-full rounded-[14px] bg-mint-wash p-3.5 text-left shadow-[inset_0_0_0_1px_var(--accent)]">
+                <span className="block text-[14px] font-medium">Use {metricFont.family} (same character widths)</span>
                 <span className="mt-1 block text-[12.5px] text-muted">The text around it stays where it is.</span>
               </button>
             )}
-            <button type="button" onClick={pick} className="w-full rounded-[14px] bg-surface p-3.5 text-left text-[14px] font-medium transition-colors hover:bg-surface-2">Pick an open font</button>
+            {plan?.tier === 'none' ? (
+              <p className="rounded-[14px] bg-surface p-3.5 text-[13.5px] leading-relaxed text-muted">
+                None of the fonts built into this tool can draw every character you typed, so this edit can&rsquo;t be added to the PDF. Remove the unsupported characters (supported: Latin, Greek, Cyrillic, Vietnamese and Tamil) and try again.
+              </p>
+            ) : (
+              <button type="button" onClick={pick} className="w-full rounded-[14px] bg-surface p-3.5 text-left text-[14px] font-medium transition-colors hover:bg-surface-2">Pick an open font</button>
+            )}
           </div>
         ) : (
           <div className="max-h-[320px] space-y-1.5 overflow-y-auto">
