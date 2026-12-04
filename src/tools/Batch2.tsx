@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import JSZip from 'jszip';
 import { OpTool } from '../components/OpTool';
-import { Button, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, inputCls } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, Slider, inputCls } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, readBytes } from '../lib/pdf';
 import * as O from '../lib/ops2';
@@ -32,7 +32,7 @@ export function Interleave() {
     <div>
       <div className="grid gap-4 md:grid-cols-2">{slot('First PDF (fronts)', a, setA)}{slot('Second PDF (backs)', b, setB)}</div>
       <div className="mt-6 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-5">
-        <label className="flex items-center gap-2.5 text-[14px] text-muted"><input type="checkbox" checked={rev} onChange={(e) => setRev(e.target.checked)} className="size-4 accent-[var(--accent)]" />Second file is in reverse order (scanned back-to-front)</label>
+        <Checkbox checked={rev} onChange={setRev}>Second file is in reverse order (scanned back-to-front)</Checkbox>
         <Button className="ml-auto" busy={busy} disabled={!a || !b} onClick={run}>Interleave</Button>
       </div>
       <ErrorNote error={error} />
@@ -76,9 +76,7 @@ export function Crop() {
     options={() => <>
       <Group label="Mode"><Segmented id="crop" value={mode} onChange={setMode} options={[{ value: 'crop', label: 'Trim margins' }, { value: 'a4', label: 'Fit to A4' }, { value: 'letter', label: 'Fit to Letter' }]} /></Group>
       {mode === 'crop' && (['top', 'right', 'bottom', 'left'] as const).map((k) => (
-        <Field key={k} label={`${k[0].toUpperCase() + k.slice(1)} · ${pct(m[k])}`}>
-          <input type="range" min={0} max={0.4} step={0.01} value={m[k]} onChange={(e) => setM({ ...m, [k]: +e.target.value })} className="w-full accent-[var(--accent)]" />
-        </Field>))}
+        <Slider key={k} label={k[0].toUpperCase() + k.slice(1)} value={m[k]} min={0} max={0.4} step={0.01} format={pct} onChange={(v) => setM({ ...m, [k]: v })} />))}
     </>}
     run={async (p) => ({ data: await make(p.bytes), name: `${baseName(p.file.name)}-${mode === 'crop' ? 'cropped' : mode}.pdf` })} />;
 }
@@ -113,7 +111,7 @@ export function WhyBig() {
   const [r, setR] = useState<Awaited<ReturnType<typeof O.sizeReport>>>();
   useEffect(() => { setR(undefined); if (pdf) O.sizeReport(pdf.bytes).then(setR).catch(() => undefined); }, [pdf]);
   if (!pdf) return <><Dropzone onFiles={([f]) => open(f)} /><ErrorNote error={error} /></>;
-  const rows = r ? ([['Images', r.parts.images, '#7c93ff'], ['Fonts', r.parts.fonts, '#f59e0b'], ['Page content', r.parts.content, '#34d399'], ['Structure & other', r.parts.other, '#8f97a6']] as const) : [];
+  const rows = r ? ([['Images', r.parts.images, 'var(--f-doc)'], ['Fonts', r.parts.fonts, 'var(--f-ppt)'], ['Page content', r.parts.content, 'var(--f-xls)'], ['Structure & other', r.parts.other, 'var(--faint)']] as const) : [];
   const big = r && r.parts.images / r.total > 0.5;
   return (
     <div>
@@ -126,7 +124,7 @@ export function WhyBig() {
           <ul className="grid gap-2 sm:grid-cols-2">
             {rows.map(([k, v, c]) => <li key={k} className="flex items-center gap-2.5 text-[14px]"><span className="size-2.5 rounded-full" style={{ background: c }} /><span className="flex-1 text-muted">{k}</span><span className="tabular-nums">{formatBytes(v)}</span><span className="w-12 text-right text-faint tabular-nums">{pct(v / r.total)}</span></li>)}
           </ul>
-          <p className="text-[14px]">{big ? <>Mostly <b>images</b> — <a className="text-ink underline underline-offset-4" href="/tools/compress">Compress</a> at Strong will shrink it a lot.</> : r.parts.fonts / r.total > 0.4 ? <>Mostly <b>embedded fonts</b> — Lossless compression may help a little; re-exporting with font subsetting helps most.</> : <>Nothing dominates. Lossless compression may trim the structure.</>}</p>
+          <p className="text-[14px]">{big ? <>Mostly <b>images</b> — <a className="text-fg underline underline-offset-4" href="/tools/compress">Compress</a> at Strong will shrink it a lot.</> : r.parts.fonts / r.total > 0.4 ? <>Mostly <b>embedded fonts</b> — Lossless compression may help a little; re-exporting with font subsetting helps most.</> : <>Nothing dominates. Lossless compression may trim the structure.</>}</p>
           {r.images.length > 0 && (
             <div><p className="mb-2 text-[13px] font-medium text-muted">Largest images</p>
               <ul className="space-y-1 text-[13px]">{r.images.slice(0, 8).map((im) => <li key={im.name} className="flex gap-3"><span className="flex-1 text-muted">{im.name} · {im.w}×{im.h} · {im.filter.replace('/', '')}</span><span className="tabular-nums">{formatBytes(im.bytes)}</span></li>)}</ul>
@@ -144,10 +142,10 @@ export function HeaderFooter() {
   const all = Object.values(h).join('') + Object.values(f).join('');
   const bad = O.unsupportedChars(all);
   const band = (label: string, v: O.Band, set: (b: O.Band) => void) => (
-    <Group label={label}><div className="grid grid-cols-3 gap-2">{(['left', 'center', 'right'] as const).map((k) => <input key={k} aria-label={`${label} ${k}`} value={v[k]} onChange={(e) => set({ ...v, [k]: e.target.value })} placeholder={k} className={inputCls} />)}</div></Group>
+    <Group label={label}><div className="grid grid-cols-3 gap-2">{(['left', 'center', 'right'] as const).map((k) => <input dir="auto" key={k} aria-label={`${label} ${k}`} value={v[k]} onChange={(e) => set({ ...v, [k]: e.target.value })} placeholder={k} className={inputCls} />)}</div></Group>
   );
   return <OpTool action="Add headers & footers" previewKey={JSON.stringify([h, f])} preview={(b) => O.headerFooter(b, h, f, 'document.pdf')}
-    note={bad.length ? <span className="text-rose-400">The built-in font can’t draw {bad.slice(0, 3).join(' ')}.</span> : <>Tokens: <code>{'{n}'}</code> page, <code>{'{total}'}</code> pages, <code>{'{date}'}</code>, <code>{'{file}'}</code></>}
+    note={bad.length ? <span className="text-danger">The built-in font can’t draw {bad.slice(0, 3).join(' ')}.</span> : <>Tokens: <code>{'{n}'}</code> page, <code>{'{total}'}</code> pages, <code>{'{date}'}</code>, <code>{'{file}'}</code></>}
     options={() => <>{band('Header', h, setH)}{band('Footer', f, setF)}</>}
     run={async (p) => ({ data: await O.headerFooter(p.bytes, h, f, p.file.name), name: `${baseName(p.file.name)}-hf.pdf` })} />;
 }
@@ -161,7 +159,7 @@ export function Bates() {
   return <OpTool action="Stamp Bates numbers" previewKey={`${prefix}${start}${digits}`} preview={async (b) => (await O.bates(b, { prefix, suffix: '', start, digits })).bytes}
     note={next !== undefined ? <>Next file should start at <b className="tabular-nums">{next}</b>.</> : 'Stamped bottom-right on every page.'}
     options={() => <div className="flex flex-wrap gap-4">
-      <Field label="Prefix"><input value={prefix} onChange={(e) => setPrefix(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} className={`${inputCls} max-w-36`} /></Field>
+      <Field label="Prefix"><input dir="auto" value={prefix} onChange={(e) => setPrefix(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} className={`${inputCls} max-w-36`} /></Field>
       <Field label="Start at"><input type="number" min={0} value={start} onChange={(e) => setStart(+e.target.value)} className={`${inputCls} max-w-28`} /></Field>
       <Field label="Digits"><input type="number" min={1} max={10} value={digits} onChange={(e) => setDigits(+e.target.value)} className={`${inputCls} max-w-24`} /></Field>
     </div>}
@@ -188,9 +186,9 @@ export function Metadata() {
     <div>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={() => { reset(); setM(undefined); setDone(undefined); }} />
       {m && <div className="mt-6 max-w-[640px] space-y-4 rounded-2xl border border-line bg-surface p-5">
-        {(Object.keys(m) as (keyof O.Meta)[]).map((k) => <Field key={k} label={k[0].toUpperCase() + k.slice(1)}><input value={m[k]} onChange={(e) => setM({ ...m, [k]: e.target.value })} className={inputCls} /></Field>)}
+        {(Object.keys(m) as (keyof O.Meta)[]).map((k) => <Field key={k} label={k[0].toUpperCase() + k.slice(1)}><input dir="auto" value={m[k]} onChange={(e) => setM({ ...m, [k]: e.target.value })} className={inputCls} /></Field>)}
         {dates && <p className="text-[12px] text-faint">{dates}</p>}
-        <label className="flex items-center gap-2.5 text-[14px] text-muted"><input type="checkbox" checked={scrub} onChange={(e) => setScrub(e.target.checked)} className="size-4 accent-[var(--accent)]" />Also wipe dates and the XMP metadata block (privacy)</label>
+        <Checkbox checked={scrub} onChange={setScrub}>Also wipe dates and the XMP metadata block (privacy)</Checkbox>
         <Button onClick={save} className="w-full">Save metadata</Button>
       </div>}
       <Done show={!!done} title="Saved — downloading" detail={done} onAgain={() => { reset(); setDone(undefined); }} />
@@ -205,11 +203,11 @@ export function GstFiling() {
     note="Indian GST and income-tax portals cap uploads (often 2 or 5 MB). Compress first if a single page is already over the limit."
     options={() => <Group label="Limit per file"><Segmented id="gst-mb" value={mb} onChange={setMb} options={[1, 2, 5, 10].map((n) => ({ value: n, label: `${n} MB` }))} /></Group>}
     run={async (p) => {
-      const parts = await O.splitBySize(p.bytes, mb * 1024 * 1024 * 0.98);
+      const { parts, oversized } = await O.splitBySize(p.bytes, mb * 1024 * 1024 * 0.98);
       if (parts.length === 1) return { data: parts[0], name: `${baseName(p.file.name)}-part1.pdf`, detail: 'already under the limit' };
       const zip = new JSZip();
       parts.forEach((b, i) => zip.file(`${baseName(p.file.name)}-part${i + 1}.pdf`, b));
-      const over = parts.filter((b) => b.length > mb * 1024 * 1024).length;
+      const over = oversized.length;
       return { data: await zip.generateAsync({ type: 'blob' }), name: `${baseName(p.file.name)}-parts.zip`, type: 'application/zip', detail: `${parts.length} parts${over ? ` · ${over} single page${over > 1 ? 's' : ''} still over — compress first` : ''}` };
     }} />;
 }

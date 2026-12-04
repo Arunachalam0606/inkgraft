@@ -6,7 +6,7 @@ import { baseName, download, formatBytes, parseRanges } from '../lib/pdf';
 import { chunks, split } from '../lib/ops';
 
 type Mode = 'every' | 'each' | 'ranges';
-const HUES = ['#7c93ff', '#f59e0b', '#34d399', '#f472b6', '#22d3ee', '#a78bfa', '#fb7185', '#a3e635'];
+const HUES = ['var(--f-doc)', 'var(--f-ppt)', 'var(--f-xls)', 'var(--f-pdf)', 'var(--f-img)', 'var(--f-epub)', 'var(--f-md)', 'var(--f-mp3)'];
 
 /** "1-3, 4-6; 9" -> one group per comma/semicolon-separated part (0-based page indices). */
 function groupsFromRanges(text: string, count: number) {
@@ -64,7 +64,7 @@ export default function Split() {
         )}
         {mode === 'ranges' && (
           <Field label="One file per range" hint="Separate files with commas: 1-3, 4-6, 7-">
-            <input value={ranges} onChange={(e) => setRanges(e.target.value)} placeholder="1-3, 4-6, 7-" className={inputCls} />
+            <input dir="auto" value={ranges} onChange={(e) => setRanges(e.target.value)} placeholder="1-3, 4-6, 7-" className={inputCls} />
           </Field>
         )}
         <div className="flex items-center justify-between gap-4">
@@ -76,7 +76,7 @@ export default function Split() {
       <Done show={!!done} title="Split — downloading" detail={done} onAgain={again} />
       <div className="mt-6">
         <PageGrid doc={pdf.doc} count={pdf.count} dim={(n) => !partOf.has(n)}
-          badge={(n) => partOf.has(n) ? <span className="rounded-full px-2 py-0.5 text-[11px] font-medium text-black" style={{ background: HUES[partOf.get(n)! % HUES.length] }}>File {partOf.get(n)! + 1}</span> : null} />
+          badge={(n) => partOf.has(n) ? <span className="rounded-full px-2 py-0.5 text-[11px] font-medium text-white" style={{ background: HUES[partOf.get(n)! % HUES.length] }}>File {partOf.get(n)! + 1}</span> : null} />
       </div>
     </div>
   );

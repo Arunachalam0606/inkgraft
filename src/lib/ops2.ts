@@ -1,6 +1,7 @@
 // Phase 2 page/document operations (pdf-lib, no DOM) — tested in tests/ops2.test.ts.
 import { PDFDocument, PDFName, PDFRawStream, PDFDict, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import { load, unsupportedChars } from './ops.ts';
+import { scrubMetadata } from './scrubMeta.ts';
 
 /** Alternate pages: A1 B1 A2 B2 … ; leftovers are appended. `reverseB` handles a back-sides scan made in reverse. */
 export async function interleave(a: Uint8Array, b: Uint8Array, reverseB = false) {
@@ -109,11 +110,11 @@ export async function readMeta(bytes: Uint8Array): Promise<Meta & { created?: st
 }
 export async function writeMeta(bytes: Uint8Array, m: Meta, scrub = false) {
   const d = await PDFDocument.load(bytes, { updateMetadata: false });
+  if (scrub) scrubMetadata(d); // drops the old Info and XMP; the fields below are then the user's own values
   d.setTitle(m.title); d.setAuthor(m.author); d.setSubject(m.subject);
   d.setKeywords(m.keywords.split(',').map((k) => k.trim()).filter(Boolean));
   d.setCreator(m.creator); d.setProducer(m.producer);
-  if (scrub) { d.setCreationDate(new Date(0)); d.setModificationDate(new Date(0)); d.catalog.delete(PDFName.of('Metadata')); }
-  else d.setModificationDate(new Date());
+  if (!scrub) d.setModificationDate(new Date());
   return d.save();
 }
 
@@ -181,17 +182,22 @@ export async function sizeReport(bytes: Uint8Array) {
   return { total: bytes.length, pages: doc.getPageCount(), parts, images: images.sort((a, b) => b.bytes - a.bytes) };
 }
 
-/** Greedy split so each part stays under `limit` bytes (a single oversized page becomes its own part). */
+/**
+ * Greedy split so each part stays under `limit` bytes, measured on the serialized part.
+ * `groups` are the 0-based source pages of each part; a part is `oversized` when it is a single page that alone exceeds the limit.
+ */
 export async function splitBySize(bytes: Uint8Array, limit: number) {
   const src = await load(bytes);
   const parts: Uint8Array[] = [];
+  const groups: number[][] = [];
   let group: number[] = [];
   const build = async (idx: number[]) => { const o = await PDFDocument.create(); (await o.copyPages(src, idx)).forEach((p) => o.addPage(p)); return o.save(); };
   for (let i = 0; i < src.getPageCount(); i++) {
     const trial = await build([...group, i]);
-    if (trial.length > limit && group.length) { parts.push(await build(group)); group = [i]; }
+    if (trial.length > limit && group.length) { parts.push(await build(group)); groups.push(group); group = [i]; }
     else group.push(i);
   }
-  if (group.length) parts.push(await build(group));
-  return parts;
+  if (group.length) { parts.push(await build(group)); groups.push(group); }
+  const oversized = groups.flatMap((g, i) => (g.length === 1 && parts[i].length > limit ? g : []));
+  return { parts, groups, oversized };
 }

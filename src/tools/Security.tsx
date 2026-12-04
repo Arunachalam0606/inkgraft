@@ -1,15 +1,16 @@
 import { Eye, EyeOff, Lock, Unlock as UnlockIcon } from 'lucide-react';
 import { useState } from 'react';
-import { Button, Done, Dropzone, ErrorNote, Field, FileChip, inputCls } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, Field, FileChip, inputCls } from '../components/ui';
 import { baseName, download, formatBytes, readBytes } from '../lib/pdf';
-import { isEncrypted, protect, unlock, type Perms } from '../lib/ops';
+import { OpTool } from '../components/OpTool';
+import { isEncrypted, protect, unlock, unlockRestrictions, type Perms } from '../lib/ops';
 
 function PasswordInput({ value, onChange, label, autoFocus }: { value: string; onChange: (v: string) => void; label: string; autoFocus?: boolean }) {
   const [show, setShow] = useState(false);
   return (
     <Field label={label}>
       <span className="relative block">
-        <input type={show ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} autoComplete="new-password" className={`${inputCls} pr-11`} />
+        <input dir="auto" type={show ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} autoComplete="new-password" className={`${inputCls} pr-11`} />
         <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'} className="absolute top-1/2 right-2 -translate-y-1/2 rounded-lg p-1.5 text-muted hover:text-fg">
           {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </button>
@@ -77,13 +78,11 @@ export function Protect() {
           <span className="w-16 text-right text-[12px] text-muted">{pw ? s.label : ''}</span>
         </div>
         <PasswordInput label="Type it again" value={pw2} onChange={setPw2} />
-        {mismatch && <p className="text-[13px] text-rose-400" role="alert">The passwords don’t match.</p>}
+        {mismatch && <p className="text-[13px] text-danger" role="alert">The passwords don’t match.</p>}
         <fieldset className="space-y-2.5">
           <legend className="mb-2 text-[13px] font-medium text-muted">After opening, people can…</legend>
           {([['printing', 'Print it'], ['copying', 'Copy text and images'], ['modifying', 'Edit pages and annotations']] as const).map(([k, label]) => (
-            <label key={k} className="flex items-center gap-2.5 text-[14px]">
-              <input type="checkbox" checked={perms[k]} onChange={(e) => setPerms((p) => ({ ...p, [k]: e.target.checked }))} className="size-4 accent-[var(--accent)]" />{label}
-            </label>
+            <Checkbox key={k} checked={perms[k]} onChange={(v) => setPerms((p) => ({ ...p, [k]: v }))}>{label}</Checkbox>
           ))}
         </fieldset>
         <Button type="submit" busy={busy} disabled={pw.length < 4 || pw !== pw2} className="w-full"><Lock className="size-4" />Protect PDF</Button>
@@ -126,4 +125,11 @@ export function Unlock() {
       <Done show={!!done} title="Unlocked — downloading" detail={done} onAgain={again} />
     </div>
   );
+}
+
+/** For PDFs that open freely but forbid printing, copying or editing (an owner password only). */
+export function UnlockRestrictions() {
+  return <OpTool action="Remove restrictions"
+    note="Works on PDFs that open without a password but limit printing, copying or editing. If a password is needed just to open the file, use Remove Password instead. Only use this on documents you’re allowed to change. Bookmarks and form fields aren’t carried over."
+    run={async (p) => ({ data: await unlockRestrictions(p.bytes), name: `${baseName(p.file.name)}-unlocked.pdf`, detail: 'Restrictions removed' })} />;
 }

@@ -16,7 +16,16 @@ function store<T>(key: string, initial: T) {
 
 export const starred = store<string[]>('ig.starred', []);
 export const recent = store<string[]>('ig.recent', []);
-export const theme = store<'dark' | 'light'>('ig.theme', 'dark');
+export type ThemePref = 'dark' | 'light' | 'system';
+export const theme = store<ThemePref>('ig.theme', 'system');
+/** Which on-device chat model the AI tools use (shared by Summarizer and Chat). */
+/** Whether the first-run walkthrough has been seen (or skipped). */
+export const toured = store<boolean>('ig.toured', false);
+export const localModelSize = store<'standard' | 'lite'>('ig.localModel', 'standard');
+/** Meaning-based (embedding) search in Chat: finds passages in any language, one-time ~118 MB download. */
+export const semanticSearch = store<boolean>('ig.semanticSearch', true);
+/** Language of generated answers and summaries: 'doc' (same as the document) or a language code from lang.ts. */
+export const replyLanguage = store<string>('ig.replyLanguage', 'doc');
 
 export const toggleStar = (id: string) => {
   const s = starred.get();
@@ -24,8 +33,17 @@ export const toggleStar = (id: string) => {
 };
 export const pushRecent = (id: string) => recent.set([id, ...recent.get().filter((x) => x !== id)].slice(0, 8));
 
-export function applyTheme(t: 'dark' | 'light') {
-  document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#07080a' : '#f6f5f1');
+const dark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : undefined;
+export const resolveTheme = (t: ThemePref) => (t === 'system' ? (dark?.matches ? 'dark' : 'light') : t);
+
+/** The theme actually on screen (System resolved), for canvas code that needs real colours. */
+export const shownTheme = store<'dark' | 'light'>('ig.shown', 'light');
+
+export function applyTheme(t: ThemePref) {
+  const r = resolveTheme(t);
+  if (shownTheme.get() !== r) shownTheme.set(r);
+  document.documentElement.dataset.theme = r;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', r === 'dark' ? '#08110d' : '#ffffff');
 }
 applyTheme(theme.get());
+dark?.addEventListener('change', () => { if (theme.get() === 'system') applyTheme('system'); });

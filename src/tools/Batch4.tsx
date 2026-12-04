@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { OpTool } from '../components/OpTool';
@@ -7,8 +7,9 @@ import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, inputCls
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
 import { buildFrom } from '../lib/ops';
-import { findPii, type PiiKind, type Word } from '../lib/pii';
-import { ocrWorker, ocrWords, rasterize, textWords, type FRect } from '../lib/raster';
+import { findPiiBoth, type PiiKind, type Word } from '../lib/pii';
+import { ocrWorker, ocrWords, pageNeedsOcr, rasterize, textWords, type FRect } from '../lib/raster';
+import { comparePageText, scanChangedTextPages, type DiffLine, type PageTextDiff } from '../lib/textDiff';
 
 // ---------- Invert colours ----------
 const FILTERS = {
@@ -51,10 +52,10 @@ function PageCanvas({ doc, page, boxes, onAdd, onToggle }: { doc: Awaited<Return
       {url ? <img src={url} alt={`Page ${page}`} className="block w-full" draggable={false} /> : <div className="aspect-[3/4]" />}
       {boxes.map((b) => (
         <button key={b.id} data-box="1" onClick={() => onToggle(b.id)} title={b.label ? `${b.label} — click to ${b.on ? 'keep' : 'redact'}` : 'Click to remove'}
-          className={`absolute transition-colors ${b.on ? 'bg-black/85 ring-1 ring-rose-400' : 'bg-transparent ring-2 ring-dashed ring-amber-400'}`}
+          className={`absolute transition-colors ${b.on ? 'bg-black/85 ring-1 ring-danger' : 'bg-transparent ring-2 ring-dashed ring-warning'}`}
           style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} aria-label={b.label ?? 'Redaction box'} />
       ))}
-      {draft && <span className="pointer-events-none absolute bg-black/60 ring-1 ring-rose-400" style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%`, width: `${draft.w * 100}%`, height: `${draft.h * 100}%` }} />}
+      {draft && <span className="pointer-events-none absolute bg-black/60 ring-1 ring-danger" style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%`, width: `${draft.w * 100}%`, height: `${draft.h * 100}%` }} />}
     </div>
   );
 }
@@ -63,7 +64,7 @@ function RedactTool({ auto }: { auto: boolean }) {
   const { pdf, error, open, reset, setError } = useSinglePdf();
   const [page, setPage] = useState(1);
   const [boxes, setBoxes] = useState<Box[]>([]);
-  const [words, setWords] = useState<Record<number, Word[]>>();
+  const [words, setWords] = useState<Record<number, { text: Word[]; ocr: Word[] }>>();
   const [scan, setScan] = useState<{ n: number; ocr: boolean }>();
   const [kinds, setKinds] = useState<PiiKind[]>(KINDS);
   const [term, setTerm] = useState('');
@@ -73,15 +74,15 @@ function RedactTool({ auto }: { auto: boolean }) {
   // collect words on every page: the PDF's text, or OCR when a page has none (scans)
   const readWords = async () => {
     if (!pdf) return {};
-    const all: Record<number, Word[]> = {};
+    const all: Record<number, { text: Word[]; ocr: Word[] }> = {};
     let worker: Awaited<ReturnType<typeof ocrWorker>> | undefined;
     try {
       for (let n = 1; n <= pdf.count; n++) {
-        let w = await textWords(pdf.doc, n);
-        const ocr = w.length < 3;
+        const w = await textWords(pdf.doc, n); let ocrW: Word[] = [];
+        const ocr = await pageNeedsOcr(pdf.doc, n, w.length);
         setScan({ n, ocr });
-        if (ocr) { worker ??= await ocrWorker(); w = await ocrWords(pdf.doc, n, worker); }
-        all[n] = w;
+        if (ocr) { worker ??= await ocrWorker(); ocrW = await ocrWords(pdf.doc, n, worker); }
+        all[n] = { text: w, ocr: ocrW };
       }
     } finally { await worker?.terminate(); setScan(undefined); }
     setWords(all);
@@ -90,7 +91,7 @@ function RedactTool({ auto }: { auto: boolean }) {
   const detect = async () => {
     const all = words ?? (await readWords());
     const found: Box[] = [];
-    for (const [n, w] of Object.entries(all)) for (const h of findPii(w, kinds)) for (const b of h.boxes) found.push({ id: bid++, page: +n, x: b.x - 0.002, y: b.y - 0.002, w: b.w + 0.004, h: b.h + 0.004, label: `${h.kind}: ${h.text}`, on: true });
+    for (const [n, w] of Object.entries(all)) for (const h of findPiiBoth(w.text, w.ocr, kinds)) for (const b of h.boxes) found.push({ id: bid++, page: +n, x: b.x - 0.002, y: b.y - 0.002, w: b.w + 0.004, h: b.h + 0.004, label: `${h.kind}: ${h.text}`, on: true });
     setBoxes((cur) => [...cur.filter((b) => !b.label?.match(/^(Aadhaar|PAN|Card|Account|IFSC|Phone|Email):/)), ...found]);
     if (!found.length) setError('No personal data of the selected kinds was found.'); else setError(undefined);
   };
@@ -98,7 +99,7 @@ function RedactTool({ auto }: { auto: boolean }) {
     const q = term.trim().toLowerCase(); if (!q) return;
     const all = words ?? (await readWords());
     const found: Box[] = [];
-    for (const [n, w] of Object.entries(all)) w.forEach((x) => { if (x.text.toLowerCase().includes(q)) found.push({ id: bid++, page: +n, x: x.x - 0.002, y: x.y - 0.002, w: x.w + 0.004, h: x.h + 0.004, label: `“${x.text}”`, on: true }); });
+    for (const [n, w] of Object.entries(all)) [...w.text, ...w.ocr].forEach((x) => { if (x.text.toLowerCase().includes(q)) found.push({ id: bid++, page: +n, x: x.x - 0.002, y: x.y - 0.002, w: x.w + 0.004, h: x.h + 0.004, label: `“${x.text}”`, on: true }); });
     setBoxes((c) => [...c, ...found]);
     setError(found.length ? undefined : `“${term}” wasn’t found.`);
   };
@@ -132,12 +133,12 @@ function RedactTool({ auto }: { auto: boolean }) {
                 <button key={k} aria-pressed={kinds.includes(k)} onClick={() => setKinds((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))}
                   className={`rounded-full border px-3 py-1 text-[12.5px] transition-colors ${kinds.includes(k) ? 'border-accent bg-accent/15 text-fg' : 'border-line text-muted'}`}>{k}</button>))}</div>
             </Group>
-            <Button variant="ghost" onClick={detect} disabled={!!scan} className="w-full">Scan again</Button>
+            <Button variant="secondary" onClick={detect} disabled={!!scan} className="w-full">Scan again</Button>
           </>}
-          <div className="flex gap-2"><input value={term} onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && findTerm()} placeholder="Find text to black out" aria-label="Text to redact" className={inputCls} />
-            <Button variant="ghost" onClick={findTerm} disabled={!term.trim() || !!scan}><Search className="size-4" /></Button></div>
+          <div className="flex gap-2"><input dir="auto" value={term} onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && findTerm()} placeholder="Find text to black out" aria-label="Text to redact" className={inputCls} />
+            <Button variant="secondary" onClick={findTerm} disabled={!term.trim() || !!scan}><Search className="size-4" /></Button></div>
           <p className="text-[13px] text-muted">Drag on the page to draw a box. Click a box to switch it off.</p>
-          {scan && <p className="text-[13px] text-ink" aria-live="polite">{scan.ocr ? 'Reading scanned' : 'Reading'} page {scan.n} of {pdf.count}…</p>}
+          {scan && <p className="text-[13px] text-fg" aria-live="polite">{scan.ocr ? 'Reading scanned' : 'Reading'} page {scan.n} of {pdf.count}…</p>}
           {Object.keys(counts).length > 0 && <ul className="space-y-1 text-[13px]">{Object.entries(counts).map(([k, v]) => <li key={k} className="flex justify-between"><span className="text-muted">{k}</span><span className="tabular-nums">{v}</span></li>)}</ul>}
           <Button busy={busy} disabled={!on || !!scan} onClick={apply} className="w-full">Redact {on} area{on === 1 ? '' : 's'}</Button>
           <p className="text-[12px] text-faint">Pages are rebuilt as images with the boxes burned in, so the hidden text is truly gone — not just covered.</p>
@@ -182,39 +183,377 @@ async function diffPage(a: Awaited<ReturnType<typeof openPdf>>, b: Awaited<Retur
   g.putImageData(od, 0, 0);
   return { url: out.toDataURL('image/png'), a: ca?.toDataURL('image/jpeg', 0.8), b: cb?.toDataURL('image/jpeg', 0.8), pct: changed / (W * H) };
 }
+type CompareMode = 'visual' | 'text';
+type TextDiffFilter = 'all' | 'changes';
+
+function TextDiffView(props: {
+  diff: PageTextDiff | undefined;
+  filter: TextDiffFilter;
+  changedPages: number[] | undefined;
+  scanningPages: boolean;
+  totalPages: number;
+  currentPage: number;
+  onChangeFilter: (filter: TextDiffFilter) => void;
+  onJumpPage: (page: number) => void;
+  onScanPages: () => void;
+}) {
+  const {
+    diff,
+    filter,
+    changedPages,
+    scanningPages,
+    totalPages,
+    currentPage,
+    onChangeFilter,
+    onJumpPage,
+    onScanPages,
+  } = props;
+
+  const defaultCopied = false;
+  const [copied, setCopied] = useState(defaultCopied);
+
+  const visibleLines = useMemo(() => {
+    if (!diff) return [];
+    if (filter === 'changes') return diff.lines.filter((line) => line.kind !== 'unchanged');
+    return diff.lines;
+  }, [diff, filter]);
+
+  const handleCopyDiff = async () => {
+    if (!diff) return;
+    const text = diff.lines
+      .map((line) => `${line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' '} ${line.text}`)
+      .join('\n');
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  if (!diff) {
+    return (
+      <div className="rounded-2xl border border-line bg-surface p-8 text-center text-[13px] text-muted">
+        Extracting and comparing text on page {currentPage}…
+      </div>
+    );
+  }
+
+  const noTextOnEitherPage = diff.leftLineCount === 0 && diff.rightLineCount === 0;
+  const hasDifferences = diff.addedCount > 0 || diff.removedCount > 0;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-medium text-success tabular-nums">+{diff.addedCount} added</span>
+
+          <span className="font-medium text-danger tabular-nums">-{diff.removedCount} removed</span>
+
+          <span className="text-muted tabular-nums">{diff.unchangedCount} unchanged</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            id="compare-text-filter"
+            value={filter}
+            onChange={onChangeFilter}
+            options={[
+              { value: 'all', label: 'All lines' },
+              { value: 'changes', label: 'Changes only' },
+            ]}
+          />
+
+          <Button variant="secondary" disabled={!diff.lines.length} onClick={() => void handleCopyDiff()}>
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            <span>{copied ? 'Copied' : 'Copy diff'}</span>
+          </Button>
+        </div>
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
+          {changedPages ? (
+            changedPages.length > 0 ? (
+              <>
+                <span>Pages with text changes:</span>
+
+                {changedPages.map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => onJumpPage(pageNum)}
+                    className={`rounded-lg border px-2 py-0.5 tabular-nums transition-colors ${
+                      pageNum === currentPage
+                        ? 'border-accent bg-accent/15 text-fg'
+                        : 'border-line hover:border-line-strong hover:text-fg'
+                    }`}
+                  >
+                    p{pageNum}
+                  </button>
+                ))}
+              </>
+            ) : (
+              <span className="text-success">All {totalPages} pages have identical extracted text.</span>
+            )
+          ) : (
+            <button
+              type="button"
+              disabled={scanningPages}
+              onClick={onScanPages}
+              className="rounded-lg border border-line px-2.5 py-1 text-[12px] hover:border-line-strong hover:text-fg disabled:opacity-40"
+            >
+              {scanningPages ? 'Scanning pages…' : `Scan all ${totalPages} pages for text changes`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {noTextOnEitherPage ? (
+        <div className="rounded-2xl border border-line bg-surface p-6 text-[13px] text-warning">
+          No selectable text found on page {currentPage} of either PDF (it may be scanned). Switch to Visual Diff or run OCR first.
+        </div>
+      ) : visibleLines.length === 0 ? (
+        <div className="rounded-2xl border border-line bg-surface p-6 text-[13px] text-success">
+          {hasDifferences ? 'No matching lines for the current filter.' : 'No text differences on this page.'}
+        </div>
+      ) : (
+        <div className="max-h-[65vh] overflow-auto rounded-2xl border border-line bg-bg font-mono text-[12.5px] leading-relaxed">
+          {visibleLines.map((line, index) => (
+            <DiffLineRow key={`${index}-${line.kind}-${line.leftLine ?? 'x'}-${line.rightLine ?? 'x'}`} line={line} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DiffLineRow({ line }: { line: DiffLine }) {
+  const rowCls =
+    line.kind === 'added'
+      ? 'bg-success/10 text-success'
+      : line.kind === 'removed'
+        ? 'bg-danger/10 text-danger'
+        : 'text-muted';
+  const tokenHighlightCls =
+    line.kind === 'added' ? 'rounded bg-success/30 px-0.5 text-success' : 'rounded bg-danger/30 px-0.5 text-danger';
+  const marker = line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' ';
+
+  return (
+    <div className={`grid grid-cols-[44px_44px_24px_minmax(0,1fr)] border-b border-line/60 px-2 py-1 last:border-b-0 ${rowCls}`}>
+      <span className="pr-2 text-right text-[11px] text-faint tabular-nums select-none">{line.leftLine ?? ''}</span>
+
+      <span className="pr-2 text-right text-[11px] text-faint tabular-nums select-none">{line.rightLine ?? ''}</span>
+
+      <span className="text-center font-semibold select-none">{marker}</span>
+
+      <span className="break-words whitespace-pre-wrap">
+        {line.tokens
+          ? line.tokens.map((token, idx) =>
+              token.changed ? (
+                <span key={idx} className={tokenHighlightCls}>
+                  {token.text}
+                </span>
+              ) : (
+                <span key={idx}>{token.text}</span>
+              ),
+            )
+          : line.text}
+      </span>
+    </div>
+  );
+}
+
 export function Compare() {
   const [fa, setFa] = useState<File>();
   const [fb, setFb] = useState<File>();
   const [docs, setDocs] = useState<[Awaited<ReturnType<typeof openPdf>>, Awaited<ReturnType<typeof openPdf>>]>();
+  const [mode, setMode] = useState<CompareMode>('visual');
   const [page, setPage] = useState(1);
   const [res, setRes] = useState<Awaited<ReturnType<typeof diffPage>>>();
+  const [textDiff, setTextDiff] = useState<PageTextDiff>();
+  const [textFilter, setTextFilter] = useState<TextDiffFilter>('all');
+  const [changedPages, setChangedPages] = useState<number[]>();
+  const [scanningPages, setScanningPages] = useState(false);
   const [error, setError] = useState<string>();
-  useEffect(() => { if (!fa || !fb) return; Promise.all([readBytes(fa).then(openPdf), readBytes(fb).then(openPdf)]).then((d) => { setDocs(d); setPage(1); }).catch(() => setError('One of the files couldn’t be opened.')); }, [fa, fb]);
-  useEffect(() => { if (docs) { setRes(undefined); diffPage(docs[0], docs[1], page).then(setRes); } }, [docs, page]);
-  const slot = (label: string, f: File | undefined, set: (f?: File) => void) => f ? <FileChip file={f} onRemove={() => { set(undefined); setDocs(undefined); }} /> : <Dropzone onFiles={([x]) => set(x)} label={`Drop the ${label}`} />;
+
   const pages = docs ? Math.max(docs[0].numPages, docs[1].numPages) : 0;
+
+  const handleScanAllPages = async () => {
+    if (!docs) return;
+    setScanningPages(true);
+    try {
+      const changed = await scanChangedTextPages(docs[0], docs[1]);
+      setChangedPages(changed);
+    } finally {
+      setScanningPages(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!fa || !fb) return;
+    setError(undefined);
+    setChangedPages(undefined);
+    Promise.all([readBytes(fa).then(openPdf), readBytes(fb).then(openPdf)])
+      .then((d) => {
+        setDocs(d);
+        setPage(1);
+      })
+      .catch(() => setError('One of the files couldn’t be opened.'));
+  }, [fa, fb]);
+
+  useEffect(() => {
+    if (!docs || mode !== 'visual') return;
+    let alive = true;
+    setRes(undefined);
+    void diffPage(docs[0], docs[1], page).then((result) => {
+      if (alive) setRes(result);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [docs, page, mode]);
+
+  useEffect(() => {
+    if (!docs || mode !== 'text') return;
+    let alive = true;
+    setTextDiff(undefined);
+    void comparePageText(docs[0], docs[1], page).then((result) => {
+      if (alive) setTextDiff(result);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [docs, page, mode]);
+
+  useEffect(() => {
+    if (!docs || mode !== 'text' || changedPages !== undefined || pages > 25) return;
+    let alive = true;
+    setScanningPages(true);
+    void scanChangedTextPages(docs[0], docs[1])
+      .then((changed) => {
+        if (alive) setChangedPages(changed);
+      })
+      .finally(() => {
+        if (alive) setScanningPages(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [docs, mode, changedPages, pages]);
+
+  const slot = (label: string, f: File | undefined, set: (f?: File) => void) =>
+    f ? (
+      <FileChip
+        file={f}
+        onRemove={() => {
+          set(undefined);
+          setDocs(undefined);
+          setRes(undefined);
+          setTextDiff(undefined);
+          setChangedPages(undefined);
+        }}
+      />
+    ) : (
+      <Dropzone onFiles={([x]) => set(x)} label={`Drop the ${label}`} />
+    );
+
   return (
-    <div>
-      <div className="grid gap-4 md:grid-cols-2">{slot('original', fa, setFa)}{slot('changed version', fb, setFb)}</div>
+    <section>
+      <div className="grid gap-4 md:grid-cols-2">
+        {slot('original', fa, setFa)}
+        {slot('changed version', fb, setFb)}
+      </div>
+
       <ErrorNote error={error} />
+
       {docs && (
         <div className="mt-6">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[13px]">
-            <span className={res && res.pct > 0.0005 ? 'text-rose-400' : 'text-emerald-400'}>{res ? (res.pct > 0.0005 ? `${(res.pct * 100).toFixed(2)}% of this page changed` : 'No visible differences on this page') : 'Comparing…'}{docs[0].numPages !== docs[1].numPages && <span className="text-amber-400"> · page counts differ ({docs[0].numPages} vs {docs[1].numPages})</span>}</span>
-            <span className="flex items-center gap-1">
-              <button aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"><ChevronLeft className="size-4" /></button>
-              <span className="tabular-nums">Page {page} / {pages}</span>
-              <button aria-label="Next page" disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"><ChevronRight className="size-4" /></button>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-[13px]">
+            <Segmented
+              id="compare-mode"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'visual', label: 'Visual Diff' },
+                { value: 'text', label: 'Text Diff' },
+              ]}
+            />
+
+            {mode === 'visual' && (
+              <span className={res && res.pct > 0.0005 ? 'text-danger' : 'text-success'}>
+                {res
+                  ? res.pct > 0.0005
+                    ? `${(res.pct * 100).toFixed(2)}% of this page changed`
+                    : 'No visible differences on this page'
+                  : 'Comparing…'}
+              </span>
+            )}
+
+            {docs[0].numPages !== docs[1].numPages && (
+              <span className="text-warning">
+                Page counts differ ({docs[0].numPages} vs {docs[1].numPages})
+              </span>
+            )}
+
+            <span className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Previous page"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => p - 1)}
+                className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+
+              <span className="tabular-nums">
+                Page {page} / {pages}
+              </span>
+
+              <button
+                type="button"
+                aria-label="Next page"
+                disabled={page >= pages}
+                onClick={() => setPage((p) => p + 1)}
+                className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"
+              >
+                <ChevronRight className="size-4" />
+              </button>
             </span>
           </div>
-          {res && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-4 md:grid-cols-3">
-            {([['Original', res.a], ['Changed', res.b], ['Differences', res.url]] as const).map(([t, u]) => (
-              <figure key={t}><figcaption className="mb-1.5 text-[12px] text-faint">{t}</figcaption>
-                {u ? <img src={u} alt={`${t}, page ${page}`} className="w-full rounded-lg bg-white" /> : <div className="grid aspect-[3/4] place-items-center rounded-lg border border-dashed border-line text-[13px] text-faint">No page</div>}</figure>))}
-          </motion.div>}
+
+          {mode === 'visual' ? (
+            res && (
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-4 md:grid-cols-3">
+                {([['Original', res.a], ['Changed', res.b], ['Differences', res.url]] as const).map(([t, u]) => (
+                  <figure key={t}>
+                    <figcaption className="mb-1.5 text-[12px] text-faint">{t}</figcaption>
+
+                    {u ? (
+                      <img src={u} alt={`${t}, page ${page}`} className="w-full rounded-lg bg-white" />
+                    ) : (
+                      <div className="grid aspect-[3/4] place-items-center rounded-lg border border-dashed border-line text-[13px] text-faint">
+                        No page
+                      </div>
+                    )}
+                  </figure>
+                ))}
+              </motion.div>
+            )
+          ) : (
+            <TextDiffView
+              diff={textDiff}
+              filter={textFilter}
+              changedPages={changedPages}
+              scanningPages={scanningPages}
+              totalPages={pages}
+              currentPage={page}
+              onChangeFilter={setTextFilter}
+              onJumpPage={setPage}
+              onScanPages={() => void handleScanAllPages()}
+            />
+          )}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 

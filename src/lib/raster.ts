@@ -1,13 +1,16 @@
 // Browser-side page rasterising and word positions (pdf.js + canvas + Tesseract).
-import { PDFDocument } from '@cantoo/pdf-lib';
+import { PDFDocument, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState } from '@cantoo/pdf-lib';
 import { createWorker } from 'tesseract.js';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { renderPage } from './pdf';
+import { OPS, type PDFDocumentProxy } from 'pdfjs-dist';
+import { imageCoverage } from './redactionCheck';
+import { openPdf, readBytes, renderPage, toCanvas } from './pdf';
+import { packBits, type Img } from './filters';
 import type { Word } from './pii';
 
 /** Self-hosted Tesseract (the CSP allows no third-party scripts or data). */
-export function ocrWorker(logger?: (m: { status: string; progress: number }) => void) {
-  return createWorker('eng', 1, {
+export function ocrWorker(logger?: (m: { status: string; progress: number }) => void, langs: string[] = ['eng']) {
+  return createWorker(langs, 1, {
+    cacheMethod: 'none', // the files are static assets the browser caches itself; don't also keep an unzipped copy in IndexedDB
     workerPath: `${location.origin}/vendor/tesseract/worker.min.js`,
     corePath: `${location.origin}/vendor/tesseract/core`,
     langPath: `${location.origin}/vendor/tesseract/lang`,
@@ -65,6 +68,16 @@ export async function textWords(doc: PDFDocumentProxy, n: number): Promise<Word[
   return out;
 }
 
+/** Images covering more than this share of a page may hold text the text layer does not have. */
+const OCR_IMAGE_SHARE = 0.25;
+
+/** True when a page needs OCR before PII checks: almost no text, or a large image (a scanned body under a typed header). */
+export async function pageNeedsOcr(doc: PDFDocumentProxy, n: number, textWordCount: number): Promise<boolean> {
+  if (textWordCount < 3) return true;
+  const page = await doc.getPage(n);
+  return imageCoverage(await page.getOperatorList(), OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 })) > OCR_IMAGE_SHARE;
+}
+
 /** Words from OCR of the rendered page (for scans), same fraction units. */
 export async function ocrWords(doc: PDFDocumentProxy, n: number, worker: Awaited<ReturnType<typeof ocrWorker>>): Promise<Word[]> {
   const c = await renderPage(doc, n, { scale: 2.5 });
@@ -74,4 +87,65 @@ export async function ocrWords(doc: PDFDocumentProxy, n: number, worker: Awaited
   return ((data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))) as TW[])
     .filter((w) => w.confidence > 30 && w.text.trim())
     .map((w) => ({ text: w.text, x: w.bbox.x0 / W, y: w.bbox.y0 / H, w: (w.bbox.x1 - w.bbox.x0) / W, h: (w.bbox.y1 - w.bbox.y0) / H }));
+}
+
+/** A page to rasterise: its size in PDF points and a renderer at any DPI. */
+export interface SrcPage { w: number; h: number; render: (dpi: number) => Promise<HTMLCanvasElement> }
+
+/** The pages of PDFs, Word files (.docx) and images (one page each), in the order given. */
+export async function loadPages(files: File[]): Promise<SrcPage[]> {
+  const pages: SrcPage[] = [];
+  for (const f of files) {
+    if (f.type.startsWith('image/')) {
+      const bmp = await createImageBitmap(f);
+      const w = 595.28, h = (w * bmp.height) / bmp.width; // shortcut: an image becomes an A4-wide page whatever its own DPI
+      pages.push({ w, h, render: async (dpi) => {
+        const c = document.createElement('canvas'), x = c.getContext('2d')!;
+        c.width = Math.round((w / 72) * dpi); c.height = Math.round((h / 72) * dpi);
+        x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+        return c;
+      } });
+      continue;
+    }
+    // Word goes through the existing DOCX typesetter; loaded on demand so other tools don't pay for mammoth
+    const bytes = /\.docx$/i.test(f.name) ? await (await import('./officeToPdf')).wordToPdf(await readBytes(f)) : await readBytes(f);
+    const doc = await openPdf(bytes);
+    for (let n = 1; n <= doc.numPages; n++) {
+      const vp = (await doc.getPage(n)).getViewport({ scale: 1 });
+      pages.push({ w: vp.width, h: vp.height, render: (dpi) => renderPage(doc, n, { scale: dpi / 72 }) });
+    }
+  }
+  return pages;
+}
+
+/** Add `img` as a full page of w x h points: a JPEG at `quality`, or a compact 1-bit image when `binary` (pure black and white). */
+export async function addImagePage(out: PDFDocument, img: Img, w: number, h: number, quality: number, binary = false) {
+  const page = out.addPage([w, h]);
+  if (binary) {
+    const stream = out.context.flateStream(packBits(img), { Type: 'XObject', Subtype: 'Image', Width: img.width, Height: img.height, ColorSpace: 'DeviceGray', BitsPerComponent: 1 });
+    const name = page.node.newXObject('Im', out.context.register(stream));
+    page.pushOperators(pushGraphicsState(), concatTransformationMatrix(w, 0, 0, h, 0, 0), drawObject(name), popGraphicsState());
+    return;
+  }
+  const c = toCanvas(img);
+  const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', quality));
+  c.width = c.height = 0;
+  page.drawImage(await out.embedJpg(new Uint8Array(await blob.arrayBuffer())), { x: 0, y: 0, width: w, height: h });
+}
+
+/** Script of a scanned page ("Latin", "Tamil", "Han"...) from Tesseract's orientation and script detection, or undefined when unsure. */
+export async function detectPageScript(doc: PDFDocumentProxy, n: number): Promise<string | undefined> {
+  const worker = await createWorker('osd', 0, {
+    cacheMethod: 'none',
+    workerPath: `${location.origin}/vendor/tesseract/worker.min.js`,
+    corePath: `${location.origin}/vendor/tesseract/core`,
+    langPath: `${location.origin}/vendor/tesseract/lang`,
+    logger: () => undefined,
+  });
+  try {
+    const c = await renderPage(doc, n, { scale: 1.5 });
+    const { data } = await worker.detect(c);
+    c.width = c.height = 0;
+    return data?.script && (data.script_confidence ?? 0) > 1 ? data.script : undefined;
+  } finally { await worker.terminate(); }
 }

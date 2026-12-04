@@ -43,3 +43,30 @@ export function findPii(words: Word[], kinds: PiiKind[] = RULES.map((r) => r.kin
   }
   return hits;
 }
+
+const norm = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+const touch = (a: Word, b: Word) => Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x) && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y);
+
+/**
+ * PII hits from the PDF's text layer and from OCR of the page image, each searched in its own reading order so a
+ * hostile text layer cannot split or alter what OCR reads. Only overlapping hits of the same kind and text are
+ * merged (so a decoy cannot relabel what OCR found), into the union of their
+ * boxes (a box is never dropped, so the redaction covers whichever source is larger).
+ */
+export function findPiiBoth(text: Word[], ocr: Word[], kinds?: PiiKind[]): Hit[] {
+  const out: Hit[] = [];
+  for (const h of [...findPii(text, kinds), ...findPii(ocr, kinds)]) {
+    const keep = out.find((o) => o.kind === h.kind && norm(o.text) === norm(h.text) && o.boxes.some((a) => h.boxes.some((b) => touch(a, b))));
+    if (!keep) { out.push({ ...h, boxes: [...h.boxes] }); continue; }
+    keep.boxes.push(...h.boxes);
+    // fuse touching boxes into their union until none touch
+    for (let i = 0; i < keep.boxes.length; i++) for (let j = keep.boxes.length - 1; j > i; j--) {
+      const a = keep.boxes[i], b = keep.boxes[j];
+      if (!touch(a, b)) continue;
+      const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+      keep.boxes[i] = { text: a.text, x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+      keep.boxes.splice(j, 1); i = -1; break;
+    }
+  }
+  return out;
+}

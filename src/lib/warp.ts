@@ -47,29 +47,3 @@ export function warp(src: { data: Uint8ClampedArray; width: number; height: numb
   }
   return out;
 }
-
-/** Document clean-up: greyscale, or a "scanned" look that whitens paper and deepens ink (per-tile normalisation). */
-export function enhance(px: Uint8ClampedArray<ArrayBuffer>, W: number, H: number, mode: 'color' | 'gray' | 'doc') {
-  if (mode === 'color') return px;
-  const g = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
-  if (mode === 'doc') {
-    // estimate the paper brightness on a coarse grid, then divide it out (removes shadows and uneven light)
-    const T = 48, gw = Math.ceil(W / T), gh = Math.ceil(H / T), bg = new Float32Array(gw * gh);
-    for (let ty = 0; ty < gh; ty++) for (let tx = 0; tx < gw; tx++) {
-      const vals: number[] = [];
-      for (let y = ty * T; y < Math.min(H, ty * T + T); y += 3) for (let x = tx * T; x < Math.min(W, tx * T + T); x += 3) vals.push(g[y * W + x]);
-      vals.sort((a, b) => a - b); bg[ty * gw + tx] = Math.max(40, vals[Math.floor(vals.length * 0.9)]);
-    }
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      // background samples sit at tile centres
-      const fx = Math.min(gw - 1, Math.max(0, x / T - 0.5)), fy = Math.min(gh - 1, Math.max(0, y / T - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1);
-      const ax = fx - x0, ay = fy - y0;
-      const b = (bg[y0 * gw + x0] * (1 - ax) + bg[y0 * gw + x1] * ax) * (1 - ay) + (bg[y1 * gw + x0] * (1 - ax) + bg[y1 * gw + x1] * ax) * ay;
-      const v = g[y * W + x] / b; // 1 = as bright as the local paper
-      g[y * W + x] = 255 * Math.min(1, Math.max(0, (v - 0.45) / 0.43)); // paper (>= 88% of local) -> white, ink -> dark
-    }
-  }
-  for (let i = 0; i < W * H; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = g[i]; }
-  return px;
-}

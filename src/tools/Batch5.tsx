@@ -1,7 +1,7 @@
 import { Reorder } from 'motion/react';
 import { GripVertical, Plus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Button, Done, Dropzone, ErrorNote, Field, FileChip, inputCls } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, Field, FileChip, Select, inputCls } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes } from '../lib/pdf';
 import { STEP_LABEL, fillFields, readFields, runWorkflow, type FormField, type Step } from '../lib/ops3';
@@ -26,23 +26,21 @@ export function FillForm() {
   return (
     <div>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={() => { reset(); setDone(undefined); }} />
-      {fields && fields.length === 0 && <p className="mt-6 text-muted">This PDF has no fillable fields. To type onto any page, use <a className="text-ink underline" href="/tools/edit-pdf">Edit PDF</a>.</p>}
+      {fields && fields.length === 0 && <p className="mt-6 text-muted">This PDF has no fillable fields. To type onto any page, use <a className="text-fg underline" href="/tools/edit-pdf">Edit PDF</a>.</p>}
       {fields && fields.length > 0 && (
         <div className="mt-6 max-w-[640px] space-y-4 rounded-2xl border border-line bg-surface p-5">
           <p className="text-[13px] text-muted">{fields.length} field{fields.length > 1 ? 's' : ''} found</p>
           {fields.map((f) => (
             <Field key={f.name} label={pretty(f.name) + (f.readOnly ? ' (read-only)' : '')}>
               {f.kind === 'text' && (f.multiline
-                ? <textarea disabled={f.readOnly} value={String(values[f.name] ?? '')} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} rows={3} className={inputCls} />
-                : <input disabled={f.readOnly} value={String(values[f.name] ?? '')} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} className={inputCls} />)}
-              {f.kind === 'check' && <input type="checkbox" disabled={f.readOnly} checked={!!values[f.name]} onChange={(e) => setValues({ ...values, [f.name]: e.target.checked })} className="size-5 accent-[var(--accent)]" />}
+                ? <textarea dir="auto" disabled={f.readOnly} value={String(values[f.name] ?? '')} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} rows={3} className={inputCls} />
+                : <input dir="auto" disabled={f.readOnly} value={String(values[f.name] ?? '')} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} className={inputCls} />)}
+              {f.kind === 'check' && <Checkbox disabled={f.readOnly} checked={!!values[f.name]} onChange={(v) => setValues({ ...values, [f.name]: v })} />}
               {(f.kind === 'choice' || f.kind === 'radio') && (
-                <select disabled={f.readOnly} value={String(values[f.name] ?? '')} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} className={inputCls}>
-                  <option value="">—</option>{f.options?.map((o) => <option key={o}>{o}</option>)}
-                </select>)}
+                <Select disabled={f.readOnly} value={String(values[f.name] ?? '')} onChange={(v) => setValues({ ...values, [f.name]: v })} options={[{ value: '', label: '—' }, ...(f.options ?? []).map((o) => ({ value: o, label: o }))]} />)}
             </Field>
           ))}
-          <label className="flex items-center gap-2.5 text-[14px] text-muted"><input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} className="size-4 accent-[var(--accent)]" />Lock answers (flatten) so every viewer shows them</label>
+          <Checkbox checked={lock} onChange={setLock}>Lock answers (flatten) so every viewer shows them</Checkbox>
           <Button onClick={save} className="w-full">Save filled PDF</Button>
         </div>
       )}
@@ -62,12 +60,12 @@ const DEFAULTS: Record<Step['kind'], Step> = {
 };
 
 function StepFields({ s, set }: { s: Step; set: (s: Step) => void }) {
-  const inp = (v: string, on: (v: string) => void, ph: string, w = 'flex-1') => <input value={v} onChange={(e) => on(e.target.value)} placeholder={ph} aria-label={ph} className={`${inputCls} ${w} py-1.5`} />;
+  const inp = (v: string, on: (v: string) => void, ph: string, w = 'flex-1') => <input dir="auto" value={v} onChange={(e) => on(e.target.value)} placeholder={ph} aria-label={ph} className={`${inputCls} ${w} py-1.5`} />;
   switch (s.kind) {
-    case 'rotate': return <select value={s.degrees} onChange={(e) => set({ ...s, degrees: +e.target.value as 90 })} className={`${inputCls} w-28 py-1.5`}>{[90, 180, 270].map((d) => <option key={d} value={d}>{d}°</option>)}</select>;
+    case 'rotate': return <Select size="sm" className="w-28" value={s.degrees} onChange={(degrees) => set({ ...s, degrees: degrees as 90 })} options={[90, 180, 270].map((d) => ({ value: d, label: `${d}°` }))} />;
     case 'watermark': return inp(s.text, (text) => set({ ...s, text }), 'Watermark text');
     case 'numbers': return inp(s.format, (format) => set({ ...s, format }), 'Format, e.g. Page {n} of {total}');
-    case 'header': return <>{inp(s.left, (left) => set({ ...s, left }), 'Left')}{inp(s.right, (right) => set({ ...s, right }), 'Right')}<label className="flex items-center gap-1.5 text-[12px] text-muted"><input type="checkbox" checked={s.footer} onChange={(e) => set({ ...s, footer: e.target.checked })} />footer</label></>;
+    case 'header': return <>{inp(s.left, (left) => set({ ...s, left }), 'Left')}{inp(s.right, (right) => set({ ...s, right }), 'Right')}<Checkbox checked={s.footer} onChange={(footer) => set({ ...s, footer })}>footer</Checkbox></>;
     case 'bates': return inp(s.prefix, (prefix) => set({ ...s, prefix: prefix.toUpperCase() }), 'Prefix', 'w-28');
     case 'protect': return <input type="password" value={s.password} onChange={(e) => set({ ...s, password: e.target.value })} placeholder="Password" aria-label="Password" autoComplete="new-password" className={`${inputCls} flex-1 py-1.5`} />;
     default: return <span className="text-[12px] text-faint">No options</span>;
@@ -102,7 +100,7 @@ export function Workflow() {
               <span className="grid size-6 place-items-center rounded-full bg-surface-2 text-[11px] tabular-nums">{i + 1}</span>
               <span className="w-36 text-[13.5px] font-medium">{STEP_LABEL[r.step.kind]}</span>
               <StepFields s={r.step} set={(step) => setRows((all) => all.map((x) => (x.id === r.id ? { ...x, step } : x)))} />
-              <button aria-label={`Remove ${STEP_LABEL[r.step.kind]}`} onClick={() => setRows((all) => all.filter((x) => x.id !== r.id))} className="ml-auto rounded-lg p-1 text-faint hover:text-rose-400"><X className="size-4" /></button>
+              <button aria-label={`Remove ${STEP_LABEL[r.step.kind]}`} onClick={() => setRows((all) => all.filter((x) => x.id !== r.id))} className="ml-auto rounded-lg p-1 text-faint hover:text-danger"><X className="size-4" /></button>
             </Reorder.Item>
           ))}
         </Reorder.Group>
@@ -112,7 +110,7 @@ export function Workflow() {
           ))}
         </div>
         <Button busy={at !== undefined} disabled={!rows.length || missingPw} onClick={run} className="w-full">{at !== undefined ? `Running step ${at + 1} of ${rows.length}…` : `Run ${rows.length} step${rows.length === 1 ? '' : 's'}`}</Button>
-        {missingPw && <p className="text-[12px] text-amber-400">Set a password (4+ characters) for the protect step.</p>}
+        {missingPw && <p className="text-[12px] text-warning">Set a password (4+ characters) for the protect step.</p>}
       </div>
       <ErrorNote error={error} />
       <Done show={!!done} title="Workflow done — downloading" detail={done} onAgain={() => { reset(); setDone(undefined); }} />

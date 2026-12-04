@@ -5,13 +5,12 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 /** Open a PDF for rendering. pdf.js 5 has no eval path (CVE-2024-4367 class), and the CSP forbids 'unsafe-eval' anyway. */
-export function openPdf(data: ArrayBuffer | Uint8Array, password?: string): Promise<PDFDocumentProxy> {
+export function openPdf(data: ArrayBuffer | Uint8Array, password?: string, opts: { fontExtraProperties?: boolean } = {}): Promise<PDFDocumentProxy> {
   // pdf.js transfers (detaches) the buffer it is given: hand it a copy so callers keep theirs
   const bytes = data instanceof Uint8Array ? data.slice() : new Uint8Array(data.slice(0));
-  return pdfjs.getDocument({ data: bytes, password }).promise;
+  return pdfjs.getDocument({ data: bytes, password, ...opts }).promise;
 }
 
-export const PasswordError = pdfjs.PasswordResponses;
 
 /** Render one page (1-based) to a canvas whose width is about `width` CSS px (times devicePixelRatio). */
 export async function renderPage(doc: PDFDocumentProxy, pageNo: number, opts: { width?: number; scale?: number; rotation?: number } = {}) {
@@ -28,6 +27,15 @@ export async function renderPage(doc: PDFDocumentProxy, pageNo: number, opts: { 
   await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
   page.cleanup();
   return canvas;
+}
+
+/** RGBA pixels of a canvas, and back. */
+export const pixels = (c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+export function toCanvas(img: { data: Uint8ClampedArray; width: number; height: number }) {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  c.getContext('2d')!.putImageData(new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, img.width, img.height), 0, 0);
+  return c;
 }
 
 export const readBytes = (file: File) => file.arrayBuffer().then((b) => new Uint8Array(b));

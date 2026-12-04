@@ -1,6 +1,7 @@
 // Text → PDF layout: blocks of styled runs, word-wrapped onto A4 with real (selectable) text. No DOM.
 import { PDFDocument, PDFFont, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import { unsupportedChars } from './ops.ts';
+import { isRtlText, loadBank, visualOrder, wordDir, type Bank, type Dir, type Manifest } from './composeFonts.ts';
 
 export type Style = 'reg' | 'bold' | 'italic' | 'mono';
 export interface Run { text: string; style: Style }
@@ -84,10 +85,25 @@ export const textBlocks = (txt: string): Block[] => [{ kind: 'code', text: txt.r
 interface Fonts { reg: PDFFont; bold: PDFFont; italic: PDFFont; mono: PDFFont }
 const SIZES = { h1: 22, h2: 17, h3: 14, p: 11, quote: 11, li: 11, code: 9.5, table: 9 } as const;
 
-export async function render(blocks: Block[], o: { title?: string; landscape?: boolean; mono?: boolean } = {}) {
+/** Where per-script fonts come from: the self-hosted Noto files in the browser; tests pass their own loader. */
+export interface FontSource { manifest: Manifest; load: (file: string) => Promise<Uint8Array> }
+const siteFonts = async (): Promise<FontSource> => ({
+  manifest: await (await fetch('/vendor/fonts/noto/manifest.json')).json(),
+  load: async (f) => new Uint8Array(await (await fetch(`/vendor/fonts/noto/${f}`)).arrayBuffer()),
+});
+
+const blockText = (b: Block): string => b.kind === 'hr' ? '' : b.kind === 'code' ? b.text : b.kind === 'table' ? b.rows.flat().join('\n') : b.runs.map((r) => r.text).join('') + (b.kind === 'li' ? b.marker : '');
+
+export async function render(blocks: Block[], o: { title?: string; landscape?: boolean; mono?: boolean; fonts?: FontSource } = {}) {
   const doc = await PDFDocument.create();
   if (o.title) doc.setTitle(o.title);
-  const F: Fonts = {
+  // Text the standard fonts can't draw (Tamil, Arabic, CJK, Cyrillic...) switches the whole document to per-script Noto Sans.
+  const all = blocks.map(blockText).join('\n');
+  let bank: Bank | undefined;
+  if (unsupportedChars(all).length) {
+    try { const src = o.fonts ?? await siteFonts(); bank = await loadBank(doc, all, src.manifest, src.load); } catch { bank = undefined; } // falls back to "?" for unsupported characters
+  }
+  const F: Fonts = bank ? { reg: bank.latin, bold: bank.latin, italic: bank.latin, mono: bank.latin } : {
     reg: await doc.embedFont(o.mono ? StandardFonts.Courier : StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold),
     italic: await doc.embedFont(StandardFonts.HelveticaOblique), mono: await doc.embedFont(StandardFonts.Courier),
   };
@@ -97,21 +113,35 @@ export async function render(blocks: Block[], o: { title?: string; landscape?: b
   const ensure = (h: number) => { if (y - h < M) { page = doc.addPage([W, H]); y = H - M; } };
   const ink = rgb(0.11, 0.12, 0.14), muted = rgb(0.42, 0.44, 0.48);
 
-  /** Word-wrap styled runs into lines of [run, x] pieces. */
-  const wrap = (runs: Run[], size: number, maxW: number, base: Style = 'reg') => {
-    const lines: { text: string; font: PDFFont; x: number }[][] = [[]];
-    let x = 0;
+  /** Pieces of one word, each in a single font: per-script faces with the Noto bank, else the style's standard font. */
+  const parts = (word: string, font: PDFFont) => (bank ? bank.split(word) : [{ text: safe(word), font }]);
+  const widthOf = (text: string, size: number) => parts(text, F.reg).reduce((n, p) => n + p.font.widthOfTextAtSize(p.text, size), 0);
+  type Word = { parts: { text: string; font: PDFFont }[]; w: number; dir: Dir; gap: boolean };
+  /** Word-wrap styled runs into lines of [piece, x] entries; an RTL paragraph (Arabic, Hebrew) is mirrored and right-aligned. */
+  const wrap = (runs: Run[], size: number, maxW: number, base: Style = 'reg', rtl = isRtlText(runs.map((r) => r.text).join(''))) => {
+    const rows: Word[][] = [[]];
+    let x = 0, gap = false;
     for (const r of runs) {
       const font = F[r.style === 'reg' ? base : r.style];
-      for (const word of safe(r.text).split(/(\s+)/)) {
+      for (const word of r.text.replace(/\t/g, '    ').split(/(\s+)/)) {
         if (!word) continue;
-        const w = font.widthOfTextAtSize(word, size);
-        if (/^\s+$/.test(word)) { if (x > 0) x += font.widthOfTextAtSize(' ', size); continue; }
-        if (x + w > maxW && x > 0) { lines.push([]); x = 0; }
-        lines[lines.length - 1].push({ text: word, font, x }); x += w;
+        if (/^\s+$/.test(word)) { gap = true; if (x > 0) x += font.widthOfTextAtSize(' ', size); continue; }
+        const ps = parts(word, font);
+        const w = ps.reduce((n, p) => n + p.font.widthOfTextAtSize(p.text, size), 0);
+        if (x + w > maxW && x > 0) { rows.push([]); x = 0; gap = false; }
+        rows[rows.length - 1].push({ parts: ps, w, dir: wordDir(word), gap: gap && x > 0 });
+        x += w; gap = false;
       }
     }
-    return lines;
+    return rows.map((row) => {
+      const sp = F.reg.widthOfTextAtSize(' ', size);
+      const ordered = bank ? visualOrder(row, rtl) : row;
+      const total = ordered.reduce((n, w, i) => n + w.w + (i && w.gap ? sp : 0), 0);
+      let px = rtl && bank ? Math.max(0, maxW - total) : 0;
+      const out: { text: string; font: PDFFont; x: number }[] = [];
+      ordered.forEach((w, i) => { if (i && (rtl ? ordered[i - 1].gap : w.gap)) px += sp; for (const p of w.parts) { out.push({ text: p.text, font: p.font, x: px }); px += p.font.widthOfTextAtSize(p.text, size); } });
+      return out;
+    });
   };
   const drawLines = (lines: ReturnType<typeof wrap>, size: number, x0: number, lead: number, color = ink) => {
     for (const line of lines) { ensure(lead); y -= lead; for (const p of line) page.drawText(p.text, { x: x0 + p.x, y, size, font: p.font, color }); }
@@ -121,16 +151,25 @@ export async function render(blocks: Block[], o: { title?: string; landscape?: b
     if (b.kind === 'hr') { ensure(18); y -= 9; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.6, color: muted }); y -= 9; continue; }
     if (b.kind === 'code') {
       const size = SIZES.code, lead = size * 1.45;
-      const src = safe(b.text).split('\n');
-      const maxChars = Math.floor((width - 16) / F.mono.widthOfTextAtSize('M', size));
-      const lines = src.flatMap((l) => (l.length ? (l.match(new RegExp(`.{1,${maxChars}}`, 'g')) ?? ['']) : ['']));
       y -= 6;
-      for (const l of lines) { ensure(lead); y -= lead; page.drawRectangle({ x: M, y: y - 4, width, height: lead, color: rgb(0.95, 0.955, 0.965) }); page.drawText(l, { x: M + 8, y, size, font: F.mono, color: ink }); }
+      const bg = () => page.drawRectangle({ x: M, y: y - 4, width, height: lead, color: rgb(0.95, 0.955, 0.965) });
+      if (bank) { // proportional per-script faces: wrap on words, keep each line's indentation
+        for (const l of b.text.split('\n')) {
+          const indent = (l.match(/^ */)?.[0].length ?? 0) * F.reg.widthOfTextAtSize(' ', size);
+          const lines = l.trim() ? wrap([{ text: l.trimStart(), style: 'reg' }], size, width - 16 - indent) : [[]];
+          for (const line of lines) { ensure(lead); y -= lead; bg(); for (const p of line) page.drawText(p.text, { x: M + 8 + indent + p.x, y, size, font: p.font, color: ink }); }
+        }
+      } else {
+        const src = safe(b.text).split('\n');
+        const maxChars = Math.floor((width - 16) / F.mono.widthOfTextAtSize('M', size));
+        const lines = src.flatMap((l) => (l.length ? (l.match(new RegExp(`.{1,${maxChars}}`, 'g')) ?? ['']) : ['']));
+        for (const l of lines) { ensure(lead); y -= lead; bg(); page.drawText(l, { x: M + 8, y, size, font: F.mono, color: ink }); }
+      }
       y -= 10; continue;
     }
     if (b.kind === 'table') {
       const size = SIZES.table, lead = size * 1.6, cols = Math.max(...b.rows.map((r) => r.length));
-      const natural = Array.from({ length: cols }, (_, c) => Math.max(30, ...b.rows.map((r) => F.reg.widthOfTextAtSize(safe(r[c] ?? ''), size) + 12)));
+      const natural = Array.from({ length: cols }, (_, c) => Math.max(30, ...b.rows.map((r) => widthOf(r[c] ?? '', size) + 12)));
       const scale = Math.min(1, width / natural.reduce((a, v) => a + v, 0));
       const cw = natural.map((v) => v * scale);
       const drawRow = (r: string[], head: boolean, zebra: boolean): void => {

@@ -39,16 +39,16 @@ export function PageGrid({ doc, count, selected, onToggle, rotation, dim, badge 
           <motion.button
             key={n} type="button" onClick={(e) => onToggle?.(n, e)} aria-pressed={on} aria-label={`Page ${n}`}
             initial={{ opacity: 0, y: 10 }} animate={{ opacity: dim?.(n) ? 0.35 : 1, y: 0, scale: on ? 0.97 : 1 }}
-            transition={{ duration: 0.35, delay: Math.min(n, 24) * 0.015, ease: [0.16, 1, 0.3, 1] }}
-            className={`group relative rounded-xl p-2 text-left transition-colors ${on ? 'bg-accent/12 ring-2 ring-accent' : 'hover:bg-surface-2'}`}
+            transition={{ duration: 0.35, delay: Math.min(n, 24) * 0.015, ease: [0.23, 1, 0.32, 1] }}
+            className={`group relative rounded-[14px] p-2 text-left transition-colors ${on ? 'bg-mint-wash shadow-[inset_0_0_0_2px_var(--mint-deep)]' : 'hover:bg-surface active:bg-surface-2'}`}
           >
             <Thumb doc={doc} page={n} rotation={rotation?.(n) ?? 0} />
             <span className="mt-2 flex items-center justify-between px-1 text-[12px] text-muted">
-              <span className="tabular-nums">{n}</span>{badge?.(n)}
+              <span className="font-mono tabular-nums">{n}</span>{badge?.(n)}
             </span>
             {on && (
-              <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 600, damping: 22 }}
-                className="absolute top-3 right-3 grid size-6 place-items-center rounded-full bg-accent text-accent-fg shadow-lg">
+              <motion.span initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+                className="absolute top-3 right-3 grid size-6 place-items-center rounded-full bg-mint text-mint-ink shadow-[var(--soft)]">
                 <Check className="size-3.5" strokeWidth={3} />
               </motion.span>
             )}
@@ -101,11 +101,11 @@ export const friendly = (e: unknown) => (/WinAnsi|cannot encode/i.test(String(e)
 
 export function PreviewPane({ url, label = 'Preview · page 1' }: { url?: string; label?: string }) {
   return (
-    <div className="lg:sticky lg:top-6">
-      <p className="mb-2 text-[12px] text-faint">{label}</p>
-      <div className="grid min-h-[300px] place-items-center rounded-2xl border border-line bg-surface-2 p-4">
-        {url ? <motion.img key={url.length} src={url} alt="Preview of the first page" initial={{ opacity: 0.6 }} animate={{ opacity: 1 }} className="max-h-[560px] rounded shadow-[0_10px_40px_-15px_rgb(0_0_0/0.5)]" />
-          : <span className="size-6 animate-pulse rounded-full bg-line-strong" />}
+    <div className="rounded-[20px] bg-surface p-4 sm:p-5">
+      <p className="mb-3 font-mono text-[12px] text-muted">{label}</p>
+      <div className="grid min-h-[320px] place-items-center rounded-[12px] bg-desk p-4 sm:min-h-[460px] sm:p-8">
+        {url ? <motion.img key={url.length} src={url} alt="Preview of the first page" initial={{ opacity: 0.6 }} animate={{ opacity: 1 }} className="max-h-[70vh] rounded-[3px] bg-paper shadow-[0_30px_60px_-30px_#00000059,0_1px_2px_#0000001f]" />
+          : <span className="size-5 animate-pulse rounded-full bg-line-strong" />}
       </div>
     </div>
   );

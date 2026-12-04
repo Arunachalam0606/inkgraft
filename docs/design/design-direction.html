@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>inkgraft design direction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet and exact, like a good office tool that happens to be beautiful. The work is the hero.
+   IDEA: a clean desk under a scanner lamp. White paper, black ink, one mint light that means "this is live".
+   PICTURE: the real editor, text being typed into a PDF, and the scan lamp sweeping a page into its output.
+   COLOUR and TYPE: dealt palette white-mint-tiles (night: its inverse), Host Grotesk 500 + JetBrains Mono. One accent, one grey family.
+   LAYOUT: one idea per screen. Hero = live app frame. Then scan, tools, system, states. Shape lock: actions pills, cards 20, fields 10. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#08110d);--surface:light-dark(#f1f6f3,#101c17);--raised:light-dark(#ffffff,#16241e);
+ --line:light-dark(#e0e9e4,#1f3029);--line-2:light-dark(#c9d6cf,#2c4138);
+ --ink:light-dark(#0d1f17,#eef6f1);--muted:light-dark(#55665e,#93a69c);--faint:light-dark(#83938b,#6a7d73);
+ --pine:light-dark(#0c3b2b,#0b2a1f);--pine-2:light-dark(#124a37,#103626);--on-pine:#eafff3;--on-pine-muted:#9cc6b2;
+ --mint:#a1ffcb;--mint-ink:#0d1f17;--mint-deep:light-dark(#0b8a55,#a1ffcb);--mint-wash:light-dark(#a1ffcb66,#a1ffcb24);
+ --t-pdf:light-dark(#fff0ee,#2a1513);--t-doc:light-dark(#edf3ff,#121c2e);--t-xls:light-dark(#eaf7ef,#10241a);--t-ppt:light-dark(#fff3ea,#2a1a10);
+ --action:light-dark(#0d1f17,#a1ffcb);--action-ink:light-dark(#ffffff,#0d1f17);
+ --paper:#ffffff;--paper-ink:#1d1d1d;
+ --soft:0 1px 2px light-dark(#0000000d,#0000004d),0 24px 48px -24px light-dark(#00000026,#000000aa);
+ --out:cubic-bezier(.23,1,.32,1);--io:cubic-bezier(.65,0,.35,1);
+ --ui:"Host Grotesk",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--ui);overflow-x:clip;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+section{padding:clamp(56px,8vw,112px) 0}
+h1,h2,h3{margin:0;font-weight:500;text-wrap:balance;letter-spacing:-.035em}
+h1{font-size:clamp(42px,6.4vw,88px);line-height:.98;letter-spacing:-.045em}
+h2{font-size:clamp(32px,4vw,52px);line-height:1.04}
+h3{font-size:17px;letter-spacing:-.01em}
+p{margin:0;max-width:62ch}.muted{color:var(--muted)}.sm{font-size:14px}.mono{font-family:var(--mono);font-size:12.5px}
+.lede{font-size:clamp(17px,1.6vw,20px);color:var(--muted);max-width:52ch}
+.sh{display:grid;gap:14px;margin-bottom:clamp(28px,4vw,48px);max-width:760px}
+/* buttons: pills, step on hover, press on click */
+.btn{display:inline-flex;align-items:center;gap:10px;height:48px;padding:0 8px 0 22px;border-radius:99px;border:0;font:500 15px var(--ui);cursor:pointer;background:var(--action);color:var(--action-ink);transition:transform .18s var(--out),background .2s}
+.btn .k{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:color-mix(in oklab,var(--action-ink) 14%,transparent);transition:transform .25s var(--out)}
+.btn:hover{transform:translateY(-1px)}.btn:hover .k{transform:translate(2px,-1px)}.btn:active{transform:scale(.97)}
+.btn.sec{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line-2);padding:0 22px}
+.btn.sm{height:38px;font-size:14px;padding:0 16px}
+button:focus{outline:none}button:focus-visible,a:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--mint-deep)}
+input:focus,textarea:focus{outline:none}
+/* theme switch */
+.top{position:sticky;top:0;z-index:10;backdrop-filter:blur(14px);background:color-mix(in oklab,var(--pine) 86%,transparent);color:var(--on-pine)}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.logo{display:flex;gap:10px;align-items:center;font:600 18px var(--ui);letter-spacing:-.02em}
+.logo i{width:26px;height:26px;border-radius:8px;background:var(--mint);display:grid;place-items:center}
+.theme{display:flex;background:#ffffff14;border-radius:99px;padding:3px}
+.theme button{border:0;background:none;color:var(--on-pine-muted);height:32px;padding:0 14px;border-radius:99px;font:500 13px var(--ui);cursor:pointer;display:flex;gap:6px;align-items:center;transition:background .2s,color .2s}
+.theme button[aria-pressed=true]{background:var(--mint);color:var(--mint-ink)}
+/* hero */
+.hero{padding-top:clamp(40px,6vw,72px);padding-bottom:0;background:linear-gradient(var(--pine) 0 62%,var(--bg) 62%);color:var(--on-pine)}
+.hero .lede,.hero .facts span{color:var(--on-pine-muted)}.hero .mono.muted{color:var(--on-pine-muted)}
+.hero .facts i{background:var(--mint)}
+.hero .btn{background:var(--mint);color:var(--mint-ink)}.hero .btn.sec{background:transparent;color:var(--on-pine);box-shadow:inset 0 0 0 1px #ffffff33}
+.hero .frame{box-shadow:0 40px 90px -30px #00000080,0 0 0 1px #ffffff14}
+.hero-top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:40px;align-items:end;margin-bottom:40px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:18px}.facts span{display:flex;gap:8px;align-items:center;font:500 13px var(--mono);color:var(--muted)}
+.facts i{width:7px;height:7px;border-radius:50%;background:var(--mint-deep)}
+.cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+[data-enter]{animation:enter .9s var(--out) both}[data-enter="2"]{animation-delay:.12s}[data-enter="3"]{animation-delay:.24s}
+@keyframes enter{from{opacity:0;transform:translateY(18px)}}
+/* app frame */
+.frame{border-radius:20px;background:var(--surface);box-shadow:var(--soft);overflow:hidden;border:1px solid var(--line)}
+.bar{height:44px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--raised);font-size:13px}
+.bar .dots{display:flex;gap:6px}.bar .dots i{width:10px;height:10px;border-radius:50%;background:var(--line-2)}
+.bar .tabs{display:flex;gap:4px}.bar .tabs span{padding:5px 10px;border-radius:8px;color:var(--muted)}.bar .tabs .on{background:var(--surface);color:var(--ink)}
+.bar .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.ed{display:grid;grid-template-columns:132px minmax(0,1fr) 272px;min-height:540px}
+.thumbs{padding:14px;display:grid;gap:12px;align-content:start;border-right:1px solid var(--line)}
+.thumbs div{aspect-ratio:1/1.35;background:var(--paper);border-radius:4px;box-shadow:0 1px 2px #0000001a;opacity:.6;transition:opacity .2s}
+.thumbs .on{opacity:1;box-shadow:0 0 0 2px var(--ink)}
+.thumbs div::after{content:"";display:block;margin:14% 14%;height:40%;background:repeating-linear-gradient(#d9d9d9 0 2px,transparent 2px 7px)}
+.canvas{position:relative;display:grid;justify-items:center;padding:56px 16px 28px;background:light-dark(#ececec,#181818)}
+.tools{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:99px;background:var(--raised);box-shadow:var(--soft)}
+.tools span{width:34px;height:30px;border-radius:99px;display:grid;place-items:center;color:var(--muted)}.tools .on{background:var(--ink);color:var(--bg)}
+.page{width:min(100%,440px);background:var(--paper);color:var(--paper-ink);padding:34px 36px;border-radius:3px;box-shadow:0 30px 60px -30px #00000059,0 1px 2px #0000001f;font:13px/1.7 Georgia,"Times New Roman",serif}
+.page .h{font:700 19px/1.2 Georgia,serif;margin-bottom:4px}.page .s{font:11px/1 Georgia,serif;color:#777;margin-bottom:18px}
+.page table{width:100%;border-collapse:collapse;margin:14px 0;font-size:12.5px}.page td{border-bottom:1px solid #e5e5e5;padding:6px 0}.page td:last-child{text-align:right}
+.sel{position:relative;background:var(--mint-wash);box-shadow:0 0 0 1px #11a866;border-radius:1px}
+.sel::before,.sel::after{content:"";position:absolute;width:5px;height:5px;background:#fff;box-shadow:0 0 0 1px #11a866}
+.sel::before{left:-3px;top:-3px}.sel::after{right:-3px;bottom:-3px}
+.caret{display:inline-block;width:1.5px;height:1.05em;background:#1d1d1d;vertical-align:-2px;margin-left:1px;animation:blink 1.05s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.typed{display:inline}
+.insp{border-left:1px solid var(--line);background:var(--raised);padding:16px;display:grid;gap:14px;align-content:start;font-size:13px}
+.lbl{font-size:12px;color:var(--muted);margin-bottom:6px}
+.fld{height:36px;border-radius:10px;background:var(--surface);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--ink)}
+.fld em{font:11px var(--mono);font-style:normal;color:var(--faint)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ok{display:flex;gap:10px;align-items:center;padding:10px;border-radius:12px;background:var(--mint-wash);color:var(--ink);font-size:12.5px}
+.ok b{font-weight:500}
+.segi{display:grid;grid-template-columns:repeat(4,1fr);background:var(--surface);border-radius:10px;padding:3px}
+.segi span{height:28px;display:grid;place-items:center;border-radius:8px;color:var(--muted);font:500 13px var(--ui)}.segi .on{background:var(--raised);color:var(--ink);box-shadow:0 1px 2px #0000001f}
+/* scan moment */
+.scan-grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(24px,4vw,56px);align-items:center}
+.bed{position:relative;border-radius:20px;background:var(--pine);padding:clamp(24px,4vw,48px);display:grid;place-items:center;min-height:520px;overflow:hidden}
+.bed::before{content:"";position:absolute;inset:14px;border-radius:12px;box-shadow:inset 0 0 0 1px #ffffff14;background:linear-gradient(115deg,#ffffff0d,transparent 35%)}
+.sheet{position:relative;width:min(100%,330px);aspect-ratio:1/1.414;background:var(--paper);border-radius:2px;overflow:hidden;box-shadow:0 30px 60px -20px #000}
+.sheet .in,.sheet .out{position:absolute;inset:0;padding:28px 26px;font:9px/1.6 var(--ui);color:#222}
+.sheet b{display:block;font:600 13px var(--ui);margin-bottom:10px}
+.ln{height:4px;border-radius:2px;background:#2b2b2b;opacity:.8;margin:7px 0}
+.stamp{width:62px;height:20px;border-radius:3px;background:#e04f3a;margin:10px 0}
+.out{background:#f1efe9;filter:grayscale(1) contrast(1.3);clip-path:inset(0 0 100% 0);animation:reveal 3.4s var(--io) infinite;transform:rotate(-.6deg) scale(1.01)}
+.out::after{content:"";position:absolute;inset:0;background:radial-gradient(130% 90% at 40% 10%,transparent 55%,#0000001f),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.08'/%3E%3C/svg%3E")}
+.lamp{position:absolute;left:-10%;right:-10%;height:70px;top:-70px;background:linear-gradient(180deg,transparent,#a1ffcb40 60%,#e9fff3 88%,#a1ffcb 90%,transparent 96%);animation:sweep 3.4s var(--io) infinite;pointer-events:none}
+@keyframes sweep{0%{transform:translateY(0)}72%,100%{transform:translateY(calc(var(--h,600px) + 70px))}}
+@keyframes reveal{0%{clip-path:inset(0 0 100% 0)}72%,100%{clip-path:inset(0 0 0 0)}}
+.stat{position:absolute;left:20px;bottom:18px;right:20px;display:flex;justify-content:space-between;font:500 12px var(--mono);color:#cfcfcf}
+.stat span:first-child{display:flex;gap:8px;align-items:center}.stat i{width:7px;height:7px;border-radius:50%;background:#a1ffcb;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.3}}
+.steps{display:grid;gap:2px;margin-top:28px}
+.steps div{display:grid;grid-template-columns:28px 1fr;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.steps .n{font:500 12px var(--mono);color:var(--faint);padding-top:3px}
+/* tools */
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.tile{grid-column:span 4;border-radius:20px;background:var(--tint,var(--surface));color:var(--ink);text-decoration:none;padding:24px;display:grid;gap:14px;align-content:start;transition:transform .25s var(--out),box-shadow .25s}
+.tile:hover{transform:translateY(-2px);box-shadow:var(--soft)}
+.tile.w{grid-column:span 8}
+.tile.dk{background:var(--pine);color:var(--on-pine)}.tile.dk .muted{color:var(--on-pine-muted)}
+.tile.mt{background:var(--mint);color:var(--mint-ink)}.tile.mt .muted{color:#2c4a3c}
+.files{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.fi{width:40px;height:50px;position:relative;flex:none}
+.fi svg{width:100%;height:100%;display:block}
+.flow{display:flex;align-items:center;gap:10px;font:500 13px var(--mono);color:var(--muted)}
+.tl{display:flex;flex-wrap:wrap;gap:6px}.tl span{font-size:13px;padding:5px 11px;border-radius:99px;background:var(--raised);color:var(--ink)}
+.tile .tl span{background:color-mix(in oklab,var(--raised) 75%,transparent)}
+.tile.dk .tl span{background:#ffffff1a;color:var(--on-pine)}.tile.mt .tl span{background:#ffffff8c;color:var(--mint-ink)}
+/* system */
+.sys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px}
+.card{border-radius:20px;background:var(--surface);padding:22px;display:grid;gap:16px;align-content:start}
+.sws{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.sw{border-radius:12px;overflow:hidden;background:var(--raised)}.sw div{height:52px}.sw p{padding:8px 10px;font:11px/1.4 var(--mono);color:var(--muted)}
+.ty{display:grid;grid-template-columns:88px 1fr;gap:12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}.ty span:first-child{font:11px var(--mono);color:var(--faint)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.seg{position:relative;display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--raised);border-radius:99px;padding:4px;box-shadow:inset 0 0 0 1px var(--line)}
+.seg button{position:relative;z-index:1;border:0;background:none;height:34px;padding:0 16px;font:500 14px var(--ui);color:var(--muted);cursor:pointer;transition:color .2s;border-radius:99px}
+.seg button[aria-pressed=true]{color:var(--action-ink)}
+.seg .ind{position:absolute;top:4px;bottom:4px;left:0;border-radius:99px;background:var(--action);transition:transform .32s var(--out),width .32s var(--out)}
+.f{display:grid;gap:8px}.fl{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}.fl output{font:12px var(--mono);color:var(--ink)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;cursor:pointer;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(var(--ink),var(--ink)) 0/var(--v,50%) 100% no-repeat,var(--line-2)}
+input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:var(--line-2)}input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:var(--ink)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #0000001f,0 2px 6px #00000033;transition:transform .15s var(--out)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #0000001f,0 2px 6px #00000033}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.12)}
+.dd{position:relative}.trig{width:100%;height:44px;border-radius:10px;border:0;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line);display:flex;justify-content:space-between;align-items:center;padding:0 14px;font:15px var(--ui);color:var(--ink);cursor:pointer}
+.trig svg{transition:transform .22s var(--out)}.dd.open .trig svg{transform:rotate(180deg)}
+.menu{position:absolute;z-index:5;top:calc(100% + 6px);left:0;right:0;margin:0;padding:6px;list-style:none;background:var(--raised);border-radius:14px;box-shadow:0 0 0 1px var(--line),0 24px 48px -16px #0000004d;transform-origin:top center;opacity:0;transform:scale(.96) translateY(-4px);pointer-events:none;transition:opacity .15s var(--out),transform .2s var(--out)}
+.dd.open .menu{opacity:1;transform:none;pointer-events:auto}
+.menu li{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;font-size:14px;cursor:pointer}
+.menu li small{margin-left:auto;font:11px var(--mono);color:var(--faint)}
+.menu li .ck{width:14px;opacity:0;color:var(--mint-deep)}.menu li[aria-selected=true] .ck{opacity:1}
+.menu li:hover,.menu li.act{background:var(--surface)}
+.chk{display:flex;gap:12px;align-items:center;font-size:15px;cursor:pointer}
+.chk input{appearance:none;margin:0;width:20px;height:20px;border-radius:6px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line-2);display:grid;place-items:center;transition:background .15s}
+.chk input:checked{background:var(--ink);box-shadow:none}.chk input:checked::after{content:"";width:9px;height:5px;border:2px solid var(--bg);border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.chk input.tg{appearance:none;margin:0;width:40px;height:24px;border-radius:99px;background:var(--line-2);position:relative;cursor:pointer;transition:background .2s}
+.chk input.tg::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border:0;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0003;transform:none;transition:transform .25s var(--out)}
+.chk input.tg:checked{background:var(--mint-deep)}.chk input.tg:checked::after{transform:translateX(16px)}
+.chip{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--raised)}
+.chip .fi{width:30px;height:38px}.chip .x{margin-left:auto;color:var(--faint)}
+/* drop */
+.drop{position:relative;border-radius:20px;min-height:460px;display:grid;place-items:center;text-align:center;background:var(--surface);overflow:hidden;cursor:pointer}
+.drop .pile{position:relative;width:120px;height:110px;margin:0 auto 22px}
+.drop .pile .fi{position:absolute;width:56px;height:70px;transition:transform .45s var(--out)}
+.drop .pile .fi:nth-child(1){left:8px;top:22px;transform:rotate(-12deg)}.drop .pile .fi:nth-child(2){left:32px;top:6px;z-index:2}.drop .pile .fi:nth-child(3){left:56px;top:22px;transform:rotate(12deg)}
+.drop:hover .pile .fi:nth-child(1){transform:rotate(-18deg) translate(-8px,-4px)}.drop:hover .pile .fi:nth-child(2){transform:translateY(-8px)}.drop:hover .pile .fi:nth-child(3){transform:rotate(18deg) translate(8px,-4px)}
+.armed{position:absolute;inset:10px;border-radius:14px;background:color-mix(in oklab,var(--mint) 22%,var(--bg));box-shadow:inset 0 0 0 2px #11a866;display:grid;place-items:center;font:500 clamp(26px,3vw,40px)/1.1 var(--ui);letter-spacing:-.03em;opacity:0;transform:scale(.985);transition:opacity .2s var(--out),transform .3s var(--out)}
+.drop.on .armed{opacity:1;transform:none}
+/* dialogs */
+.dlg{border-radius:20px;background:var(--raised);box-shadow:0 0 0 1px var(--line),var(--soft);padding:24px;display:grid;gap:16px}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp div{background:var(--paper);color:var(--paper-ink);border-radius:12px;padding:12px 14px;font:22px Georgia,serif;box-shadow:inset 0 0 0 1px #e5e5e5}
+.cmp small{display:block;font:11px var(--mono);color:#888;margin-bottom:4px}
+.opt{border-radius:14px;padding:14px;box-shadow:inset 0 0 0 1px var(--line);display:grid;gap:3px;cursor:pointer}.opt.on{box-shadow:inset 0 0 0 2px var(--ink)}
+.fonts{list-style:none;margin:0;padding:0}.fonts li{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.fonts .m{font:12px var(--mono);color:var(--muted)}.bars{width:56px;height:4px;border-radius:4px;background:var(--line-2);overflow:hidden}.bars i{display:block;height:100%;background:var(--ink)}
+.walk{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-radius:24px;overflow:hidden;background:var(--raised);box-shadow:0 0 0 1px var(--line),var(--soft);max-width:880px;margin:0 auto}
+.walk .art{background:var(--pine);display:grid;place-items:center;min-height:340px;position:relative;overflow:hidden}
+.walk .body{padding:32px;display:grid;gap:14px;align-content:center}
+.prog{display:flex;gap:6px}.prog i{flex:1;height:3px;border-radius:3px;background:var(--line-2);overflow:hidden}.prog i.on::after{content:"";display:block;height:100%;width:100%;background:var(--ink);animation:fill 4s linear infinite;transform-origin:left}
+@keyframes fill{from{transform:scaleX(0)}}
+.iso{width:78%;max-width:300px}
+.close{text-align:center;display:grid;gap:22px;justify-items:center}
+.closeband{background:var(--pine);color:var(--on-pine)}.closeband .lede{color:var(--on-pine-muted)}.close h2{font-size:clamp(40px,6vw,80px);letter-spacing:-.045em}
+footer{border-top:1px solid var(--line);padding:26px 0;font-size:13px;color:var(--faint)}
+@media(max-width:980px){.ed{grid-template-columns:minmax(0,1fr) 250px}.thumbs{display:none}.hero-top,.scan-grid{grid-template-columns:1fr}.tile,.tile.w{grid-column:span 12}}
+@media(max-width:680px){.ed{grid-template-columns:1fr}.insp{border-left:0;border-top:1px solid var(--line)}.bar .tabs{display:none}.walk{grid-template-columns:1fr}.btn{width:100%;justify-content:space-between}.cta{flex-direction:column}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.out{clip-path:none}.lamp{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <defs>
+  <symbol id="file" viewBox="0 0 40 50"><path d="M4 0h22l14 14v32a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4z" fill="#fff"/><path d="M26 0l14 14H30a4 4 0 0 1-4-4z" fill="#0000001f"/><path d="M4 .5h22L39.5 14v32a3.5 3.5 0 0 1-3.5 3.5H4A3.5 3.5 0 0 1 .5 46V4A3.5 3.5 0 0 1 4 .5z" fill="none" stroke="#0000001a"/></symbol>
+ </defs>
+</svg>
+
+<header class="top"><div class="wrap">
+ <span class="logo"><i><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#0d1f17" stroke-width="1.8"><path d="M4 2h6l3 3v9H4zM6 9h5M6 12h3"/></svg></i>inkgraft</span>
+ <div class="theme" role="group" aria-label="Colour theme"><button data-t="light" aria-pressed="true">Light</button><button data-t="dark" aria-pressed="false">Dark</button></div>
+</div></header>
+<section class="hero"><div class="wrap">
+ <div class="hero-top">
+  <div data-enter>
+   <p class="mono muted" style="margin-bottom:18px">Design direction for inkgraft · proposal, not yet built</p>
+   <h1>PDF tools that never upload your files.</h1>
+  </div>
+  <div data-enter="2">
+   <p class="lede">Edit the real text of a PDF in its own font, convert to Word, Excel or PowerPoint, scan, sign and redact. All 71 tools run inside your browser.</p>
+   <div class="facts"><span><i></i>0 bytes uploaded</span><span><i></i>71 tools</span><span><i></i>Works offline</span></div>
+   <div class="cta"><button class="btn">Open a PDF<span class="k"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 11 11 3M5 3h6v6"/></svg></span></button><button class="btn sec">See all tools</button></div>
+  </div>
+ </div>
+ <div class="frame" data-enter="3">
+  <div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="tabs"><span class="on">site-survey.pdf</span><span>invoice-0412.pdf</span></span><span class="r mono muted">Edited · not uploaded<button class="btn sm" style="margin-left:6px">Export PDF</button></span></div>
+  <div class="ed">
+   <div class="thumbs"><div class="on"></div><div></div><div></div></div>
+   <div class="canvas">
+    <div class="tools" aria-label="Edit tools"><span class="on" title="Edit text"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3h10M8 3v10M6 13h4"/></svg></span><span title="Add image"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="m3 12 4-4 3 3 2-2 2 2"/></svg></span><span title="Draw"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 14c3-1 4-3 6-6l3-3 2 2-3 3c-3 2-5 3-6 6"/></svg></span><span title="Sign"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 11c2-6 4-6 4-3s-1 4 1 2 3-4 4-2 1 2 3 1M2 14h12"/></svg></span><span title="Undo"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 4 2 7l3 3M2 7h8a4 4 0 0 1 0 8H8"/></svg></span></div>
+    <div class="page">
+     <div class="h">Site survey, Block C</div><div class="s">Prepared after the inspection on 14 November</div>
+     <p>Clear height under the main beam is <span class="sel"><span class="typed" id="typed">4’0”</span><span class="caret"></span></span> ft., checked at three points along the span.</p>
+     <table><tr><td>Door frame, east wall</td><td>10’3” ft.</td></tr><tr><td>Window sill height</td><td>2’9” ft.</td></tr><tr><td>Ceiling, corridor</td><td>8’6” ft.</td></tr></table>
+     <p>All values match the drawing set. Changes need sign-off before work starts.</p>
+    </div>
+   </div>
+   <aside class="insp" aria-label="Text inspector">
+    <div class="ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 8 3.5 3.5L13 5"/></svg><span><b>Georgia</b>, from the PDF. Every glyph present.</span></div>
+    <div><div class="lbl">Font</div><div class="fld">Georgia<em style="margin-left:auto">embedded</em></div></div>
+    <div class="two"><div><div class="lbl">Weight</div><div class="fld">Regular</div></div><div><div class="lbl">Size</div><div class="fld"><em>pt</em>13</div></div></div>
+    <div class="two"><div><div class="lbl">Colour</div><div class="fld"><span style="width:14px;height:14px;border-radius:4px;background:#1d1d1d"></span>1D1D1D</div></div><div><div class="lbl">Opacity</div><div class="fld">100%</div></div></div>
+    <div class="two"><div><div class="lbl">Line height</div><div class="fld"><em>↕</em>170%</div></div><div><div class="lbl">Letter spacing</div><div class="fld"><em>↔</em>0</div></div></div>
+    <div><div class="lbl">Align</div><div class="segi"><span class="on">L</span><span>C</span><span>R</span><span>J</span></div></div>
+    <div><div class="lbl">Style</div><div class="segi"><span style="font-weight:700">B</span><span style="font-style:italic">I</span><span style="text-decoration:underline">U</span><span style="text-decoration:line-through">S</span></div></div>
+    <p class="mono muted" style="font-size:11px">Enter to commit · Esc to cancel · ⌘Z</p>
+   </aside>
+  </div>
+ </div>
+</div></section>
+
+<section><div class="wrap scan-grid">
+ <div>
+  <div class="sh"><h2>Every job runs under the scan lamp.</h2><p class="lede">Compress, OCR, filters, redaction and scanned copies share one progress state. The lamp sweeps the real page and leaves the finished output under it, so the result arrives with the animation, not after a spinner.</p></div>
+  <div class="steps">
+   <div><span class="n">1</span><span><b style="font-weight:500">Lamp sweeps the page</b><br><span class="muted sm">3.4 s per page, one mint line, no glow fog.</span></span></div>
+   <div><span class="n">2</span><span><b style="font-weight:500">Output revealed under it</b><br><span class="muted sm">The page you'll download, not a placeholder.</span></span></div>
+   <div><span class="n">3</span><span><b style="font-weight:500">A status line you can trust</b><br><span class="muted sm">"Page 2 of 6 · Reading text". No made-up percentages.</span></span></div>
+  </div>
+ </div>
+ <div class="bed" id="bed">
+  <div class="sheet" id="sheet">
+   <div class="in"><b>Lease agreement</b><div class="stamp"></div><div class="ln" style="width:94%"></div><div class="ln" style="width:88%"></div><div class="ln" style="width:96%"></div><div class="ln" style="width:72%"></div><br><div class="ln" style="width:91%"></div><div class="ln" style="width:85%"></div><div class="ln" style="width:93%"></div><div class="ln" style="width:58%"></div><br><div class="ln" style="width:89%"></div><div class="ln" style="width:95%"></div><div class="ln" style="width:40%"></div></div>
+   <div class="out"><b>Lease agreement</b><div class="stamp"></div><div class="ln" style="width:94%"></div><div class="ln" style="width:88%"></div><div class="ln" style="width:96%"></div><div class="ln" style="width:72%"></div><br><div class="ln" style="width:91%"></div><div class="ln" style="width:85%"></div><div class="ln" style="width:93%"></div><div class="ln" style="width:58%"></div><br><div class="ln" style="width:89%"></div><div class="ln" style="width:95%"></div><div class="ln" style="width:40%"></div></div>
+   <div class="lamp"></div>
+  </div>
+  <div class="stat"><span><i></i>Make scanned copy · page 1 of 3</span><span>300 dpi · grayscale</span></div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <div class="sh"><h2>71 tools, shown by what goes in and what comes out.</h2><p class="lede">Each family wears the colour of the files it works on: blue for Word, orange for slides, red for PDF. You can find a tool by colour before you read its name.</p></div>
+ <div class="bento" id="bento"></div>
+</div></section>
+
+<section><div class="wrap">
+ <div class="sh"><h2>The system: one accent, one grey, one shape rule.</h2><p class="lede">Mint means live: a selection, a running scan, a switch that's on. Buttons are ink pills. Cards round at 20, fields at 10. Try the controls.</p></div>
+ <div class="sys">
+  <div class="card">
+   <h3>Colour</h3>
+   <div class="sws" id="sws"></div>
+   <h3 style="margin-top:6px">Type</h3>
+   <div>
+    <div class="ty"><span>Display 500</span><span style="font-size:34px;letter-spacing:-.04em;line-height:1">Merge PDFs</span></div>
+    <div class="ty"><span>Title 500</span><span style="font-size:19px">Compression level</span></div>
+    <div class="ty"><span>Body 400</span><span>Combine several PDFs in the order you choose.</span></div>
+    <div class="ty"><span>Mono 400</span><span class="mono">2.4 MB → 612 KB</span></div>
+   </div>
+  </div>
+  <div class="card">
+   <h3>Controls</h3>
+   <div class="row"><button class="btn">Download PDF<span class="k"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 2v8m0 0 3.5-3.5M7 10 3.5 6.5M2 12.5h10"/></svg></span></button><button class="btn sec">Start over</button></div>
+   <div class="seg" id="seg"><span class="ind"></span><button aria-pressed="true">Office</button><button aria-pressed="false">Photocopier</button><button aria-pressed="false">Phone</button></div>
+   <div class="f"><div class="fl">Quality<output id="o1">72</output></div><input id="r1" type="range" min="10" max="100" value="72" aria-label="Quality"></div>
+   <div class="f"><div class="fl">Tilt<output id="o2">0.8°</output></div><input id="r2" type="range" min="0" max="15" value="8" aria-label="Tilt"></div>
+   <div class="f"><div class="fl">Paper size</div>
+    <div class="dd" id="dd"><button class="trig" aria-haspopup="listbox" aria-expanded="false"><span id="ddv">A4</span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+     <ul class="menu" role="listbox"><li role="option" aria-selected="true"><svg class="ck" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 7 3 3 6-6"/></svg>A4<small>210 × 297 mm</small></li><li role="option"><svg class="ck" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 7 3 3 6-6"/></svg>Letter<small>8.5 × 11 in</small></li><li role="option"><svg class="ck" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 7 3 3 6-6"/></svg>Legal<small>8.5 × 14 in</small></li><li role="option"><svg class="ck" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"><path d="m2.5 7 3 3 6-6"/></svg>Fit to content<small>auto</small></li></ul></div></div>
+   <label class="chk"><input type="checkbox" checked> Same filter on every page</label>
+   <label class="chk"><input type="checkbox" class="tg" checked> Keep searchable text</label>
+  </div>
+  <div class="card">
+   <h3>Files say what they are</h3>
+   <div id="chips" style="display:grid;gap:8px"></div>
+   <p class="sm muted">No focus outline on text fields. Buttons and controls get a mint ring only when you move with the keyboard.</p>
+  </div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <div class="sh"><h2>The whole page is the drop target.</h2><p class="lede">An empty tool is one calm surface. Drag a file anywhere over the window and it arms, naming where the file will go. Hover below to see it.</p></div>
+ <div class="drop" id="drop">
+  <div><div class="pile" id="pile"></div><h3 style="font-size:26px;letter-spacing:-.03em">Drop PDFs anywhere on this page</h3><p class="muted" style="margin:8px auto 20px">or choose files from your device</p><button class="btn sec">Choose files</button></div>
+  <div class="armed">Release to merge 3 PDFs</div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <div class="sh"><h2>When the font isn't in the file, you decide.</h2><p class="lede">A PDF only carries the letters it already used. If you type one that's missing, nothing is swapped silently: you see the original beside the look-alike.</p></div>
+ <div class="sys">
+  <div class="dlg">
+   <h3 style="font-size:20px;letter-spacing:-.02em">Calibri Bold is only partly in this PDF</h3>
+   <p class="sm muted">It has no "0". We can build a look-alike from Carlito, reshaped to Calibri's height and stroke. It will look very close, but may not be identical.</p>
+   <div class="cmp"><div><small>Original glyph</small>4’o”</div><div><small>Look-alike</small>4’0”</div></div>
+   <div class="opt on"><b style="font-weight:500">Create a look-alike font</b><span class="sm muted">Recommended · 94% metric match</span></div>
+   <div class="opt"><b style="font-weight:500">Pick an open font</b><span class="sm muted">Search the 14 fonts bundled with inkgraft</span></div>
+   <label class="chk sm"><input type="checkbox" checked> Use this for every edit in Calibri Bold</label>
+   <div class="row" style="justify-content:flex-end"><button class="btn sec sm">Cancel</button><button class="btn sm">Use look-alike</button></div>
+  </div>
+  <div class="card"><h3>Open fonts, closest first</h3><ul class="fonts" id="fonts"></ul></div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <div class="sh"><h2>A first-run tour in four cards.</h2><p class="lede">Shown once, reopened from Help. Each card pairs one isometric drawing, in the style of the home page figure, with a sentence.</p></div>
+ <div class="walk">
+  <div class="art">
+   <svg class="iso" viewBox="0 0 300 220" fill="none">
+    <path d="M30 140 150 80l120 60-120 60z" fill="#303030"/><path d="M30 140v14l120 60v-14z" fill="#1f1f1f"/><path d="M270 140v14l-120 60v-14z" fill="#262626"/>
+    <path d="M78 132 150 96l72 36-72 36z" fill="#fff"/><path d="M98 128l52-26M106 134l52-26M114 140l52-26M122 146l40-20" stroke="#bbb" stroke-width="2"/>
+    <path d="M60 116 150 71l90 45" stroke="#a1ffcb" stroke-width="3"><animateTransform attributeName="transform" type="translate" values="0 0;0 64;0 0" dur="4s" repeatCount="indefinite"/></path>
+   </svg>
+  </div>
+  <div class="body">
+   <div class="prog"><i class="on"></i><i></i><i></i><i></i></div>
+   <p class="mono muted">1 of 4</p>
+   <h3 style="font-size:26px;letter-spacing:-.03em;line-height:1.1">Your files stay on this device.</h3>
+   <p class="muted">Open a file and inkgraft works on it right here in the browser. Nothing is uploaded, so it works offline too.</p>
+   <div class="row" style="justify-content:space-between;margin-top:8px"><button class="btn sec sm">Skip tour</button><button class="btn sm">Next</button></div>
+  </div>
+ </div>
+</div></section>
+
+<section class="closeband"><div class="wrap close">
+ <h2>Approve this, and the app gets rebuilt to it.</h2>
+ <p class="lede">Every tool page, the editor, the dashboard and the command palette move to these tokens and controls in one pass.</p><button class="btn" style="background:var(--mint);color:var(--mint-ink)">Open a PDF<span class="k"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 11 11 3M5 3h6v6"/></svg></span></button>
+</div></section>
+<footer><div class="wrap">Palette built on white-mint-tiles (dealt by the taste skill) with a pine field and file-type tints; type Host Grotesk with JetBrains Mono. Sample documents are illustrative.</div></footer>
+
+<script>
+{
+const fileIcon=(label,c,size='')=>`<span class="fi" ${size}><svg viewBox="0 0 40 50"><use href="#file"/><rect x="0" y="27" width="30" height="14" rx="3" fill="${c}"/><text x="15" y="37.2" text-anchor="middle" font-family="Host Grotesk,system-ui" font-weight="700" font-size="8.2" fill="#fff">${label}</text></svg></span>`;
+const C={PDF:'#e5322d',DOC:'#2b6fe6',XLS:'#1d8f50',PPT:'#e5672d',PNG:'#7a7a7a',MD:'#232323',EPUB:'#b8862b',MP3:'#555'};
+const tiles=[
+ {w:1,tint:'--t-doc',t:'Convert from PDF',d:'Editable Word, Excel and PowerPoint files, rebuilt from the page.',flow:[['PDF'],['DOC','XLS','PPT','MD']],tl:['PDF to Word','PDF to Excel','PDF to PowerPoint','PDF to Markdown','PDF to PDF/A','PDF to EPUB']},
+ {k:'dk',t:'Edit in place',d:'Real text, its own font, a sidebar like Figma.',tl:['Edit PDF','Sign','Redact','Fill form']},
+ {tint:'--t-ppt',t:'Make it look scanned',d:'Office, photocopier or phone looks, with filters.',tl:['Scanned copy','PDF filters','Scan document']},
+ {tint:'--t-xls',t:'Pages',d:'Merge, split by text, bookmarks or size.',tl:['Merge','Split','Organize','Compress']},
+ {k:'mt',t:'Ask your PDF',d:'Summaries and answers from a model that runs on your device.',tl:['Chat with PDF','Summarize','Audio to PDF']},
+ {w:1,tint:'--t-pdf',t:'Convert to PDF',d:'Office files, images, Markdown, eBooks and audio in, a clean PDF out.',flow:[['DOC','XLS','PPT','PNG','EPUB','MP3'],['PDF']],tl:['Word to PDF','Excel to PDF','PowerPoint to PDF','Images to PDF','eBook to PDF','Audio to PDF']},
+ {t:'Security',d:'Protect, unlock, auto-redact and check redactions.',tl:['Protect','Unlock','Auto-redact','Fingerprint']}];
+const flow=f=>`<div class="flow"><div class="files">${f[0].map(x=>fileIcon(x,C[x])).join('')}</div><svg width="22" height="12" viewBox="0 0 22 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 6h19m-4-4 4 4-4 4"/></svg><div class="files">${f[1].map(x=>fileIcon(x,C[x])).join('')}</div></div>`;
+document.getElementById('bento').innerHTML=tiles.map(x=>`<a class="tile${x.w?' w':''}${x.k?' '+x.k:''}" href="#"${x.tint?` style="--tint:var(${x.tint})"`:''}><h3 style="font-size:22px;letter-spacing:-.025em">${x.t}</h3><p class="muted sm">${x.d}</p>${x.flow?flow(x.flow):''}<div class="tl">${x.tl.map(s=>`<span>${s}</span>`).join('')}</div></a>`).join('');
+document.getElementById('pile').innerHTML=['DOC','PDF','XLS'].map(x=>fileIcon(x,C[x])).join('');
+document.getElementById('chips').innerHTML=[['PDF','contract-final.pdf','2.4 MB · 12 pages'],['DOC','proposal.docx','161 KB'],['PNG','a.png','74 B']].map(([k,n,m])=>`<div class="chip">${fileIcon(k,C[k])}<div><div class="sm">${n}</div><div class="mono muted" style="font-size:11px">${m}</div></div><span class="x">✕</span></div>`).join('');
+const sw=[['Pine field','var(--pine)','#0c3b2b / #0b2a1f'],['Mint · action','#a1ffcb','#a1ffcb'],['Ink','var(--ink)','#0d1f17 / #eef6f1'],['Surface','var(--surface)','#f1f6f3 / #101c17']];
+const root=document.documentElement,tb=[...document.querySelectorAll('.theme button')];
+const setT=t=>{root.dataset.theme=t;tb.forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));try{localStorage.setItem('ig-theme',t)}catch(e){}};
+let saved;try{saved=localStorage.getItem('ig-theme')}catch(e){}
+setT(saved||root.dataset.theme||'light');tb.forEach(b=>b.addEventListener('click',()=>setT(b.dataset.t)));
+document.getElementById('sws').innerHTML=sw.map(([n,v,h])=>`<div class="sw"><div style="background:${v}"></div><p>${n}<br>${h}</p></div>`).join('');
+const fonts=[['Carlito','Calibri widths','OFL',94],['Liberation Sans','Arial widths','OFL',91],['Noto Sans','humanist sans','OFL',86],['Lato','humanist sans','OFL',84],['Caladea','Cambria widths','OFL',71],['Liberation Serif','Times widths','OFL',68],['Source Serif 4','transitional','OFL',62]];
+document.getElementById('fonts').innerHTML=fonts.map(([f,d,l,m])=>`<li><span>${f}<br><span class="m">${d} · ${l}</span></span><span class="bars"><i style="width:${m}%"></i></span><span class="m">${m}%</span></li>`).join('');
+const seg=document.getElementById('seg'),ind=seg.querySelector('.ind'),bs=[...seg.querySelectorAll('button')];
+const place=b=>{ind.style.width=b.offsetWidth+'px';ind.style.transform=`translateX(${b.offsetLeft}px)`};
+bs.forEach(b=>b.addEventListener('click',()=>{bs.forEach(x=>x.setAttribute('aria-pressed',x===b));place(b)}));
+const segRo=new ResizeObserver(()=>place(bs.find(b=>b.getAttribute('aria-pressed')==='true')));segRo.observe(seg);
+const bind=(r,o,f)=>{const R=document.getElementById(r),O=document.getElementById(o);const u=()=>{O.textContent=f(+R.value);R.style.setProperty('--v',(R.value-R.min)/(R.max-R.min)*100+'%')};R.addEventListener('input',u);u()};
+bind('r1','o1',v=>v);bind('r2','o2',v=>(v/10).toFixed(1)+'°');
+const dd=document.getElementById('dd'),trig=dd.querySelector('.trig'),opts=[...dd.querySelectorAll('li')];let act=0;
+const open=o=>{dd.classList.toggle('open',o);trig.setAttribute('aria-expanded',o)};
+const pick=li=>{opts.forEach(x=>x.setAttribute('aria-selected',x===li));document.getElementById('ddv').textContent=li.childNodes[1].textContent.trim();open(false);trig.focus()};
+trig.addEventListener('click',()=>open(!dd.classList.contains('open')));opts.forEach(li=>li.addEventListener('click',()=>pick(li)));
+trig.addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;e.preventDefault();if(e.key==='Escape')return open(false);if(!dd.classList.contains('open'))return open(true);if(e.key==='Enter')return pick(opts[act]);act=(act+(e.key==='ArrowDown'?1:opts.length-1))%opts.length;opts.forEach((x,i)=>x.classList.toggle('act',i===act))});
+document.addEventListener('click',e=>{if(!dd.contains(e.target))open(false)});
+const drop=document.getElementById('drop');['mouseenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('on')}));['mouseleave','dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('on')}));
+const sheet=document.getElementById('sheet');const sRo=new ResizeObserver(()=>sheet.style.setProperty('--h',sheet.clientHeight+'px'));sRo.observe(sheet);
+const typed=document.getElementById('typed'),seq=['4’0”','4’','4’3','4’3”'];let i=0;
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches)setInterval(()=>{i=(i+1)%seq.length;typed.textContent=seq[i]},900);
+}
+</script>
+</body>
+</html>

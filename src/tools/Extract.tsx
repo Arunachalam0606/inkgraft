@@ -1,11 +1,12 @@
 import { motion } from 'motion/react';
-import { Copy, Pause, Play, Square } from 'lucide-react';
+import { Check, Copy, Pause, Play, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { OPS, type PDFDocumentProxy } from 'pdfjs-dist';
-import { Button, Dropzone, ErrorNote, FileChip, Group, Segmented } from '../components/ui';
+import { Button, Dropzone, ErrorNote, FileChip, Group, Segmented, Select } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, readBytes } from '../lib/pdf';
+import { md5 } from '../lib/md5';
 
 /** Page text in reading order: pdf.js items joined, with line breaks where the baseline moves. */
 export async function pageText(doc: PDFDocumentProxy, n: number) {
@@ -35,12 +36,12 @@ export function ExtractText() {
   return (
     <div>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={reset} />
-      {empty && <p className="mt-4 text-[14px] text-amber-400">No selectable text — this looks like a scan. Run <a className="underline" href="/tools/ocr">Searchable PDF (OCR)</a> first.</p>}
+      {empty && <p className="mt-4 text-[14px] text-warning">No selectable text — this looks like a scan. Run <a className="underline" href="/tools/ocr">Searchable PDF (OCR)</a> first.</p>}
       {text !== undefined && !empty && (
         <>
           <div className="mt-6 flex flex-wrap gap-2">
             <Button onClick={() => download(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseName(pdf.file.name)}.txt`, 'text/plain')}>Download .txt</Button>
-            <Button variant="ghost" onClick={async () => { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Copy className="size-4" />{copied ? 'Copied' : 'Copy all'}</Button>
+            <Button variant="secondary" onClick={async () => { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Copy className="size-4" />{copied ? 'Copied' : 'Copy all'}</Button>
             <span className="ml-auto self-center text-[13px] text-faint">{text.split(/\s+/).filter(Boolean).length.toLocaleString()} words</span>
           </div>
           <motion.pre initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-4 max-h-[60vh] overflow-auto rounded-2xl border border-line bg-bg p-5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-muted">{text}</motion.pre>
@@ -157,15 +158,11 @@ export function PdfToAudio() {
     <div>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={() => { stop.current = true; speechSynthesis.cancel(); reset(); }} />
       <div className="mt-6 max-w-[640px] space-y-5 rounded-2xl border border-line bg-surface p-5">
-        <label className="block"><span className="mb-1.5 block text-[13px] font-medium text-muted">Voice</span>
-          <select value={voice} onChange={(e) => setVoice(e.target.value)} className="w-full rounded-xl border border-line-strong bg-bg px-3.5 py-2.5 text-[14px]">
-            {voices.map((v) => <option key={v.name} value={v.name}>{v.name} · {v.lang}</option>)}
-          </select>
-        </label>
+        <Group label="Voice"><Select label="Voice" value={voice} onChange={setVoice} options={voices.map((v) => ({ value: v.name, label: `${v.name} · ${v.lang}` }))} /></Group>
         <Group label={`Speed · ${rate}×`}><Segmented id="rate" value={rate} onChange={setRate} options={[0.8, 1, 1.25, 1.5].map((r) => ({ value: r, label: `${r}×` }))} /></Group>
         <div className="flex items-center gap-2">
           {state === 'playing' ? <Button onClick={() => { speechSynthesis.pause(); setState('paused'); }}><Pause className="size-4" />Pause</Button> : <Button onClick={play}><Play className="size-4" />{state === 'paused' ? 'Resume' : `Read from page ${page}`}</Button>}
-          <Button variant="ghost" disabled={state === 'idle'} onClick={() => { stop.current = true; speechSynthesis.cancel(); setState('idle'); }}><Square className="size-4" />Stop</Button>
+          <Button variant="secondary" disabled={state === 'idle'} onClick={() => { stop.current = true; speechSynthesis.cancel(); setState('idle'); }}><Square className="size-4" />Stop</Button>
           {state !== 'idle' && <span className="ml-auto flex items-center gap-2 text-[13px] text-muted"><span className="flex h-4 items-end gap-0.5">{[0, 1, 2, 3].map((i) => <motion.span key={i} className="w-1 rounded-full bg-accent" animate={{ height: state === 'playing' ? ['30%', '100%', '45%'] : '30%' }} transition={{ repeat: Infinity, duration: 0.8, delay: i * 0.12 }} />)}</span>Page {page}</span>}
         </div>
         <p className="text-[12px] text-faint">Browsers don’t let web pages record their speech, so this reads aloud rather than saving an audio file. Scanned PDFs need OCR first.</p>
@@ -187,10 +184,11 @@ export function Fingerprint() {
     void (async () => {
       const b = await readBytes(file);
       const algs = ['SHA-256', 'SHA-384', 'SHA-512', 'SHA-1'] as const;
-      setHashes(await Promise.all(algs.map(async (a) => [a, hex(await crypto.subtle.digest(a, b as BufferSource))] as [string, string])));
+      const sha = await Promise.all(algs.map(async (a) => [a, hex(await crypto.subtle.digest(a, b as BufferSource))] as [string, string]));
+      setHashes([...sha, ['MD5', md5(b)]]);
     })();
   }, [file]);
-  if (!file) return <Dropzone accept="" onFiles={([f]) => setFile(f)} label="Drop any file" hint="Hashed on this device with Web Crypto" />;
+  if (!file) return <Dropzone accept="" onFiles={([f]) => setFile(f)} label="Drop any file" hint="Hashed on this device — SHA with Web Crypto, MD5 built in" />;
   const match = check.trim() && hashes?.find(([, h]) => h === check.trim().toLowerCase());
   return (
     <div>
@@ -200,12 +198,12 @@ export function Fingerprint() {
           <div key={a} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
             <span className="w-16 shrink-0 text-[12px] font-medium text-muted">{a}</span>
             <code className="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={h}>{h}</code>
-            <button onClick={async () => { await navigator.clipboard.writeText(h); setCopied(a); setTimeout(() => setCopied(undefined), 1200); }} aria-label={`Copy ${a}`} className="rounded-lg p-1.5 text-muted hover:text-fg">{copied === a ? '✓' : <Copy className="size-4" />}</button>
+            <button onClick={async () => { await navigator.clipboard.writeText(h); setCopied(a); setTimeout(() => setCopied(undefined), 1200); }} aria-label={`Copy ${a}`} className="rounded-lg p-1.5 text-muted hover:text-fg">{copied === a ? <Check className="size-4" /> : <Copy className="size-4" />}</button>
           </div>
         ))}
         <label className="block pt-3"><span className="mb-1.5 block text-[13px] font-medium text-muted">Compare with a hash you were given</span>
-          <input value={check} onChange={(e) => setCheck(e.target.value)} placeholder="Paste a SHA hash" className="w-full rounded-xl border border-line-strong bg-bg px-3.5 py-2.5 font-mono text-[13px] outline-none focus:border-accent" /></label>
-        {check.trim() && <p className={`text-[14px] font-medium ${match ? 'text-emerald-400' : 'text-rose-400'}`} role="status">{match ? `✓ Matches ${match[0]} — the file is unchanged.` : '✗ No match — the file differs from the one that hash came from.'}</p>}
+          <input dir="auto" value={check} onChange={(e) => setCheck(e.target.value)} placeholder="Paste a SHA or MD5 hash" className="w-full rounded-xl border border-line-strong bg-bg px-3.5 py-2.5 font-mono text-[13px] outline-none focus:border-line-strong" /></label>
+        {check.trim() && <p className={`text-[14px] font-medium ${match ? 'text-success' : 'text-danger'}`} role="status">{match ? `✓ Matches ${match[0]} — the file is unchanged.` : '✗ No match — the file differs from the one that hash came from.'}</p>}
       </div>
     </div>
   );
