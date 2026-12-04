@@ -47,7 +47,7 @@ export default function Rotate() {
       <Done show={!!done} title="Rotated — downloading" detail={done} onAgain={again} />
       <p className="mt-6 mb-3 text-[13px] text-faint">Select pages to rotate only those · with none selected, every page turns</p>
       <PageGrid doc={pdf.doc} count={pdf.count} selected={sel} onToggle={toggle} rotation={(n) => rot[n] ?? 0}
-        badge={(n) => (rot[n] ?? 0) % 360 ? <span className="text-ink tabular-nums">{(((rot[n] % 360) + 360) % 360)}°</span> : null} />
+        badge={(n) => (rot[n] ?? 0) % 360 ? <span className="text-fg tabular-nums">{(((rot[n] % 360) + 360) % 360)}°</span> : null} />
     </div>
   );
 }

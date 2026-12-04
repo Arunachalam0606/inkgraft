@@ -138,7 +138,7 @@ function RedactTool({ auto }: { auto: boolean }) {
           <div className="flex gap-2"><input dir="auto" value={term} onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && findTerm()} placeholder="Find text to black out" aria-label="Text to redact" className={inputCls} />
             <Button variant="secondary" onClick={findTerm} disabled={!term.trim() || !!scan}><Search className="size-4" /></Button></div>
           <p className="text-[13px] text-muted">Drag on the page to draw a box. Click a box to switch it off.</p>
-          {scan && <p className="text-[13px] text-ink" aria-live="polite">{scan.ocr ? 'Reading scanned' : 'Reading'} page {scan.n} of {pdf.count}…</p>}
+          {scan && <p className="text-[13px] text-fg" aria-live="polite">{scan.ocr ? 'Reading scanned' : 'Reading'} page {scan.n} of {pdf.count}…</p>}
           {Object.keys(counts).length > 0 && <ul className="space-y-1 text-[13px]">{Object.entries(counts).map(([k, v]) => <li key={k} className="flex justify-between"><span className="text-muted">{k}</span><span className="tabular-nums">{v}</span></li>)}</ul>}
           <Button busy={busy} disabled={!on || !!scan} onClick={apply} className="w-full">Redact {on} area{on === 1 ? '' : 's'}</Button>
           <p className="text-[12px] text-faint">Pages are rebuilt as images with the boxes burned in, so the hidden text is truly gone — not just covered.</p>

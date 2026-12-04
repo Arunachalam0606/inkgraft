@@ -254,7 +254,7 @@ export function PdfToHandwriting() {
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong bg-bg px-4 py-3">
             <span className="flex items-center gap-2 text-[13px] text-muted">
-              <FileText className="size-4 text-ink" />
+              <FileText className="size-4 text-fg" />
               Import text from a PDF or type below
             </span>
             <Button

@@ -124,7 +124,7 @@ export function WhyBig() {
           <ul className="grid gap-2 sm:grid-cols-2">
             {rows.map(([k, v, c]) => <li key={k} className="flex items-center gap-2.5 text-[14px]"><span className="size-2.5 rounded-full" style={{ background: c }} /><span className="flex-1 text-muted">{k}</span><span className="tabular-nums">{formatBytes(v)}</span><span className="w-12 text-right text-faint tabular-nums">{pct(v / r.total)}</span></li>)}
           </ul>
-          <p className="text-[14px]">{big ? <>Mostly <b>images</b> — <a className="text-ink underline underline-offset-4" href="/tools/compress">Compress</a> at Strong will shrink it a lot.</> : r.parts.fonts / r.total > 0.4 ? <>Mostly <b>embedded fonts</b> — Lossless compression may help a little; re-exporting with font subsetting helps most.</> : <>Nothing dominates. Lossless compression may trim the structure.</>}</p>
+          <p className="text-[14px]">{big ? <>Mostly <b>images</b> — <a className="text-fg underline underline-offset-4" href="/tools/compress">Compress</a> at Strong will shrink it a lot.</> : r.parts.fonts / r.total > 0.4 ? <>Mostly <b>embedded fonts</b> — Lossless compression may help a little; re-exporting with font subsetting helps most.</> : <>Nothing dominates. Lossless compression may trim the structure.</>}</p>
           {r.images.length > 0 && (
             <div><p className="mb-2 text-[13px] font-medium text-muted">Largest images</p>
               <ul className="space-y-1 text-[13px]">{r.images.slice(0, 8).map((im) => <li key={im.name} className="flex gap-3"><span className="flex-1 text-muted">{im.name} · {im.w}×{im.h} · {im.filter.replace('/', '')}</span><span className="tabular-nums">{formatBytes(im.bytes)}</span></li>)}</ul>

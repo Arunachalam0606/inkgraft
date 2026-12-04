@@ -26,7 +26,7 @@ export function FillForm() {
   return (
     <div>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={() => { reset(); setDone(undefined); }} />
-      {fields && fields.length === 0 && <p className="mt-6 text-muted">This PDF has no fillable fields. To type onto any page, use <a className="text-ink underline" href="/tools/edit-pdf">Edit PDF</a>.</p>}
+      {fields && fields.length === 0 && <p className="mt-6 text-muted">This PDF has no fillable fields. To type onto any page, use <a className="text-fg underline" href="/tools/edit-pdf">Edit PDF</a>.</p>}
       {fields && fields.length > 0 && (
         <div className="mt-6 max-w-[640px] space-y-4 rounded-2xl border border-line bg-surface p-5">
           <p className="text-[13px] text-muted">{fields.length} field{fields.length > 1 ? 's' : ''} found</p>

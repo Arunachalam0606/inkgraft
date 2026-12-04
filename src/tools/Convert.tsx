@@ -93,7 +93,7 @@ export function TextConvert({ kind }: { kind: Kind }) {
         <Dropzone accept={meta.accept} label={`Drop ${meta.label}, or type below`} onFiles={async ([f]) => { setText(await f.text()); setName(f.name.replace(/\.[^.]+$/, '') + '.pdf'); setDone(undefined); }} />
         <div className="flex items-center justify-between">
           <span className="text-[13px] font-medium text-muted">Content</span>
-          <button onClick={() => setText(meta.sample)} className="text-[12px] text-ink underline underline-offset-4">Try a sample</button>
+          <button onClick={() => setText(meta.sample)} className="text-[12px] text-fg underline underline-offset-4">Try a sample</button>
         </div>
         <textarea dir="auto" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} aria-label="Content to convert"
           className="h-72 w-full resize-y rounded-2xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-line-strong" placeholder={meta.sample.split('\n')[0]} />

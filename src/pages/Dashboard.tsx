@@ -53,7 +53,7 @@ function Tile({ spec }: { spec: TileSpec }) {
   const pill = spec.tone === 'pine' ? 'bg-white/10 text-on-pine hover:bg-white/20' : spec.tone === 'mint' ? 'bg-white/55 text-mint-ink hover:bg-white/80' : 'bg-raised/75 text-fg hover:bg-raised';
   return (
     <div style={spec.cat ? { background: FAMILY_TINT[spec.cat] } : undefined}
-      className={`col-span-12 grid content-start gap-3.5 rounded-[20px] p-6 ${spec.wide ? 'lg:col-span-8' : 'lg:col-span-4'} ${tone}`}>
+      className={`col-span-12 grid content-start gap-3.5 rounded-[20px] p-6 ${spec.wide ? 'lg:col-span-8' : 'md:col-span-6 lg:col-span-4'} ${tone}`}>
       <h3 className="text-[22px] leading-tight font-medium tracking-[-0.025em]">{spec.title}</h3>
       <p className={`text-[14.5px] leading-snug ${soft}`}>{spec.desc}</p>
       {spec.flow && (
