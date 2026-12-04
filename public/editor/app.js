@@ -848,6 +848,7 @@ function popGroup(keep) {
       state.redo.push(u);
     }
     pg.ctx.putImageData(u.before, u.snap.x, u.snap.y);
+    u.covered?.forEach(([w, text]) => { w.text = text; });
     if (u.li !== null) pg.lines[u.li].words.splice(u.wi, u.count, ...u.removed);
     if (u.shifted) u.shifted.rest.forEach((w) => { w.x0 -= u.shifted.dx; w.x1 -= u.shifted.dx; w.y0 -= u.shifted.dy; w.y1 -= u.shifted.dy; });
     touched.add(u.pi);
@@ -868,6 +869,7 @@ function redo() {
   while (state.redo.length && state.redo[state.redo.length - 1].group === group) {
     const u = state.redo.pop(), pg = state.pages[u.pi];
     pg.ctx.putImageData(u.after, u.snap.x, u.snap.y);
+    u.covered?.forEach(([w]) => { w.text = ''; });
     if (u.li !== null) pg.lines[u.li].words.splice(u.wi, u.removed.length, ...u.added);
     if (u.shifted) u.shifted.rest.forEach((w) => { w.x0 += u.shifted.dx; w.x1 += u.shifted.dx; w.y0 += u.shifted.dy; w.y1 += u.shifted.dy; });
     state.undo.push(u);
@@ -1212,7 +1214,11 @@ function annotate(pi, rect, label, paint) {
   const before = pg.ctx.getImageData(snap.x, snap.y, snap.w, snap.h);
   pg.ctx.save(); paint(pg.ctx, snap, pg); pg.ctx.restore();
   state.redo = [];
-  state.undo.push({ pi, li: null, snap, before, group: ++state.group, label, font: '', score: 1 });
+  // words mostly under a cover must not show up in Find or on hover
+  const covered = label !== 'Covered' ? [] : pg.lines.flatMap((l) => l.words).filter((w) => w.text &&
+    Math.max(0, Math.min(w.x1, snap.x + snap.w) - Math.max(w.x0, snap.x)) * Math.max(0, Math.min(w.y1, snap.y + snap.h) - Math.max(w.y0, snap.y)) > 0.3 * (w.x1 - w.x0) * (w.y1 - w.y0))
+    .map((w) => { const text = w.text; w.text = ''; return [w, text]; });
+  state.undo.push({ pi, li: null, snap, before, group: ++state.group, label, font: '', score: 1, covered });
   refreshFind(); renderHistory();
 }
 
