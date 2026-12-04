@@ -1,6 +1,6 @@
 // Web Worker that owns transformers.js: the chat/summary LLM on WebGPU and Whisper on WebGPU or wasm.
 // Only model weights are fetched (from Hugging Face); the ONNX Runtime wasm is self-hosted under /vendor/ort/.
-import { env, InterruptableStoppingCriteria, pipeline, TextStreamer, type AutomaticSpeechRecognitionPipeline, type TextGenerationPipeline } from '@huggingface/transformers';
+import { env, InterruptableStoppingCriteria, pipeline, TextStreamer, type AutomaticSpeechRecognitionPipeline, type FeatureExtractionPipeline, type TextGenerationPipeline } from '@huggingface/transformers';
 import type { Dtype, Msg } from './llm.ts';
 
 env.allowLocalModels = false;
@@ -14,6 +14,8 @@ export type Request =
   | { id: number; type: 'generate'; messages: Msg[]; maxTokens: number }
   | { id: number; type: 'load-asr'; repo: string; webgpu: boolean }
   | { id: number; type: 'transcribe'; audio: Float32Array; language?: string }
+  | { id: number; type: 'load-embed'; repo: string }
+  | { id: number; type: 'embed'; texts: string[] }
   | { id: number; type: 'stop' };
 
 export type Response =
@@ -25,6 +27,7 @@ export type Response =
 const post = (r: Response) => self.postMessage(r);
 const stopper = new InterruptableStoppingCriteria();
 let chat: { key: string; pipe: Promise<TextGenerationPipeline> } | undefined;
+let embedder: { key: string; pipe: Promise<FeatureExtractionPipeline> } | undefined;
 let asr: { key: string; pipe: Promise<AutomaticSpeechRecognitionPipeline> } | undefined;
 
 const progress = (id: number) => (p: { status: string; loaded?: number; total?: number }) => {
@@ -71,6 +74,20 @@ async function handle(m: Request): Promise<unknown> {
       if (!asr) throw new Error('model not loaded');
       const pipe = await asr.pipe;
       return pipe(m.audio, { return_timestamps: true, ...(m.language ? { language: m.language, task: 'transcribe' } : {}) });
+    }
+    case 'load-embed': {
+      if (embedder?.key !== m.repo) {
+        // q8 = onnx/model_quantized.onnx (~118 MB). The wasm backend keeps WebGPU free for the chat model.
+        embedder = { key: m.repo, pipe: pipeline('feature-extraction', m.repo, { device: 'wasm', dtype: 'q8', progress_callback: progress(m.id) }) as Promise<FeatureExtractionPipeline> };
+        embedder.pipe.catch(() => { embedder = undefined; });
+      }
+      await embedder.pipe;
+      return;
+    }
+    case 'embed': {
+      if (!embedder) throw new Error('model not loaded');
+      const out = await (await embedder.pipe)(m.texts, { pooling: 'mean', normalize: true });
+      return out.tolist() as number[][];
     }
     case 'stop':
       stopper.interrupt();

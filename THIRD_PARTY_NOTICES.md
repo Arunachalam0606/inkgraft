@@ -39,3 +39,9 @@ All fonts are under the SIL Open Font License 1.1.
 | Caveat | `licenses/fonts/Caveat-OFL.txt` |
 
 When you add a dependency or a font, add it here in the same commit.
+
+## Models (downloaded on demand from Hugging Face, never bundled)
+
+| Model | Licence | Source |
+| --- | --- | --- |
+| multilingual-e5-small (ONNX build `Xenova/multilingual-e5-small`), meaning-based search in Chat | MIT | https://huggingface.co/intfloat/multilingual-e5-small |

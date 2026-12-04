@@ -19,6 +19,8 @@ export const recent = store<string[]>('ig.recent', []);
 export const theme = store<'dark' | 'light'>('ig.theme', 'dark');
 /** Which on-device chat model the AI tools use (shared by Summarizer and Chat). */
 export const localModelSize = store<'standard' | 'lite'>('ig.localModel', 'standard');
+/** Meaning-based (embedding) search in Chat: finds passages in any language, one-time ~118 MB download. */
+export const semanticSearch = store<boolean>('ig.semanticSearch', true);
 
 export const toggleStar = (id: string) => {
   const s = starred.get();

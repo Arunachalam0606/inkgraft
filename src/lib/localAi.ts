@@ -54,6 +54,13 @@ export interface AsrChunk { timestamp: [number, number | null]; text: string }
 export const transcribe = (audio: Float32Array, language?: string) =>
   call<{ text: string; chunks?: AsrChunk[] }>({ type: 'transcribe', audio, language }, {}, [audio.buffer]);
 
+/** Multilingual sentence embeddings (E5): the same space for questions and passages in ~100 languages. */
+export const EMBED_MODEL = { repo: 'Xenova/multilingual-e5-small', label: 'multilingual-e5-small', mb: 118, file: 'onnx/model_quantized.onnx' };
+export const loadEmbedModel = (h?: Handlers) => call<void>({ type: 'load-embed', repo: EMBED_MODEL.repo }, h);
+/** E5 was trained with these prefixes; without them the vectors of questions and passages don't line up. */
+export const embed = (texts: string[], kind: 'query' | 'passage') =>
+  call<number[][]>({ type: 'embed', texts: texts.map((t) => `${kind}: ${t}`) });
+
 export interface GpuInfo { webgpu: boolean; f16: boolean }
 /** WebGPU adapter check without touching the worker. `f16` = supports the shader-f16 feature (q4f16 weights). */
 export async function gpuInfo(): Promise<GpuInfo> {

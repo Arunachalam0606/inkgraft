@@ -4,11 +4,12 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { Button, Dropzone, ErrorNote, FileChip, Thumb, inputCls } from '../components/ui';
 import { ScanLamp } from '../components/ScanLamp';
 import { useSinglePdf } from '../components/pages';
-import { buildIndex, buildPrompt, chunkPages, CITATION, extractCitations, highlight, isGeneralQuestion, search, selectContext, SYSTEM_PROMPT, type Hit } from '../lib/aiRetrieve';
+import { buildIndex, buildPrompt, chunkPages, CITATION, extractCitations, highlight, hybridSearch, isGeneralQuestion, search, selectContext, SYSTEM_PROMPT, type Hit } from '../lib/aiRetrieve';
 import { summarizeExtractive } from '../lib/aiSummarize';
 import { checkOutput, createChatModel, getLanguageModel, languageModelAvailability, type Availability, type LanguageModelSession } from '../lib/aiBrowser';
 import { BUDGET, chatMessages, chunkChars, mapReduceSummary } from '../lib/llm';
-import { generate, stopGeneration } from '../lib/localAi';
+import { embed, EMBED_MODEL, generate, loadEmbedModel, stopGeneration } from '../lib/localAi';
+import { semanticSearch } from '../lib/prefs';
 import { EngineBadge, EnginePicker, LocalModelPanel, useEngine, useLocalModel, usePageTexts, type Engine } from './AiCommon';
 
 interface Turn {
@@ -58,6 +59,8 @@ export default function AiChat() {
   const endRef = useRef<HTMLDivElement>(null);
   const session = useRef<LanguageModelSession>(undefined);
   const docSummary = useRef<string>(undefined);
+  const vectors = useRef<{ index: unknown; vecs: number[][] }>(undefined);
+  const semantic = semanticSearch.use();
   const api = getLanguageModel();
   const local = useLocalModel();
 
@@ -78,7 +81,25 @@ export default function AiChat() {
     setQ('');
     // A follow-up like "and in Europe?" shares no words with the passages; search with the previous question too.
     const prev = turns.at(-1)?.question;
-    let hits = search(index, question, 4);
+    // Meaning-based search: loads the embedding model on first use and embeds each passage once per PDF. Any failure falls back to BM25.
+    let hits: Hit[] | undefined;
+    if (semantic) {
+      try {
+        setBusy(`Loading the meaning-based search model (one time, ~${EMBED_MODEL.mb} MB)`);
+        await loadEmbedModel({ onProgress: (l, t) => t && setBusy(`Downloading the meaning-based search model · ${Math.round((l / t) * 100)}%`) });
+        if (vectors.current?.index !== index) {
+          const vecs: number[][] = [];
+          for (let i = 0; i < index.passages.length; i += 16) {
+            setBusy(`Indexing the document by meaning · ${Math.min(i + 16, index.passages.length)} of ${index.passages.length} passages`);
+            vecs.push(...await embed(index.passages.slice(i, i + 16).map((p) => p.text), 'passage'));
+          }
+          vectors.current = { index, vecs };
+        }
+        const [qv] = await embed([prev && question.length < 25 ? `${prev} ${question}` : question], 'query');
+        hits = hybridSearch(index, question, qv, vectors.current.vecs, 4);
+      } catch { /* BM25 below */ } finally { setBusy(undefined); }
+    }
+    hits ??= search(index, question, 4);
     if (!hits.length && prev) hits = search(index, `${prev} ${question}`, 4);
     const turn: Turn = { id: Date.now(), question, hits, engine: 'extractive', cited: [] };
     const finish = (t: Turn) => { setTurns((all) => [...all, t]); const pg = t.cited[0] ?? t.hits[0]?.passage.page; if (pg) setPreview(pg); };
@@ -145,6 +166,10 @@ export default function AiChat() {
             <EnginePicker engine={engine} onChange={setEngine} builtin={canModel} local={local} fallbackLabel="Search only" />
             <p className="mt-3 max-w-[70ch] text-[13px] text-muted">{engineHint}</p>
             {engine === 'local' && <LocalModelPanel local={local} />}
+            <label className="mt-3 flex items-center gap-2 text-[13px] text-muted">
+              <input type="checkbox" checked={semantic} onChange={(e) => semanticSearch.set(e.target.checked)} className="accent-accent" />
+              Meaning-based search (any language, ~{EMBED_MODEL.mb} MB once)
+            </label>
             <div className="mt-4 space-y-6">
               {turns.map((t) => (
                 <motion.div key={t.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>

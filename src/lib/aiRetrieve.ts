@@ -107,6 +107,22 @@ export function search(index: Bm25Index, query: string, k = 4, minRatio = 0.3): 
   return hits.filter((h) => h.score >= hits[0].score * minRatio).slice(0, k);
 }
 
+/**
+ * Hybrid retrieval: reciprocal-rank fusion (k = 60) of the BM25 ranking and the cosine ranking of unit-length
+ * embeddings. The cosine list keeps only passages within `band` of the best one, so an off-topic question doesn't
+ * promote noise. `passageVecs[i]` belongs to `index.passages[i]`. Scores are fused ranks, not BM25 scores.
+ */
+export function hybridSearch(index: Bm25Index, query: string, qVec: number[], passageVecs: number[][], k = 4, band = 0.08): Hit[] {
+  const sims = passageVecs.map((v) => v.reduce((s, x, i) => s + x * qVec[i], 0));
+  const best = Math.max(...sims);
+  const semantic = sims.map((s, i) => ({ i, s })).filter((x) => x.s >= best - band).sort((a, b) => b.s - a.s || a.i - b.i);
+  const fused = new Map<number, number>();
+  const add = (i: number, rank: number) => fused.set(i, (fused.get(i) ?? 0) + 1 / (60 + rank));
+  search(index, query, index.passages.length).forEach((h, r) => add(h.passage.id, r));
+  semantic.forEach((x, r) => add(x.i, r));
+  return [...fused].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, k).map(([i, score]) => ({ passage: index.passages[i], score }));
+}
+
 const GENERAL = [
   /\b(?:summar|overview|tl;?dr|gist|synopsis|outline|main (?:idea|point|topic)s?|key (?:point|takeaway)s?)/i,
   /\bwhat(?:'s|s| is| are)?\b.{0,40}\b(?:this|the|it)\b.{0,30}\babout\b/i,
