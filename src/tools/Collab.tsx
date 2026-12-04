@@ -16,6 +16,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { Button, Checkbox, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, Slider, inputCls } from '../components/ui';
 import { iceConfig } from '../lib/ice';
+import { safeName } from '../lib/ops4';
+import { parseBoardMsg, transferProblem } from '../lib/p2pGuard';
 import { download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
 
 const ACROSS_LABEL = "Connect across networks (uses Google's public STUN server to find your public address)";
@@ -227,27 +229,42 @@ export function P2pShare() {
         dcRef.current = dc;
         dc.onopen = () => setStatus('connected');
 
+        const fail = (why: string) => {
+          chunks.length = 0;
+          incomingMeta = undefined;
+          dc.close();
+          setStatus('idle');
+          setError(why);
+        };
+
         dc.onmessage = (msg) => {
           if (typeof msg.data === 'string') {
-            const parsed = JSON.parse(msg.data) as FileMetaMsg | EofMsg;
-            if (parsed.kind === 'meta') {
+            let parsed: FileMetaMsg | EofMsg;
+            try { parsed = JSON.parse(msg.data) as FileMetaMsg | EofMsg; } catch { return fail('The sender sent a message that could not be read.'); }
+            if (parsed?.kind === 'meta') {
+              const problem = transferProblem(parsed.size, 0);
+              if (problem) return fail(problem);
               incomingMeta = parsed;
+              chunks.length = 0;
+              receivedBytes = 0;
               setReceivedMeta(parsed);
               setStatus('transferring');
               setProgress(0);
-            } else if (parsed.kind === 'eof' && incomingMeta) {
-              const blob = new Blob(chunks, { type: incomingMeta.type });
-              download(blob, incomingMeta.name, incomingMeta.type);
+            } else if (parsed?.kind === 'eof' && incomingMeta) {
+              if (receivedBytes !== incomingMeta.size) return fail('The transfer ended before the whole file arrived. Ask the sender to try again.');
+              const name = safeName(String(incomingMeta.name), 'received-file');
+              download(new Blob(chunks, { type: 'application/octet-stream' }), name, 'application/octet-stream');
               setStatus('done');
               setProgress(1);
-              setDone(`Received ${incomingMeta.name} (${formatBytes(incomingMeta.size)})`);
+              setDone(`Received ${name} (${formatBytes(incomingMeta.size)})`);
             }
           } else if (msg.data instanceof ArrayBuffer) {
-            chunks.push(msg.data);
+            if (!incomingMeta) return fail('The sender sent data before announcing a file.');
             receivedBytes += msg.data.byteLength;
-            if (incomingMeta) {
-              setProgress(Math.min(1, receivedBytes / Math.max(1, incomingMeta.size)));
-            }
+            const problem = transferProblem(incomingMeta.size, receivedBytes);
+            if (problem) return fail(problem);
+            chunks.push(msg.data);
+            setProgress(Math.min(1, receivedBytes / Math.max(1, incomingMeta.size)));
           }
         };
       };
@@ -679,7 +696,8 @@ export function CollabWhiteboard() {
     dc.onclose = () => setPeerConnected(false);
     dc.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return;
-      const msg = JSON.parse(ev.data) as SyncMsg;
+      const msg = parseBoardMsg(ev.data) as SyncMsg | undefined;
+      if (!msg) return;
       if (msg.kind === 'stroke') {
         setStrokes((prev) => [...prev, msg.stroke]);
       } else if (msg.kind === 'undo') {
