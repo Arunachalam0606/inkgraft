@@ -37,6 +37,7 @@ All fonts are under the SIL Open Font License 1.1.
 | Geist | `licenses/fonts/Geist-OFL.txt` |
 | Instrument Serif | `licenses/fonts/InstrumentSerif-OFL.txt` |
 | Caveat | `licenses/fonts/Caveat-OFL.txt` |
+| Noto Sans for Arabic, Hebrew, Bengali, Tamil, Telugu, Kannada, Malayalam, Gujarati, Gurmukhi, Oriya, Sinhala, Thai, Lao, Khmer, Myanmar, Armenian, Georgian, Ethiopic, Simplified Chinese, Japanese and Korean (PDF composer, `@fontsource/noto-sans-*`) | `licenses/fonts/NotoSansScripts-OFL-1.1.txt` |
 
 When you add a dependency or a font, add it here in the same commit.
 

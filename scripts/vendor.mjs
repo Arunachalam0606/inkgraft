@@ -1,5 +1,5 @@
 // Copy runtime libraries from node_modules into public/vendor so the site loads nothing from third-party CDNs.
-import { cpSync, mkdirSync, readdirSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const out = 'public/vendor';
 const copy = (from, to) => { mkdirSync(to.replace(/\/[^/]+$/, ''), { recursive: true }); cpSync(from, to); };
@@ -19,6 +19,23 @@ for (const pkg of FONT_PKGS) {
     if (/-(latin|latin-ext|tamil)-(400-normal|700-normal|400-italic)\.woff2$/.test(f)) copy(`node_modules/@fontsource/${pkg}/files/${f}`, `${out}/fonts/${f}`);
   }
 }
+// Per-script Noto Sans for the PDF composer (src/lib/composeFonts.ts): the regular weight of every script package, listed in
+// a manifest of unicode ranges so a character is drawn from the file that holds it. Latin subsets of the script packages
+// are skipped (noto-sans covers them); the CJK packages ship ~100 slices each, of which a document loads only a few.
+const NOTO = ['noto-sans', ...['arabic', 'hebrew', 'devanagari', 'bengali', 'tamil', 'telugu', 'kannada', 'malayalam', 'gujarati', 'gurmukhi', 'oriya', 'sinhala', 'thai', 'lao', 'khmer', 'myanmar', 'armenian', 'georgian', 'ethiopic', 'sc', 'jp', 'kr'].filter((s) => s !== 'devanagari').map((s) => `noto-sans-${s}`)];
+const manifest = {};
+for (const pkg of NOTO) {
+  const css = readFileSync(`node_modules/@fontsource/${pkg}/400.css`, 'utf8');
+  manifest[pkg] = [];
+  for (const [, body] of css.matchAll(/@font-face\s*{([^}]*)}/g)) {
+    const file = body.match(/url\(\.\/files\/([^)]+?\.woff)\)/)?.[1]; // WOFF 1, not woff2: src/lib/woff.ts unwraps it to the sfnt a PDF embeds
+    const range = body.match(/unicode-range:\s*([^;]+);/)?.[1];
+    if (!file || !range || (pkg !== 'noto-sans' && /-(latin|latin-ext|math|symbols)-400/.test(file))) continue;
+    copy(`node_modules/@fontsource/${pkg}/files/${file}`, `${out}/fonts/noto/${file}`);
+    manifest[pkg].push({ f: file, r: range.split(',').map((u) => u.trim().slice(2).split('-').map((h) => parseInt(h, 16))).map(([lo, hi]) => [lo, hi ?? lo]) });
+  }
+}
+writeFileSync(`${out}/fonts/noto/manifest.json`, JSON.stringify(manifest));
 // ONNX Runtime for the on-device LLM / Whisper worker; transformers.js would otherwise fetch these from jsDelivr.
 for (const ext of ['mjs', 'wasm']) copy(`node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.${ext}`, `${out}/ort/ort-wasm-simd-threaded.asyncify.${ext}`);
 console.log('vendor: copied runtime libraries to', out);
