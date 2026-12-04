@@ -1,4 +1,5 @@
 import * as pdfjs from 'pdfjs-dist';
+import { ZoomButton } from '../components/Zoom';
 import { AlertTriangle, ChevronLeft, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
@@ -261,7 +262,7 @@ export function RedactionChecker() {
 
             <div className="relative overflow-hidden rounded-xl bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)]">
               {previewUrl ? (
-                <img src={previewUrl} alt={`Page ${page}`} className="block w-full" />
+                <><img src={previewUrl} alt={`Page ${page}`} className="block w-full" /><ZoomButton src={previewUrl} label={`Page ${page}`} /></>
               ) : (
                 <div className="aspect-[3/4]" />
               )}

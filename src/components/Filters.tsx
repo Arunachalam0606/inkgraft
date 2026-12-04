@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { CompareViews } from './CompareViews';
 import { useEffect, useMemo, useState } from 'react';
 import { FILTERS, ORIGINAL, applyFilter, type FilterSet, type Img } from '../lib/filters';
 import { pixels, toCanvas } from '../lib/pdf';
@@ -40,17 +41,9 @@ export function useFilterPages(previewDpi: number, initial: FilterSet = ORIGINAL
 /** Before / after images of the current page, with page navigation. */
 export function BeforeAfter({ before, after, cur, count, onPage }: { before?: Img; after?: string; cur: number; count: number; onPage: (n: number) => void }) {
   const src = useMemo(() => before && toCanvas(before).toDataURL('image/jpeg', 0.85), [before]);
-  const pane = (label: string, url?: string) => (
-    <figure className="min-w-0">
-      <figcaption className="mb-1.5 text-[12px] font-medium uppercase tracking-wide text-faint">{label}</figcaption>
-      <div className="grid aspect-[3/4] place-items-center overflow-hidden rounded-xl border border-line bg-surface-2 p-2">
-        {url ? <img src={url} alt={`${label}, page ${cur + 1}`} className="max-h-full max-w-full rounded-sm shadow-md" /> : <span className="size-5 animate-pulse rounded-full bg-line-strong" />}
-      </div>
-    </figure>
-  );
   return (
     <div>
-      <div className="grid grid-cols-2 gap-3">{pane('Before', src)}{pane('After', after)}</div>
+      <CompareViews a={src} b={after} page={cur + 1} names={['Before', 'After']} />
       {count > 1 && (
         <div className="mt-3 flex items-center justify-center gap-3 text-[13px] text-muted">
           <button onClick={() => onPage(cur - 1)} disabled={cur === 0} aria-label="Previous page" className="rounded-lg p-1.5 hover:bg-surface-2 disabled:opacity-30"><ChevronLeft className="size-4" /></button>

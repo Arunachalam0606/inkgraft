@@ -5,7 +5,6 @@ import { buildPrompt, type Hit } from './aiRetrieve.ts';
 import { replyInstruction, type ReplyLang } from './lang.ts';
 
 export type Dtype = 'q4f16' | 'q4';
-export type ModelSize = 'standard' | 'lite';
 
 export interface ChatModel {
   repo: string;
@@ -17,15 +16,13 @@ export interface ChatModel {
 }
 
 /**
- * Both are Apache-2.0 (Llama and Gemma ship custom, non-permissive licences, so they are not used). Picked by running
- * them on WebGPU (Chrome, Apple GPU): Qwen2.5 in q4f16 overflows fp16 and emits garbage, while Qwen3 0.6B is correct in
- * q4f16 (570 MB) and answers with citations in under a second. Single-file weights above ~1.4 GB cannot be created in
- * 32-bit wasm memory (Qwen3-1.7B q4f16 and Qwen2.5-1.5B q4 both fail with std::bad_alloc), which caps the size.
- * `direct` lists the languages a model writes well; other reply languages go through the translation model.
+ * Apache-2.0 (Llama and Gemma ship custom, non-permissive licences, so they are not used). Picked by running models on
+ * WebGPU (Chrome, Apple GPU): Qwen3 0.6B is correct in q4f16 (570 MB) and answers with citations in under a second.
+ * Single-file weights above ~1.4 GB cannot be created in 32-bit wasm memory, which caps the size.
+ * `direct` lists the languages the model writes well; other reply languages go through the translation model.
  */
-export const CHAT_MODELS: Record<ModelSize, ChatModel> = {
-  standard: { repo: 'onnx-community/Qwen3-0.6B-ONNX', label: 'Qwen3 0.6B', direct: ['en', 'zh', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'ja', 'ko', 'ar', 'tr', 'vi', 'th', 'id', 'nl', 'pl'], weights: { q4f16: { mb: 581, file: 'onnx/model_q4f16.onnx' }, q4: { mb: 930, file: 'onnx/model_q4.onnx' } } },
-  lite: { repo: 'onnx-community/Qwen2.5-0.5B-Instruct', label: 'Qwen2.5 0.5B Instruct (Lite)', direct: ['en'], weights: { q4: { mb: 794, file: 'onnx/model_q4.onnx' } } },
+export const CHAT_MODEL: ChatModel = {
+  repo: 'onnx-community/Qwen3-0.6B-ONNX', label: 'Qwen3 0.6B', direct: ['en', 'zh', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'ja', 'ko', 'ar', 'tr', 'vi', 'th', 'id', 'nl', 'pl'], weights: { q4f16: { mb: 581, file: 'onnx/model_q4f16.onnx' }, q4: { mb: 930, file: 'onnx/model_q4.onnx' } },
 };
 
 /** q4f16 halves the download but needs the WebGPU `shader-f16` feature; plain q4 runs on every WebGPU adapter. */
@@ -40,7 +37,7 @@ export const estimateTokens = (text: string) => Math.ceil(text.length / 3.5);
 const msgTokens = (m: Msg[]) => m.reduce((n, x) => n + estimateTokens(x.content) + 4, 0);
 
 /**
- * Prompt budget. Qwen2.5 accepts 32k tokens, but in a browser tab the KV cache and prefill time grow with every token,
+ * Prompt budget. The model accepts 32k tokens, but in a browser tab the KV cache and prefill time grow with every token,
  * so inputs are kept to a few thousand tokens: fast on integrated GPUs and well inside the window.
  */
 export const BUDGET = { input: 3000, summaryOut: { short: 160, medium: 280, long: 450 } as Record<SummaryLength, number>, notesOut: 220, chatOut: 300 };

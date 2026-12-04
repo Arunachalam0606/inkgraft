@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { ZoomButton } from './Zoom';
 import { Camera, ChevronDown, Loader2, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -532,10 +533,11 @@ export function Thumb({ doc, page, rotation = 0, width = 150 }: { doc: PDFDocume
     return () => { alive = false; io.disconnect(); };
   }, [doc, page, width]);
   return (
-    <div ref={ref} className="grid aspect-[3/4] place-items-center overflow-hidden rounded-[4px] bg-paper shadow-[0_1px_2px_#0000001a,0_12px_24px_-14px_#00000059]">
+    <div ref={ref} className="relative grid aspect-[3/4] place-items-center overflow-hidden rounded-[4px] bg-paper shadow-[0_1px_2px_#0000001a,0_12px_24px_-14px_#00000059]">
       {url
         ? <motion.img src={url} alt={`Page ${page}`} initial={{ opacity: 0 }} animate={{ opacity: 1, rotate: rotation, scale: Math.abs(rotation) % 180 === 90 ? 0.74 : 1 }} transition={{ type: 'spring', duration: 0.4, bounce: 0 }} className="max-h-full max-w-full object-contain" />
         : <span className="size-4 animate-pulse rounded-full bg-black/10" />}
+      {url && width > 120 && <ZoomButton label={`Page ${page}`} load={async () => (await renderPage(doc, page, { width: 1800 })).toDataURL('image/jpeg', 0.9)} />}
     </div>
   );
 }

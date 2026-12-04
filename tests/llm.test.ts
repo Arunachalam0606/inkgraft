@@ -1,16 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUDGET, bulletItems, CHAT_MODELS, chatMessages, chunkChars, estimateTokens, formatMb, mapReduceSummary, pickDtype, summaryMessages, type Msg } from '../src/lib/llm.ts';
+import { BUDGET, bulletItems, CHAT_MODEL, chatMessages, chunkChars, estimateTokens, formatMb, mapReduceSummary, pickDtype, summaryMessages, type Msg } from '../src/lib/llm.ts';
 import { extractCitations, type Hit } from '../src/lib/aiRetrieve.ts';
 
 const hit = (page: number, text: string, id = page): Hit => ({ passage: { id, page, text }, score: 1 });
 
 test('model catalogue and dtype choice', () => {
-  assert.equal(pickDtype(CHAT_MODELS.standard, true), 'q4f16');
-  assert.equal(pickDtype(CHAT_MODELS.standard, false), 'q4');
-  assert.equal(pickDtype(CHAT_MODELS.lite, true), 'q4'); // Qwen2.5 has no usable q4f16
-  assert.ok(CHAT_MODELS.lite.weights.q4.mb < CHAT_MODELS.standard.weights.q4.mb);
-  for (const m of Object.values(CHAT_MODELS)) assert.match(m.repo, /^onnx-community\//);
+  assert.equal(pickDtype(CHAT_MODEL, true), 'q4f16');
+  assert.equal(pickDtype(CHAT_MODEL, false), 'q4');
+  assert.match(CHAT_MODEL.repo, /^onnx-community\//);
   assert.equal(formatMb(491), '491 MB');
   assert.equal(formatMb(1230), '1.2 GB');
 });

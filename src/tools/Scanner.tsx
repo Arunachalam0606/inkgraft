@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { ZoomButton } from '../components/Zoom';
 import { Camera, Crop, ImagePlus, RotateCw, ScanSearch, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
@@ -161,7 +162,8 @@ export function Scanner() {
               <Button variant="secondary" onClick={() => upd({ rotate: shot.rotate + 90 })}><RotateCw className="size-4" />Rotate</Button>
               <Button variant="secondary" onClick={() => { setShots((all) => all.filter((x) => x.id !== shot.id)); setCur(shots.find((x) => x.id !== shot.id)?.id); }}><Trash2 className="size-4" />Remove</Button>
             </div>
-            <div className="grid min-h-[300px] place-items-center rounded-2xl border border-line bg-surface-2 p-3">
+            <div className="relative grid min-h-[300px] place-items-center rounded-2xl border border-line bg-surface-2 p-3">
+              {preview && <ZoomButton src={preview} label="Straightened page" />}
               {preview ? <img src={preview} alt="Straightened page" className="max-h-[70vh] rounded shadow-lg" /> : <span className="size-6 animate-pulse rounded-full bg-line-strong" />}
             </div>
             <FilterPanel page={flat} filters={shots.map((s) => s.filter)} cur={shots.indexOf(shot)} onChange={(fs) => setShots((all) => all.map((s, i) => ({ ...s, filter: fs[i] })))} />
