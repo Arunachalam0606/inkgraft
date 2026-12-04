@@ -91,18 +91,32 @@ export function findFilledBoxes(opList: OpList, OPS: Record<string, number>, vp:
 /**
  * Share of the page (0-1) painted by images, summed over placements (overlaps count twice, then capped at 1).
  * A scanned body under a typed header shows up here even though the page has some real text.
+ * Form XObjects (pdf.js flattens them between paintFormXObjectBegin/End) apply their matrix, and repeated or
+ * grouped image paints count once per placement.
+ * shortcut: form bbox clipping is ignored, so an image clipped small by its form is over-counted; upgrade if noisy.
  */
 export function imageCoverage(opList: OpList, OPS: Record<string, number>, vp: { width: number; height: number }): number {
-  const paints = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat].filter((o) => o !== undefined));
+  const single = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject].filter((o) => o !== undefined));
   const stack: Matrix6[] = [];
   let ctm: Matrix6 = [1, 0, 0, 1, 0, 0];
   let area = 0;
+  const det = (m: Matrix6) => Math.abs(m[0] * m[3] - m[1] * m[2]);
   opList.fnArray.forEach((fn, i) => {
     const args = opList.argsArray[i] as unknown[];
-    if (fn === OPS.save) stack.push(ctm);
-    else if (fn === OPS.restore) ctm = stack.pop() ?? ctm;
+    if (fn === OPS.save || fn === OPS.paintFormXObjectBegin) {
+      stack.push(ctm);
+      if (fn === OPS.paintFormXObjectBegin && Array.isArray(args) && ((args[0] as ArrayLike<number> | undefined)?.length ?? 0) >= 6) ctm = mul(ctm, Array.from(args[0] as ArrayLike<number>).slice(0, 6) as Matrix6); // pdf.js hands the matrix over as a typed array
+    } else if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
     else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) ctm = mul(ctm, args.slice(0, 6) as Matrix6);
-    else if (paints.has(fn)) area += Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]);
+    else if (single.has(fn)) area += det(ctm);
+    else if (fn === OPS.paintImageXObjectRepeat && Array.isArray(args)) {
+      const [, sx, sy, pos] = args as [unknown, number, number, ArrayLike<number>];
+      area += det(ctm) * Math.abs(sx * sy) * Math.floor((pos?.length ?? 0) / 2);
+    } else if ((fn === OPS.paintImageMaskXObjectGroup || fn === OPS.paintInlineImageXObjectGroup) && Array.isArray(args)) {
+      // mask group: args[0] is the image list; inline group: args[1] is the placement map
+      const list = (fn === OPS.paintImageMaskXObjectGroup ? args[0] : args[1]) as { transform?: number[] }[] | undefined;
+      for (const g of Array.isArray(list) ? list : []) if (g.transform?.length === 6) area += det(mul(ctm, g.transform as Matrix6));
+    }
   });
   return Math.min(1, area / (vp.width * vp.height));
 }

@@ -17,7 +17,7 @@ import { PDFDocument } from '@cantoo/pdf-lib';
 import { Button, Checkbox, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, Slider, inputCls } from '../components/ui';
 import { iceConfig } from '../lib/ice';
 import { safeName } from '../lib/ops4';
-import { parseBoardMsg, transferProblem } from '../lib/p2pGuard';
+import { MAX_STROKES, parseBoardMsg, transferProblem } from '../lib/p2pGuard';
 import { download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
 
 const ACROSS_LABEL = "Connect across networks (uses Google's public STUN server to find your public address)";
@@ -582,7 +582,7 @@ export function CollabWhiteboard() {
     if (!draft) return;
     const finished = draft;
     setDraft(null);
-    setStrokes((prev) => [...prev, finished]);
+    setStrokes((prev) => [...prev, finished].slice(-MAX_STROKES));
     sendSync({ kind: 'stroke', stroke: finished });
   };
 
@@ -699,7 +699,7 @@ export function CollabWhiteboard() {
       const msg = parseBoardMsg(ev.data) as SyncMsg | undefined;
       if (!msg) return;
       if (msg.kind === 'stroke') {
-        setStrokes((prev) => [...prev, msg.stroke]);
+        setStrokes((prev) => [...prev, msg.stroke].slice(-MAX_STROKES)); // drop the oldest beyond the cap
       } else if (msg.kind === 'undo') {
         setStrokes((prev) => prev.filter((s) => s.id !== msg.id));
       } else if (msg.kind === 'clear') {

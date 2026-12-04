@@ -78,12 +78,6 @@ export async function pageNeedsOcr(doc: PDFDocumentProxy, n: number, textWordCou
   return imageCoverage(await page.getOperatorList(), OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 })) > OCR_IMAGE_SHARE;
 }
 
-/** The PDF's own words plus the OCR words that do not sit on one of them (OCR re-reads the typed text too). */
-export function mergeOcrWords(text: Word[], ocr: Word[]): Word[] {
-  const on = (a: Word, b: Word) => Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x) && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y);
-  return [...text, ...ocr.filter((o) => !text.some((t) => on(o, t)))];
-}
-
 /** Words from OCR of the rendered page (for scans), same fraction units. */
 export async function ocrWords(doc: PDFDocumentProxy, n: number, worker: Awaited<ReturnType<typeof ocrWorker>>): Promise<Word[]> {
   const c = await renderPage(doc, n, { scale: 2.5 });
