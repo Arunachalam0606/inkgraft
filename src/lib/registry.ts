@@ -5,7 +5,7 @@ import {
   Hash, ListOrdered, PanelTop, Stamp, Contrast, NotebookPen, Image, FileText, FileCode2, FileType, Table, FileImage,
   Type, Images, Tags, AudioLines, Lock, KeyRound, Fingerprint, ShieldCheck, ScanSearch, Columns2, Wrench, Receipt,
   Calculator, FolderCheck, BookOpen, Briefcase, FilePlus2, FileSpreadsheet, Presentation, FileCheck2, ShieldAlert,
-  Share2, PenTool, FileCode, Archive, ScanLine, Bookmark, HardDrive, LockOpen, Sparkles, MessageSquareText, SlidersHorizontal, FileAudio,
+  Share2, PenTool, FileCode, Archive, ScanLine, Bookmark, HardDrive, LockOpen, Sparkles, MessageSquareText, SlidersHorizontal, FileAudio, Languages,
 } from 'lucide-react';
 
 export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'ai' | 'smart' | 'business' | 'collab';
@@ -116,6 +116,8 @@ export const TOOLS: Tool[] = [
 
   t('ai-summarize', 'AI PDF Summarizer', 'Summarize a PDF on your device — with your browser’s built-in AI when it has one, otherwise a private extractive summary.', 'ai', Sparkles, true, { keywords: 'summary summarise tldr key points abstract gemini nano' }),
   t('ai-chat', 'Chat with PDF', 'Ask questions about a PDF and get answers with page citations — retrieved and answered on this device.', 'ai', MessageSquareText, true, { keywords: 'ask question qa search chatbot rag prompt' }),
+
+  t('translate-pdf', 'Translate PDF', 'Translate a PDF into another language on your device. Each sentence is detected on its own, so mixed-language documents work.', 'ai', Languages, true, { keywords: 'translate translation language tamil hindi arabic convert english' }),
 
   t('ocr', 'Searchable PDF (OCR)', 'Add a hidden text layer to scanned PDFs so you can search and copy.', 'smart', ScanSearch, true, { keywords: 'ocr text recognize searchable' }),
   t('compare', 'Compare PDFs', 'Compare two PDFs side-by-side with both visual pixel diff and line-by-line text diff.', 'smart', Columns2, true, { keywords: 'diff compare text visual' }),

@@ -1,5 +1,6 @@
 // On-device retrieval for "Chat with PDF": page-aware passage chunking, BM25 ranking, highlighting, prompt building. Pure TS, no DOM.
 import { splitSentences, tokenize } from './aiSummarize.ts';
+import { dominantScript } from './script.ts';
 
 export interface Passage {
   id: number;
@@ -105,6 +106,36 @@ export function search(index: Bm25Index, query: string, k = 4, minRatio = 0.3): 
   });
   hits.sort((a, b) => b.score - a.score || a.passage.id - b.passage.id);
   return hits.filter((h) => h.score >= hits[0].score * minRatio).slice(0, k);
+}
+
+/**
+ * Hybrid retrieval: reciprocal-rank fusion (k = 60) of the BM25 ranking and the cosine ranking of unit-length
+ * embeddings. The cosine list keeps only passages within `band` of the best one, so an off-topic question doesn't
+ * promote noise. `passageVecs[i]` belongs to `index.passages[i]`. Scores are fused ranks, not BM25 scores.
+ */
+export function hybridSearch(index: Bm25Index, query: string, qVec: number[], passageVecs: number[][], k = 4, band = 0.08): Hit[] {
+  const sims = passageVecs.map((v) => v.reduce((s, x, i) => s + x * qVec[i], 0));
+  const best = Math.max(...sims);
+  const semantic = sims.map((s, i) => ({ i, s })).filter((x) => x.s >= best - band).sort((a, b) => b.s - a.s || a.i - b.i);
+  const fused = new Map<number, number>();
+  const add = (i: number, rank: number) => fused.set(i, (fused.get(i) ?? 0) + 1 / (60 + rank));
+  search(index, query, index.passages.length).forEach((h, r) => add(h.passage.id, r));
+  semantic.forEach((x, r) => add(x.i, r));
+  return [...fused].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, k).map(([i, score]) => ({ passage: index.passages[i], score }));
+}
+
+/** Best cosine below this, with no shared words, means "not in this document". Calibrated with multilingual-e5-small on a sample report: unrelated questions score 0.74-0.84, answerable ones 0.85-0.89. */
+export const OFF_TOPIC_FLOOR = 0.84;
+
+/**
+ * True when the question has no word in common with the document AND nothing is semantically close. Cross-script
+ * questions (a Tamil question over an English PDF) score lower even when relevant, so they are never judged off-topic.
+ */
+export function isOffTopic(index: Bm25Index, query: string, qVec: number[], passageVecs: number[][], floor = OFF_TOPIC_FLOOR): boolean {
+  if (search(index, query, 1).length) return false;
+  if (dominantScript(query) !== dominantScript(index.passages.slice(0, 5).map((p) => p.text).join(' '))) return false;
+  const best = Math.max(...passageVecs.map((v) => v.reduce((s, x, i) => s + x * qVec[i], 0)));
+  return best < floor;
 }
 
 const GENERAL = [

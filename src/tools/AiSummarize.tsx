@@ -8,8 +8,12 @@ import { baseName, download } from '../lib/pdf';
 import { summarizeExtractive, type SummaryLength } from '../lib/aiSummarize';
 import { createSummarizer, getSummarizer, summarizeWithSession, summarizerAvailability, type Availability } from '../lib/aiBrowser';
 import { bulletItems, mapReduceSummary } from '../lib/llm';
-import { generate, stopGeneration } from '../lib/localAi';
-import { EngineBadge, EnginePicker, LocalModelPanel, useEngine, useLocalModel, usePageTexts, type Engine } from './AiCommon';
+import { generate, stopGeneration, translateTexts } from '../lib/localAi';
+import { replyLanguage } from '../lib/prefs';
+import { language, replyPath } from '../lib/lang';
+import { translateAnswer } from '../lib/translate';
+import { LangPicker } from '../components/LangPicker';
+import { EngineBadge, EnginePicker, LocalModelPanel, useEngine, useLocalModel, OcrPrompt, usePageTexts, useTranslateModel, type Engine } from './AiCommon';
 
 interface Result { engine: Engine; note: string; items?: string[]; paragraph?: string }
 
@@ -18,7 +22,7 @@ const BADGE: Record<Engine, string> = { builtin: 'Built-in AI (on-device)', loca
 
 export default function AiSummarize() {
   const { pdf, error, open, reset } = useSinglePdf();
-  const { pages, ocr, status, readingPage, error: readError } = usePageTexts(pdf?.doc);
+  const { pages, ocr, scans, readScans, status, readingPage, error: readError } = usePageTexts(pdf?.doc);
   const [length, setLength] = useState<SummaryLength>('medium');
   const [bullets, setBullets] = useState(false);
   const [avail, setAvail] = useState<Availability>('unavailable');
@@ -30,6 +34,8 @@ export default function AiSummarize() {
   const stopped = useRef(false);
   const api = getSummarizer();
   const local = useLocalModel();
+  const reply = replyLanguage.use();
+  const translator = useTranslateModel();
 
   useEffect(() => { void summarizerAvailability(api).then(setAvail); }, [api]);
   useEffect(() => { setResult(undefined); setFailure(undefined); }, [pdf]);
@@ -61,15 +67,22 @@ export default function AiSummarize() {
     stopped.current = false;
     let parts = 1;
     setBusy('Writing the summary');
-    const out = await mapReduceSummary(text, (messages, max) => {
+    const path = replyPath(reply, local.model.direct);
+    let out = await mapReduceSummary(text, (messages, max) => {
       setStream('');
       return generate(messages, max, { onToken: (t) => setStream((s) => (s ?? '') + t) });
     }, {
-      length, bullets, aborted: () => stopped.current,
+      length, bullets, reply: path === 'translate' ? 'en' : reply, aborted: () => stopped.current,
       onStep: (i, n, round) => { parts = n; setBusy(`${round > 1 ? 'Condensing notes' : 'Taking notes'} · part ${i + 1} of ${n}`); },
       onFinal: () => setBusy('Writing the summary'),
     });
-    const note = `${local.model.label}${parts > 1 ? ` · ${parts} parts summarized, then combined` : ''}${stopped.current ? ' · stopped early' : ''}`;
+    if (path === 'translate') {
+      setBusy('Translating the summary');
+      await translator.ensure();
+      out = await translateAnswer(out, 'en', reply, translateTexts);
+    }
+    const lang = reply === 'doc' ? '' : path === 'direct' ? ` · ${language(reply)?.name}, written by the model` : ` · ${language(reply)?.name}, translated from English`;
+    const note = `${local.model.label}${lang}${parts > 1 ? ` · ${parts} parts summarized, then combined` : ''}${stopped.current ? ' · stopped early' : ''}`;
     setResult(bullets ? { engine: 'local', note, items: bulletItems(out) } : { engine: 'local', note, paragraph: out });
   };
 
@@ -88,7 +101,7 @@ export default function AiSummarize() {
   if (!pdf) return <><Dropzone onFiles={([f]) => open(f)} /><ErrorNote error={error} /></>;
   const body = result ? resultText(result, '•') : '';
   const save = (md: boolean) => download(new Blob([md ? `# Summary of ${pdf.file.name}\n\n${resultText(result!, '-')}\n` : `${body}\n`], { type: md ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8' }), `${baseName(pdf.file.name)}-summary.${md ? 'md' : 'txt'}`, md ? 'text/markdown' : 'text/plain');
-  const noText = pages && !text.trim();
+  const noText = pages && !text.trim() && !scans?.length;
   const engineHint = engine === 'builtin'
     ? (avail === 'available' ? 'Built-in AI is ready on this device.' : 'Built-in AI is supported here; the browser downloads its model once (a few GB) the first time you summarize.')
     : engine === 'local' ? 'A small language model runs on your GPU and writes the summary. Long PDFs are summarized part by part, then combined.'
@@ -99,10 +112,11 @@ export default function AiSummarize() {
   return (
     <div>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages${ocr ? ` · ${ocr} read with OCR` : ''}`} onRemove={reset} />
+      {pdf && scans?.length ? <OcrPrompt doc={pdf.doc} scans={scans} busy={!!status} onRun={(l) => void readScans(l)} /> : null}
       {status && readingPage && <ScanLamp className="mt-5" status={status}><Thumb doc={pdf.doc} page={readingPage} width={160} /></ScanLamp>}
       <ErrorNote error={readError} />
       {noText && <p className="mt-4 text-[14px] text-warning">No text found in this PDF, even with OCR.</p>}
-      {pages && !noText && (
+      {pages && !noText && !!text.trim() && (
         <>
           <div className="mt-6 grid gap-5 sm:grid-cols-2">
             <Group label="Length"><Segmented id="len" value={length} onChange={setLength} options={[{ value: 'short', label: 'Short' }, { value: 'medium', label: 'Medium' }, { value: 'long', label: 'Long' }]} /></Group>
@@ -111,6 +125,13 @@ export default function AiSummarize() {
           <div className="mt-5"><EnginePicker engine={engine} onChange={setEngine} builtin={canBuiltIn} local={local} fallbackLabel="Extractive" /></div>
           <p className="mt-3 max-w-[70ch] text-[13px] text-muted">{engineHint}</p>
           {engine === 'local' && <LocalModelPanel local={local} />}
+          {engine === 'local' && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 text-[13px] text-muted">
+              Summary language
+              <LangPicker label="Summary language" value={reply} onChange={(c) => replyLanguage.set(c)} extra={[{ value: 'doc', label: 'Same as the document' }]} />
+              {replyPath(reply, local.model.direct) === 'translate' && <span className="text-faint">written in English, then translated (~{translator.mb} MB model, once)</span>}
+            </div>
+          )}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <Button onClick={run} busy={!!busy && stream === undefined} disabled={!!busy || needsDownload || !!local.progress}>Summarize</Button>
             {busy && stream !== undefined && <Button variant="ghost" onClick={stop}><Square className="size-3.5" />Stop</Button>}

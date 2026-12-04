@@ -51,8 +51,21 @@ export const stopGeneration = () => { if (worker) void call({ type: 'stop' }); }
 export const loadAsrModel = (repo: string, webgpu: boolean, h?: Handlers) => call<void>({ type: 'load-asr', repo, webgpu }, h);
 export interface AsrChunk { timestamp: [number, number | null]; text: string }
 /** Transcribes ≤30 s of 16 kHz mono audio. The buffer is transferred (unusable afterwards). */
-export const transcribe = (audio: Float32Array, language?: string) =>
-  call<{ text: string; chunks?: AsrChunk[] }>({ type: 'transcribe', audio, language }, {}, [audio.buffer]);
+/** `language`: Whisper code of the spoken language (omit to detect). `translate`: write the speech in English instead. */
+export const transcribe = (audio: Float32Array, language?: string, translate = false) =>
+  call<{ text: string; chunks?: AsrChunk[] }>({ type: 'transcribe', audio, language, translate }, {}, [audio.buffer]);
+
+/** Multilingual sentence embeddings (E5): the same space for questions and passages in ~100 languages. */
+export const EMBED_MODEL = { repo: 'Xenova/multilingual-e5-small', label: 'multilingual-e5-small', mb: 118, file: 'onnx/model_quantized.onnx' };
+export const loadEmbedModel = (h?: Handlers) => call<void>({ type: 'load-embed', repo: EMBED_MODEL.repo }, h);
+/** E5 was trained with these prefixes; without them the vectors of questions and passages don't line up. */
+export const embed = (texts: string[], kind: 'query' | 'passage') =>
+  call<number[][]>({ type: 'embed', texts: texts.map((t) => `${kind}: ${t}`) });
+
+/** M2M-100 418M (MIT): 100 languages in one model. Codes are the `m2m` field of lang.ts. */
+export const TRANSLATE_MODEL = { repo: 'Xenova/m2m100_418M', label: 'M2M-100 418M', mb: 632, file: 'onnx/decoder_model_merged_quantized.onnx' };
+export const loadTranslateModel = (h?: Handlers) => call<void>({ type: 'load-translate', repo: TRANSLATE_MODEL.repo }, h);
+export const translateTexts = (texts: string[], from: string, to: string) => call<string[]>({ type: 'translate', texts, from, to });
 
 export interface GpuInfo { webgpu: boolean; f16: boolean }
 /** WebGPU adapter check without touching the worker. `f16` = supports the shader-f16 feature (q4f16 weights). */
