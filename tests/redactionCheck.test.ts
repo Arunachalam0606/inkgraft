@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, PDFOperator, PDFOperatorNames, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { findFilledBoxes, imageCoverage } from '../src/lib/redactionCheck.ts';
 
@@ -57,4 +57,28 @@ test('imageCoverage: a page-sized scan is ~1, a small logo is small, no image is
   assert.ok((await cov(200, 150)) > 0.7);
   assert.ok((await cov(20, 20)) < 0.25);
   assert.equal(await cov(0, null), 0);
+});
+
+test('imageCoverage: a scan wrapped in a form XObject with a scaling matrix still reports ~full coverage', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const d = await PDFDocument.create(); const p = d.addPage([200, 200]);
+  const img = await d.embedPng(png);
+  const ctx = d.context;
+  const form = ctx.stream('q 1 0 0 1 0 0 cm /Im0 Do Q', {
+    Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 1, 1], Matrix: [200, 0, 0, 200, 0, 0],
+    Resources: ctx.obj({ XObject: { Im0: img.ref } }),
+  });
+  p.node.setXObject(PDFName.of('Fm0'), ctx.register(form));
+  p.pushOperators(PDFOperator.of(PDFOperatorNames.PushGraphicsState), PDFOperator.of(PDFOperatorNames.DrawObject, [PDFName.of('Fm0')]), PDFOperator.of(PDFOperatorNames.PopGraphicsState));
+  const page = await (await getDocument({ data: await d.save() }).promise).getPage(1);
+  assert.ok(imageCoverage(await page.getOperatorList(), OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 })) > 0.9);
+});
+
+test('imageCoverage: repeated image placements are counted once each and the total is clamped to 1', () => {
+  const O = { save: 1, restore: 2, transform: 3, paintImageXObject: 4, paintImageXObjectRepeat: 5, paintFormXObjectBegin: 6, paintFormXObjectEnd: 7 };
+  const vp = { width: 100, height: 100 };
+  const rep = { fnArray: [O.paintImageXObjectRepeat], argsArray: [['img', 10, 10, [0, 0, 20, 0, 40, 0]]] };
+  assert.equal(imageCoverage(rep, O, vp), 300 / 10000);
+  const big = { fnArray: [O.paintFormXObjectBegin, O.paintImageXObject, O.paintImageXObject, O.paintFormXObjectEnd, O.paintImageXObject], argsArray: [[[100, 0, 0, 100, 0, 0], null], [], [], [], []] };
+  assert.equal(imageCoverage(big, O, vp), 1);
 });
