@@ -86,15 +86,22 @@
   .inline::selection { background: var(--sel); color: transparent; }
   .page.editing .word.sel { background: none; outline: none; }
   .tframe { position: absolute; z-index: 3; pointer-events: none; }
-  .th { position: absolute; width: 18px; height: 18px; padding: 0; border: 1.5px solid var(--accent); background: #fff; border-radius: 4px; pointer-events: auto; touch-action: none; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
-  .th.move { left: -22px; top: -4px; cursor: move; }
-  .th.move::after { content: "✥"; font-size: 12px; line-height: 15px; color: var(--accent); }
-  .th.size { right: -10px; bottom: -10px; cursor: nwse-resize; }
-  .th.rot { left: calc(50% - 9px); top: -30px; border-radius: 50%; cursor: grab; }
-  .th.rot::after { content: "↻"; font-size: 12px; line-height: 15px; color: var(--accent); }
+  .tframe { outline: 1px solid var(--accent); }
+  .te { position: absolute; pointer-events: auto; touch-action: none; cursor: move; }
+  .te.t, .te.b { left: 0; right: 0; height: 8px; }
+  .te.l, .te.r { top: 0; bottom: 0; width: 8px; }
+  .te.t { top: -4px; } .te.b { bottom: -4px; } .te.l { left: -4px; } .te.r { right: -4px; }
+  .th { position: absolute; width: 10px; height: 10px; padding: 0; border: 1.5px solid var(--accent); background: #fff; border-radius: 2px; pointer-events: auto; touch-action: none; }
+  .th::before { content: ""; position: absolute; inset: -7px; } /* larger hit area than the drawn knob */
+  .th.nw { left: -6px; top: -6px; cursor: nwse-resize; }
+  .th.ne { right: -6px; top: -6px; cursor: nesw-resize; }
+  .th.sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+  .th.se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+  .th.rot { left: calc(50% - 6px); top: -28px; width: 12px; height: 12px; border-radius: 50%; cursor: grab; }
+  .th.rot::after { content: ""; position: absolute; left: 4px; top: 11px; width: 1px; height: 17px; background: var(--accent); pointer-events: none; }
+  @media (pointer: coarse) { .th::before { inset: -17px; } .te.t, .te.b { height: 18px; } .te.l, .te.r { width: 18px; } .te.t { top: -14px; } .te.b { bottom: -14px; } .te.l { left: -14px; } .te.r { right: -14px; } .th.rot { top: -44px; } .th.rot::after { height: 33px; } }
   .tframe { transform-origin: 50% 50%; }
-  .tframe.drag { outline: 1.5px dashed var(--accent); }
-  .th.size::after { content: ""; position: absolute; right: 3px; bottom: 3px; border: 4px solid var(--accent); border-top-color: transparent; border-left-color: transparent; }
+  .tframe.drag { outline-style: dashed; }
   .pop { width: 320px; }
   .pop .orig { font-size: 12px; color: var(--muted); margin-bottom: 6px; overflow-wrap: anywhere; }
   .empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; }

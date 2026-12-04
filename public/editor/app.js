@@ -948,14 +948,17 @@ function openEditor() {
   });
   const bar = document.createElement('div');
   bar.className = 'pop';
-  bar.innerHTML = `<div class="row"><span class="hint" style="margin-right:auto">${esc(st.family)}${st.weight > 500 ? ' Bold' : ''} · ${Math.round(st.score * 100)}% match<br>Enter apply · Esc cancel · drag ✥ move · ◢ resize · ↻ rotate</span>
+  bar.innerHTML = `<div class="row"><span class="hint" style="margin-right:auto">${esc(st.family)}${st.weight > 500 ? ' Bold' : ''} · ${Math.round(st.score * 100)}% match<br>Enter apply · Esc cancel · drag the border to move, a corner to resize, the knob to rotate</span>
     <button class="btn small" data-act="cancel">Cancel</button><button class="btn primary small" data-act="apply">Apply</button></div>`;
   bar.style.left = `${Math.max(0, Math.min(box.x0 * k, pg.el.clientWidth - 320))}px`;
   bar.style.top = `${box.y1 * k + 14}px`;
   const frame = document.createElement('div');
   frame.className = 'tframe';
   Object.assign(frame.style, { left: `${box.x0 * k - 6}px`, top: `${box.y0 * k - 6}px`, width: `${(box.x1 - box.x0) * k + 12}px`, height: `${(box.y1 - box.y0) * k + 12}px` });
-  frame.innerHTML = '<button class="th move" data-t="move" title="Drag to move" aria-label="Move text"></button><button class="th size" data-t="size" title="Drag to resize" aria-label="Resize text"></button><button class="th rot" data-t="rot" title="Drag sideways to rotate (hold Shift for fine)" aria-label="Rotate text"></button>';
+  // a transform box like desktop PDF editors: drag the border to move, a corner to resize, the top knob to rotate
+  frame.innerHTML = ['t', 'r', 'b', 'l'].map((s) => `<i class="te ${s}" data-t="move"></i>`).join('')
+    + ['nw', 'ne', 'sw', 'se'].map((c) => `<button class="th c ${c}" data-t="size" data-c="${c}" aria-label="Resize text from the ${c} corner"></button>`).join('')
+    + '<button class="th rot" data-t="rot" title="Drag to rotate (hold Shift for 15° steps)" aria-label="Rotate text"></button>';
   pg.el.append(inp, bar, frame);
   pg.el.classList.add('editing');
   renderOverlay(pi);
@@ -987,13 +990,27 @@ function startTransform(e) {
   const { pi, li, wi, wj, st, box, k, frame } = ed, x0 = e.clientX, y0 = e.clientY;
   const pr = ed.pg_el.getBoundingClientRect(), cxs = pr.left + (box.x0 + box.x1) / 2 * k, cys = pr.top + (box.y0 + box.y1) / 2 * k; // centre on screen
   const fr = { l: parseFloat(frame.style.left), t: parseFloat(frame.style.top), w: parseFloat(frame.style.width), h: parseFloat(frame.style.height) };
-  const r0 = Math.hypot(x0 - cxs, y0 - cys) || 1;
+  // resizing keeps the opposite corner where it is, as desktop editors do
+  const corner = e.target.dataset.c || 'se';
+  const anchor = { x: corner.includes('w') ? box.x1 : box.x0, y: corner.includes('n') ? box.y1 : box.y0 };
+  const centre = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
+  const ax = pr.left + anchor.x * k, ay = pr.top + anchor.y * k;
+  const r0 = Math.hypot(x0 - ax, y0 - ay) || 1, a0 = Math.atan2(y0 - cys, x0 - cxs);
   let live = false, raf = 0, last = null;
   ed.inp.style.visibility = 'hidden'; ed.bar.hidden = true; frame.classList.add('drag');
   const move = (ev) => {
     if (mode === 'move') last = { dx: (ev.clientX - x0) / k, dy: (ev.clientY - y0) / k, s: 1, rot: 0 };
-    else if (mode === 'size') last = { dx: 0, dy: 0, s: Math.max(0.3, Math.min(4, Math.hypot(ev.clientX - cxs, ev.clientY - cys) / r0)), rot: 0 };
-    else last = { dx: 0, dy: 0, s: 1, rot: (ev.clientX - x0) * (ev.shiftKey ? 0.02 : 0.1) * Math.PI / 180 }; // scans need fine angles: 0.1°/px
+    else if (mode === 'size') {
+      const s = Math.max(0.3, Math.min(4, Math.hypot(ev.clientX - ax, ev.clientY - ay) / r0));
+      last = { dx: (centre.x - anchor.x) * (s - 1), dy: (centre.y - anchor.y) * (s - 1), s, rot: 0 };
+    } else {
+      // the text follows the pointer around its centre
+      let rot = Math.atan2(ev.clientY - cys, ev.clientX - cxs) - a0;
+      rot = Math.atan2(Math.sin(rot), Math.cos(rot));
+      if (ev.shiftKey) rot = Math.round(rot / (Math.PI / 12)) * (Math.PI / 12);
+      last = { dx: 0, dy: 0, s: 1, rot };
+    }
+    if (mode !== 'move') setStatus(mode === 'size' ? `${Math.round(last.s * 100)}%` : `${(last.rot * 180 / Math.PI).toFixed(1)}°`);
     const w = (fr.w - 12) * last.s + 12, h = (fr.h - 12) * last.s + 12;
     Object.assign(frame.style, { left: `${fr.l + (fr.w - w) / 2 + last.dx * k}px`, top: `${fr.t + (fr.h - h) / 2 + last.dy * k}px`, width: `${w}px`, height: `${h}px`, transform: `rotate(${last.rot}rad)` });
     cancelAnimationFrame(raf);
@@ -1003,7 +1020,8 @@ function startTransform(e) {
     });
   };
   const up = () => {
-    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    setStatus('');
     cancelAnimationFrame(raf);
     if (live) popGroup();
     if (last && (Math.abs(last.dx) + Math.abs(last.dy) >= 0.5 || last.s !== 1 || last.rot)) state.redo = [], transformWords(pi, li, wi, wj, last.dx, last.dy, last.s, ++state.group, st, last.rot);
@@ -1011,7 +1029,7 @@ function startTransform(e) {
     refreshFind(); renderHistory();
     openEditor(); // keep the moved text selected for further nudges / edits
   };
-  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 }
 
 function preview() {
