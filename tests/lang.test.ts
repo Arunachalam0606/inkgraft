@@ -56,3 +56,16 @@ test('language table: unique codes, codes for every translatable language, searc
   assert.equal(fromLocale('pt-BR')?.code, 'pt');
   assert.equal(fromLocale('xx'), undefined);
 });
+
+test('replyPath routes by the model\'s direct languages and translator coverage', async () => {
+  const { replyPath, replyInstruction } = await import('../src/lib/lang.ts');
+  assert.equal(replyPath('doc', []), 'direct');
+  assert.equal(replyPath('en', []), 'direct');
+  assert.equal(replyPath('ta', ['ta']), 'direct');
+  assert.equal(replyPath('ta', ['en', 'fr']), 'translate');
+  assert.equal(replyPath('ta', []), 'translate');
+  assert.equal(replyPath('te', []), 'direct'); // no translator for Telugu: best effort
+  assert.equal(replyInstruction('en'), '');
+  assert.match(replyInstruction('ta'), /Tamil/);
+  assert.match(replyInstruction('doc'), /language the document/);
+});

@@ -2,6 +2,7 @@
 // No DOM, no transformers.js import, so it runs under node:test and adds nothing to the main bundle.
 import { chunkText, type SummaryLength } from './aiSummarize.ts';
 import { buildPrompt, type Hit } from './aiRetrieve.ts';
+import { replyInstruction, type ReplyLang } from './lang.ts';
 
 export type Dtype = 'q4f16' | 'q4';
 export type ModelSize = 'standard' | 'lite';
@@ -46,10 +47,10 @@ const POINTS: Record<SummaryLength, string> = { short: '3 bullet points', medium
 export const SUMMARY_SYSTEM = 'You summarize documents faithfully. Use only facts stated in the text. Do not add opinions, preambles or closing remarks.';
 
 /** Final summary of text that fits the budget. */
-export function summaryMessages(text: string, o: { length: SummaryLength; bullets: boolean }): Msg[] {
+export function summaryMessages(text: string, o: { length: SummaryLength; bullets: boolean; reply?: ReplyLang }): Msg[] {
   const shape = o.bullets ? `as ${POINTS[o.length]}, each starting with "- ". No headings, no bold` : `in ${LENGTH_WORDS[o.length]} of plain prose. No lists, headings or markdown`;
   return [
-    { role: 'system', content: SUMMARY_SYSTEM },
+    { role: 'system', content: SUMMARY_SYSTEM + replyInstruction(o.reply ?? 'en') },
     { role: 'user', content: `Summarize the following document ${shape}.\n\n---\n${text}\n---` },
   ];
 }
@@ -71,7 +72,7 @@ export const chunkChars = (budgetTokens = BUDGET.input) => Math.floor((budgetTok
  * Map-reduce summary: while the text is over budget, split it on sentence boundaries, turn each part into notes (map),
  * and join the notes (reduce). Then one final summary. `onStep(i, n, round)` reports each part, `onFinal` the last call.
  */
-export async function mapReduceSummary(text: string, generate: Generate, o: { length: SummaryLength; bullets: boolean; budgetTokens?: number; onStep?: (i: number, n: number, round: number) => void; onFinal?: () => void; aborted?: () => boolean }): Promise<string> {
+export async function mapReduceSummary(text: string, generate: Generate, o: { length: SummaryLength; bullets: boolean; reply?: ReplyLang; budgetTokens?: number; onStep?: (i: number, n: number, round: number) => void; onFinal?: () => void; aborted?: () => boolean }): Promise<string> {
   const max = chunkChars(o.budgetTokens);
   let current = text.trim();
   for (let round = 1; round <= 4 && current.length > max; round++) {
@@ -107,8 +108,8 @@ export interface ChatTurn { question: string; answer: string }
  * Messages for one chat turn: system prompt, as many earlier Q/A pairs as fit the budget (newest kept first),
  * then the question with its retrieved passages. Earlier turns carry only their text, not their passages, to save tokens.
  */
-export function chatMessages(history: ChatTurn[], question: string, hits: Hit[], budgetTokens = BUDGET.input): Msg[] {
-  const head: Msg[] = [{ role: 'system', content: CHAT_SYSTEM }];
+export function chatMessages(history: ChatTurn[], question: string, hits: Hit[], budgetTokens = BUDGET.input, reply: ReplyLang = 'en'): Msg[] {
+  const head: Msg[] = [{ role: 'system', content: CHAT_SYSTEM + replyInstruction(reply) }];
   const last: Msg = { role: 'user', content: buildPrompt(question, hits) };
   let left = budgetTokens - msgTokens([...head, last]);
   const kept: Msg[] = [];

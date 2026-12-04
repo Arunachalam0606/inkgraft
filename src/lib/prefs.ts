@@ -21,6 +21,8 @@ export const theme = store<'dark' | 'light'>('ig.theme', 'dark');
 export const localModelSize = store<'standard' | 'lite'>('ig.localModel', 'standard');
 /** Meaning-based (embedding) search in Chat: finds passages in any language, one-time ~118 MB download. */
 export const semanticSearch = store<boolean>('ig.semanticSearch', true);
+/** Language of generated answers and summaries: 'doc' (same as the document) or a language code from lang.ts. */
+export const replyLanguage = store<string>('ig.replyLanguage', 'doc');
 
 export const toggleStar = (id: string) => {
   const s = starred.get();

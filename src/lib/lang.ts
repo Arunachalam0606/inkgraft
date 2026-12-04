@@ -258,3 +258,22 @@ export function segments(text: string): LangSegment[] {
   }
   return out;
 }
+
+/** Reply-language preference: 'doc' = same as the document (default), or a language code. */
+export type ReplyLang = 'doc' | string;
+
+/**
+ * How an answer in `lang` is produced. 'direct': the chat model writes it in that language. 'translate': the model
+ * answers in English and the translation model converts it. A model's `direct` list holds the languages it writes well;
+ * English and "same as the document" are always direct, and so is any language the translator doesn't cover.
+ */
+export function replyPath(lang: ReplyLang, direct: readonly string[]): 'direct' | 'translate' {
+  if (lang === 'doc' || lang === 'en' || direct.includes(lang) || !language(lang)?.m2m) return 'direct';
+  return 'translate';
+}
+
+/** System-prompt sentence that fixes the reply language of a direct answer; empty for English. */
+export function replyInstruction(lang: ReplyLang): string {
+  if (lang === 'doc') return ' Reply in the language the document is written in.';
+  return lang === 'en' ? '' : ` Reply in ${language(lang)?.name ?? lang}.`;
+}
