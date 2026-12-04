@@ -63,3 +63,18 @@ export function dominantScript(text: string): ScriptOrCommon {
   for (const [s, c] of count) if (c > n) { best = s; n = c; }
   return best;
 }
+
+// Vowel signs that are drawn to the left of their consonant: Devanagari, Bengali, Gujarati, Oriya, Tamil, Malayalam.
+const PRE = 'िিেৈિେெ-ைെ-ൈ';
+const CONS = '[क-हक़-य़ক-হড়-য়ક-હକ-ହக-ஹക-ഺ]';
+// a consonant with its virama-joined cluster; Tamil shows its virama, so only the க்ஷ ligature joins there
+const CLUSTER = `(?:க்ஷ|(?:${CONS}़?[्্્୍്])*${CONS}़?)`;
+const STRAY = new RegExp(`(?:^|(?!${CONS}|़)[^])[${PRE}]`);
+const MOVE = new RegExp(`([${PRE}])(${CLUSTER})`, 'g');
+
+/**
+ * Text read glyph by glyph from a PDF is in drawing order. Put left-side vowel signs back after their consonant.
+ * Only applied when the string proves it is visual (a sign with no consonant before it), so logical text is untouched.
+ * shortcut: no reph reordering, and a visual line whose every sign happens to follow a consonant is missed.
+ */
+export const toLogical = (s: string): string => (STRAY.test(s) ? s.replace(MOVE, '$2$1').normalize('NFC') : s);

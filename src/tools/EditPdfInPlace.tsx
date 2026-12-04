@@ -357,6 +357,9 @@ function InlineText({ ed, run }: { ed: InlinePdfEditor; run: RunView }) {
         minWidth: run.width * ed.scale,
         lineHeight: `${font.asc + font.desc}px`,
         fontFamily: run.cssFamily,
+        // a fallback face has no weight or slant of its own; the PDF's face (quoted name) already carries them
+        fontWeight: run.cssFamily.startsWith('"') ? undefined : run.bold ? 700 : 400,
+        fontStyle: !run.cssFamily.startsWith('"') && run.italic ? 'italic' : undefined,
         fontSize: run.size * ed.scale,
         color: run.color,
         opacity: run.opacity,

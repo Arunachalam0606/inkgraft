@@ -1,5 +1,6 @@
 // True in-place text editing: interpret a page's content stream, group show operators into editable lines,
 // and rewrite those operators (never cover them) when the user edits, restyles or deletes text. Pure: no DOM.
+import { toLogical } from './script.ts';
 import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream, type PDFContext, type PDFDocument, type PDFObject, type PDFPage } from '@cantoo/pdf-lib';
 
 import { fmtNum, hexString, latin1, nameToken, parseContent, serializeOp, type ContentOp, type PdfStr, type PdfValue } from './pdfContent.ts';
@@ -283,7 +284,7 @@ export function analyzePageText(
         elements.push({ show: s, gi, x, adv: g.adv * scale, unicode: g.unicode });
       }
     });
-    const text = elements.map((e) => e.unicode).join('');
+    const text = toLogical(elements.map((e) => e.unicode).join(''));
     if (!text.trim()) return;
     const font = anchor.font;
     const id = `p${pageIndex + 1}-t${items.length}`;
@@ -522,7 +523,10 @@ export function layoutEdit(run: ItemRun, text: string, style: GroupStyle, align?
     placed.forEach((p) => { p.x += shift; });
     return { placed, missing: [...missing], start: x0 + shift, end: x + shift };
   }
-  if (!metricsKept && !font && text === el.map((e) => e.unicode).join('')) {
+  const visual = el.map((e) => e.unicode).join('');
+  // drawing order differs from typing order: kept-prefix/suffix matching can't work, so keep all glyphs or re-set all
+  const reordered = toLogical(visual) !== visual;
+  if ((!metricsKept || reordered) && !font && text === toLogical(visual)) {
     // restyle without retyping: re-emit the original glyphs (shaping and kerning included), scaled
     let n = 0;
     for (const e of el) {
@@ -537,7 +541,7 @@ export function layoutEdit(run: ItemRun, text: string, style: GroupStyle, align?
     placed.forEach((p) => { p.x += shift; });
     return { placed, missing: [], start: x0 + shift, end: end + shift };
   }
-  if (!metricsKept) {
+  if (!metricsKept || reordered) {
     const end = setMiddle(text, x0);
     const w0 = el.length ? el[el.length - 1].x + el[el.length - 1].adv - x0 : 0;
     const shift = (align === 'center' ? (w0 - (end - x0)) / 2 : align === 'right' ? w0 - (end - x0) : 0) + dx;
