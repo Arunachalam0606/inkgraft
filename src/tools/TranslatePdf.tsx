@@ -12,13 +12,13 @@ import { isRtlText } from '../lib/composeFonts';
 import { planUnits, translatePages, type Translated } from '../lib/translate';
 import { stopGeneration, translateTexts } from '../lib/localAi';
 import { replyLanguage } from '../lib/prefs';
-import { usePageTexts, useTranslateModel } from './AiCommon';
+import { OcrPrompt, usePageTexts, useTranslateModel } from './AiCommon';
 
 const name = (code: string) => language(code)?.name ?? code;
 
 export default function TranslatePdf() {
   const { pdf, error, open, reset } = useSinglePdf();
-  const { pages, ocr, status, readingPage, error: readError } = usePageTexts(pdf?.doc);
+  const { pages, ocr, scans, readScans, status, readingPage, error: readError } = usePageTexts(pdf?.doc);
   const model = useTranslateModel();
   const pref = replyLanguage.use();
   const target = pref !== 'doc' && language(pref)?.m2m ? pref : fromLocale(navigator.language)?.m2m ? fromLocale(navigator.language)!.code : 'en';
@@ -73,9 +73,10 @@ export default function TranslatePdf() {
   return (
     <div>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages${ocr ? ` · ${ocr} read with OCR` : ''}`} onRemove={reset} />
+      {pdf && scans?.length ? <OcrPrompt doc={pdf.doc} scans={scans} busy={!!status} onRun={(l) => void readScans(l)} /> : null}
       {status && readingPage && <ScanLamp className="mt-5" status={status}><Thumb doc={pdf.doc} page={readingPage} width={160} /></ScanLamp>}
       <ErrorNote error={readError} />
-      {pages && !pages.some((p) => p.text.trim()) && <p className="mt-4 text-[14px] text-amber-400">No text found in this PDF, even with OCR.</p>}
+      {pages && !scans?.length && !pages.some((p) => p.text.trim()) && <p className="mt-4 text-[14px] text-amber-400">No text found in this PDF, even with OCR.</p>}
       {plan && plan.length > 0 && (
         <div className="mt-6 max-w-[70ch]">
           <div className="flex flex-wrap items-center gap-3">

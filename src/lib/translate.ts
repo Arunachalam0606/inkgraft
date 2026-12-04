@@ -3,6 +3,7 @@
 // sentence (lang.ts), so a document mixing Tamil, English and Hindi translates only what is not already in the target.
 // Pure TS, no DOM; the translator itself is injected.
 import { chunkText, splitSentences } from './aiSummarize.ts';
+import { CITATION } from './aiRetrieve.ts';
 import { language, segments } from './lang.ts';
 
 /** Sentences with no letters, URLs, e-mail addresses and code-like tokens are never sent to the translator. */
@@ -62,4 +63,28 @@ export async function translatePages(pages: { page: number; text: string }[], ta
     result.pages.push({ page, text: out.join(' ') });
   }
   return result;
+}
+
+/**
+ * Translate a generated answer or summary (lines, bullets, sentences with "[p.3]" citations). Citations never go through
+ * the translator: each sentence is translated without them and they are put back at its end. Bullet markers are kept.
+ */
+export async function translateAnswer(text: string, from: string, to: string, translate: Translator): Promise<string> {
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    const lead = line.match(/^\s*(?:[-*\u2022]|\d+[.)])\s+/)?.[0] ?? '';
+    // Citations become letter-free markers first, so "(p. 3)" can't be mistaken for a sentence end.
+    const cites: string[] = [];
+    const masked = line.slice(lead.length).replace(CITATION, (m) => `\u0001${cites.push(m) - 1}\u0001`);
+    const sentences: string[] = [];
+    for (const s of splitSentences(masked)) {
+      const mine = [...s.matchAll(/\u0001(\d+)\u0001/g)].map((m) => cites[Number(m[1])]);
+      const body = s.replace(/\u0001\d+\u0001/g, '').replace(/\s+/g, ' ').replace(/\s+([.,;!?])/g, '$1').trim();
+      if (!body || KEEP.test(body)) { sentences.push([body, ...mine].filter(Boolean).join(' ')); continue; }
+      const pieces = body.length > MAX_PIECE ? chunkText(body, MAX_PIECE) : [body];
+      sentences.push([(await translate(pieces, from, to)).join(' ').trim(), ...mine].join(' '));
+    }
+    out.push(sentences.length ? lead + sentences.join(' ') : line);
+  }
+  return out.join('\n');
 }

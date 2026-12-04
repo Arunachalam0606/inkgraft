@@ -1,5 +1,5 @@
 // Copy runtime libraries from node_modules into public/vendor so the site loads nothing from third-party CDNs.
-import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 
 const out = 'public/vendor';
 const copy = (from, to) => { mkdirSync(to.replace(/\/[^/]+$/, ''), { recursive: true }); cpSync(from, to); };
@@ -9,7 +9,15 @@ copy('node_modules/pdfjs-dist/build/pdf.worker.min.mjs', `${out}/pdfjs/pdf.worke
 copy('node_modules/tesseract.js/dist/tesseract.min.js', `${out}/tesseract/tesseract.min.js`);
 copy('node_modules/tesseract.js/dist/worker.min.js', `${out}/tesseract/worker.min.js`);
 for (const f of readdirSync('node_modules/tesseract.js-core')) if (/^tesseract-core.*\.(js|wasm)$/.test(f)) copy(`node_modules/tesseract.js-core/${f}`, `${out}/tesseract/core/${f}`);
-copy('node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', `${out}/tesseract/lang/eng.traineddata.gz`);
+// Every @tesseract.js-data/* package installed is self-hosted (one file per language, fetched only when chosen), with a
+// manifest of their sizes for the OCR language picker.
+const ocrSizes = {};
+for (const code of readdirSync('node_modules/@tesseract.js-data')) {
+  const file = `node_modules/@tesseract.js-data/${code}/4.0.0_best_int/${code}.traineddata.gz`;
+  copy(file, `${out}/tesseract/lang/${code}.traineddata.gz`);
+  ocrSizes[code] = statSync(file).size;
+}
+writeFileSync(`${out}/tesseract/lang/manifest.json`, JSON.stringify(ocrSizes));
 copy('node_modules/jspdf/dist/jspdf.umd.min.js', `${out}/jspdf/jspdf.umd.min.js`);
 // open-licence fonts for Edit PDF (picker, metric-compatible substitutes, look-alike donors): src/lib/openFonts.ts
 const FONT_PKGS = ['arimo', 'tinos', 'cousine', 'carlito', 'caladea', 'noto-sans', 'noto-serif', 'roboto', 'open-sans', 'lato', 'inter',

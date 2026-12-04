@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Cpu, Search, Sparkles, Trash2 } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { pageText } from './Extract';
-import { ocrWords, ocrWorker } from '../lib/raster';
+import { detectPageScript, ocrWords, ocrWorker } from '../lib/raster';
+import { language } from '../lib/lang';
+import { loadOcrManifest, ocrBytes, ocrLanguages, suggestLanguages, tesseractCodes, type OcrManifest } from '../lib/ocrLangs';
+import { LangPicker } from '../components/LangPicker';
 import { Button, Group, Segmented } from '../components/ui';
 import { ScanLamp } from '../components/ScanLamp';
 import { CHAT_MODELS, formatMb, pickDtype } from '../lib/llm';
@@ -11,9 +14,13 @@ import { localModelSize } from '../lib/prefs';
 
 export interface PageText { page: number; text: string }
 
-/** Text of every page; pages with no selectable text (scans) are read with on-device OCR. */
-export async function readPages(doc: PDFDocumentProxy, onStatus: (s: string, page: number) => void, alive: () => boolean): Promise<{ pages: PageText[]; ocr: number }> {
+/**
+ * Text of every page. A page with no selectable text is a scan: it is listed in `scans` and left empty, unless
+ * `ocrLangs` (our language codes) is given, in which case it is read with on-device OCR in those languages.
+ */
+export async function readPages(doc: PDFDocumentProxy, onStatus: (s: string, page: number) => void, alive: () => boolean, ocrLangs?: string[]): Promise<{ pages: PageText[]; ocr: number; scans: number[] }> {
   const pages: PageText[] = [];
+  const scans: number[] = [];
   let ocr = 0;
   let worker: Awaited<ReturnType<typeof ocrWorker>> | undefined;
   try {
@@ -21,33 +28,73 @@ export async function readPages(doc: PDFDocumentProxy, onStatus: (s: string, pag
       onStatus(`Reading page ${n} of ${doc.numPages}`, n);
       let text = await pageText(doc, n);
       if (!text.trim()) {
-        onStatus(`Page ${n} of ${doc.numPages} is a scan · reading it with on-device OCR`, n);
-        worker ??= await ocrWorker();
-        text = (await ocrWords(doc, n, worker)).map((w) => w.text).join(' ');
-        ocr++;
+        if (!ocrLangs) scans.push(n);
+        else {
+          onStatus(`Page ${n} of ${doc.numPages} is a scan · reading it with on-device OCR`, n);
+          worker ??= await ocrWorker(undefined, tesseractCodes(ocrLangs));
+          text = (await ocrWords(doc, n, worker)).map((w) => w.text).join(' ');
+          ocr++;
+        }
       }
       pages.push({ page: n, text });
     }
   } finally { await worker?.terminate(); }
-  return { pages, ocr };
+  return { pages, ocr, scans };
 }
 
-/** Loads the page texts of an open PDF once; `status`/`readingPage` are set while reading. */
+/** Loads the page texts of an open PDF once; `status`/`readingPage` are set while reading. `readScans` OCRs the pages that had no text. */
 export function usePageTexts(doc?: PDFDocumentProxy) {
-  const [state, setState] = useState<{ pages: PageText[]; ocr: number }>();
+  const [state, setState] = useState<{ pages: PageText[]; ocr: number; scans: number[] }>();
   const [status, setStatus] = useState<{ text: string; page: number }>();
   const [error, setError] = useState<string>();
+  const alive = useRef(false);
+  const read = useCallback((d: PDFDocumentProxy, langs?: string[]) => {
+    setError(undefined);
+    return readPages(d, (text, page) => alive.current && setStatus({ text, page }), () => alive.current, langs)
+      .then((r) => alive.current && setState(r))
+      .catch((e: Error) => alive.current && setError(`Couldn’t read the text: ${e.message}`))
+      .finally(() => alive.current && setStatus(undefined));
+  }, []);
   useEffect(() => {
     setState(undefined); setError(undefined);
     if (!doc) return;
-    let alive = true;
-    readPages(doc, (text, page) => alive && setStatus({ text, page }), () => alive)
-      .then((r) => alive && setState(r))
-      .catch((e: Error) => alive && setError(`Couldn’t read the text: ${e.message}`))
-      .finally(() => alive && setStatus(undefined));
-    return () => { alive = false; };
-  }, [doc]);
-  return { ...state, status: status?.text, readingPage: status?.page, error };
+    alive.current = true;
+    void read(doc);
+    return () => { alive.current = false; };
+  }, [doc, read]);
+  return { ...state, status: status?.text, readingPage: status?.page, error, readScans: (langs: string[]) => (doc ? read(doc, langs) : Promise.resolve()) };
+}
+
+/**
+ * Shown when a PDF has pages without a text layer. Says so, suggests the OCR languages from the page's script (Tesseract
+ * detection), lets the user pick any set (mixed-language scans are normal), shows the download size, then reads the scans.
+ */
+export function OcrPrompt({ doc, scans, onRun, busy }: { doc: PDFDocumentProxy; scans: number[]; onRun: (langs: string[]) => void; busy: boolean }) {
+  const [manifest, setManifest] = useState<OcrManifest>();
+  const [langs, setLangs] = useState<string[]>(['en']);
+  const [detected, setDetected] = useState<string>();
+  useEffect(() => { void loadOcrManifest().then(setManifest).catch(() => setManifest({})); }, []);
+  useEffect(() => {
+    let live = true;
+    detectPageScript(doc, scans[0]).then((sc) => { if (live && sc) { setDetected(sc); setLangs(suggestLanguages(sc)); } }).catch(() => undefined);
+    return () => { live = false; };
+  }, [doc, scans]);
+  const offered = manifest ? ocrLanguages(manifest) : [];
+  return (
+    <div className="mt-5 max-w-[70ch] rounded-2xl border border-line bg-surface p-4">
+      <p className="text-[14px]">{scans.length === 1 ? `Page ${scans[0]} has` : `${scans.length} pages have`} no text layer, so they are scans.{detected ? ` Detected script: ${detected}.` : ''} Read them with on-device OCR?</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {langs.map((c) => (
+          <button key={c} onClick={() => setLangs(langs.filter((x) => x !== c))} disabled={langs.length === 1} aria-label={`Remove ${language(c)?.name}`} className="rounded-full border border-line-strong px-3 py-1 text-[13px] hover:bg-surface-2 disabled:opacity-60">{language(c)?.name} ×</button>
+        ))}
+        <LangPicker label="Add an OCR language" value="" extra={[{ value: '', label: 'Add a language…' }]} filter={(l) => offered.includes(l) && !langs.includes(l.code)} onChange={(c) => c && setLangs([...langs, c])} />
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button onClick={() => onRun(langs)} busy={busy} disabled={!manifest}>Read the scans</Button>
+        {manifest && <span className="text-[12.5px] text-faint">Language data: {formatMb(ocrBytes(manifest, langs) / 1e6)}, from this site, not uploaded anywhere</span>}
+      </div>
+    </div>
+  );
 }
 
 /** The on-device translation model (M2M-100): download progress, cached size, and delete. Loads on first use. */

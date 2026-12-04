@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dominantLang, MAX_PIECE, planUnits, translatePages, type Translator } from '../src/lib/translate.ts';
+import { dominantLang, MAX_PIECE, planUnits, translateAnswer, translatePages, type Translator } from '../src/lib/translate.ts';
 
 const TA = 'இந்த அறிக்கை வாரியத்திற்காக எழுதப்பட்டது.';
 const EN = 'The report was written for the board.';
@@ -43,4 +43,12 @@ test('long sentences are cut into pieces under MAX_PIECE and can be stopped', as
   await translatePages([{ page: 1, text: long }], 'en', tr);
   assert.ok(seen.length > 2 && seen.every((n) => n <= MAX_PIECE));
   await assert.rejects(translatePages([{ page: 1, text: TA }], 'en', tr, { aborted: () => true }), /Stopped/);
+});
+
+test('translateAnswer keeps citations and bullet markers out of the translator', async () => {
+  const seen: string[] = [];
+  const tr: Translator = async (texts) => { seen.push(...texts); return texts.map((t) => t.toUpperCase()); };
+  const out = await translateAnswer('Revenue rose 12% [p.2]. Costs fell (p. 3).\n- Risk of currency swings [p.4]\n\n42', 'en', 'ta', tr);
+  assert.equal(out, 'REVENUE ROSE 12%. [p.2] COSTS FELL. (p. 3)\n- RISK OF CURRENCY SWINGS [p.4]\n\n42');
+  assert.ok(seen.every((t) => !/p\./.test(t)));
 });

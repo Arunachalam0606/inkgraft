@@ -7,8 +7,9 @@ import { packBits, type Img } from './filters';
 import type { Word } from './pii';
 
 /** Self-hosted Tesseract (the CSP allows no third-party scripts or data). */
-export function ocrWorker(logger?: (m: { status: string; progress: number }) => void) {
-  return createWorker('eng', 1, {
+export function ocrWorker(logger?: (m: { status: string; progress: number }) => void, langs: string[] = ['eng']) {
+  return createWorker(langs, 1, {
+    cacheMethod: 'none', // the files are static assets the browser caches itself; don't also keep an unzipped copy in IndexedDB
     workerPath: `${location.origin}/vendor/tesseract/worker.min.js`,
     corePath: `${location.origin}/vendor/tesseract/core`,
     langPath: `${location.origin}/vendor/tesseract/lang`,
@@ -119,4 +120,21 @@ export async function addImagePage(out: PDFDocument, img: Img, w: number, h: num
   const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', quality));
   c.width = c.height = 0;
   page.drawImage(await out.embedJpg(new Uint8Array(await blob.arrayBuffer())), { x: 0, y: 0, width: w, height: h });
+}
+
+/** Script of a scanned page ("Latin", "Tamil", "Han"...) from Tesseract's orientation and script detection, or undefined when unsure. */
+export async function detectPageScript(doc: PDFDocumentProxy, n: number): Promise<string | undefined> {
+  const worker = await createWorker('osd', 0, {
+    cacheMethod: 'none',
+    workerPath: `${location.origin}/vendor/tesseract/worker.min.js`,
+    corePath: `${location.origin}/vendor/tesseract/core`,
+    langPath: `${location.origin}/vendor/tesseract/lang`,
+    logger: () => undefined,
+  });
+  try {
+    const c = await renderPage(doc, n, { scale: 1.5 });
+    const { data } = await worker.detect(c);
+    c.width = c.height = 0;
+    return data?.script && (data.script_confidence ?? 0) > 1 ? data.script : undefined;
+  } finally { await worker.terminate(); }
 }

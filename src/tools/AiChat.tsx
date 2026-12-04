@@ -8,9 +8,12 @@ import { buildIndex, buildPrompt, chunkPages, CITATION, extractCitations, highli
 import { summarizeExtractive } from '../lib/aiSummarize';
 import { checkOutput, createChatModel, getLanguageModel, languageModelAvailability, type Availability, type LanguageModelSession } from '../lib/aiBrowser';
 import { BUDGET, chatMessages, chunkChars, mapReduceSummary } from '../lib/llm';
-import { embed, EMBED_MODEL, generate, loadEmbedModel, stopGeneration } from '../lib/localAi';
-import { semanticSearch } from '../lib/prefs';
-import { EngineBadge, EnginePicker, LocalModelPanel, useEngine, useLocalModel, usePageTexts, type Engine } from './AiCommon';
+import { embed, EMBED_MODEL, generate, loadEmbedModel, stopGeneration, translateTexts } from '../lib/localAi';
+import { replyLanguage, semanticSearch } from '../lib/prefs';
+import { language, replyPath } from '../lib/lang';
+import { translateAnswer } from '../lib/translate';
+import { LangPicker } from '../components/LangPicker';
+import { EngineBadge, EnginePicker, LocalModelPanel, useEngine, useLocalModel, OcrPrompt, usePageTexts, useTranslateModel, type Engine } from './AiCommon';
 
 interface Turn {
   id: number;
@@ -49,7 +52,7 @@ function Cited({ text, pages, onPage }: { text: string; pages: Set<number>; onPa
 
 export default function AiChat() {
   const { pdf, error, open, reset } = useSinglePdf();
-  const { pages, ocr, status, readingPage, error: readError } = usePageTexts(pdf?.doc);
+  const { pages, ocr, scans, readScans, status, readingPage, error: readError } = usePageTexts(pdf?.doc);
   const [avail, setAvail] = useState<Availability>('unavailable');
   const [q, setQ] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -63,6 +66,8 @@ export default function AiChat() {
   const semantic = semanticSearch.use();
   const api = getLanguageModel();
   const local = useLocalModel();
+  const reply = replyLanguage.use();
+  const translator = useTranslateModel();
 
   useEffect(() => { void languageModelAvailability(api).then(setAvail); }, [api]);
   // A new PDF starts a new conversation; the built-in session holds the old one's memory, so it goes too.
@@ -139,8 +144,16 @@ export default function AiChat() {
         setBusy(`${basis} · writing the answer`);
         setPending({ question, answer: '' });
         const history = turns.filter((t) => t.answer !== undefined).map((t) => ({ question: t.question, answer: t.answer! }));
-        const answer = await generate(chatMessages(history, question, context), BUDGET.chatOut, { onToken: (t) => setPending((p) => p && { ...p, answer: p.answer + t }) });
-        finish({ ...withAnswer(answer.trim(), 'local'), basis });
+        // Languages the model writes poorly are answered in English, then translated with the citations left alone.
+        const path = replyPath(reply, local.model.direct);
+        let answer = (await generate(chatMessages(history, question, context, BUDGET.input, path === 'translate' ? 'en' : reply), BUDGET.chatOut, { onToken: (t) => setPending((p) => p && { ...p, answer: p.answer + t }) })).trim();
+        const how = reply === 'doc' ? '' : path === 'direct' ? ` · Reply in ${language(reply)?.name}, written by the model` : ` · Reply in ${language(reply)?.name}, translated from English`;
+        if (path === 'translate') {
+          setBusy('Translating the answer');
+          await translator.ensure();
+          answer = await translateAnswer(answer, 'en', reply, translateTexts);
+        }
+        finish({ ...withAnswer(answer, 'local'), basis: basis + how });
       }
     } catch (e) {
       finish({ ...turn, note: `The ${engine === 'builtin' ? 'built-in AI' : 'local model'} couldn’t answer (${(e as Error).message}), so here are the best-matching passages instead.` });
@@ -159,9 +172,10 @@ export default function AiChat() {
   return (
     <div>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages${ocr ? ` · ${ocr} read with OCR` : ''}`} onRemove={reset} />
+      {pdf && scans?.length ? <OcrPrompt doc={pdf.doc} scans={scans} busy={!!status} onRun={(l) => void readScans(l)} /> : null}
       {status && readingPage && <ScanLamp className="mt-5" status={status}><Thumb doc={pdf.doc} page={readingPage} width={160} /></ScanLamp>}
       <ErrorNote error={readError} />
-      {pages && !hasText && <p className="mt-4 text-[14px] text-amber-400">No text found in this PDF, even with OCR.</p>}
+      {pages && !hasText && !scans?.length && <p className="mt-4 text-[14px] text-amber-400">No text found in this PDF, even with OCR.</p>}
       {index && hasText && (
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div>
@@ -172,6 +186,13 @@ export default function AiChat() {
               <input type="checkbox" checked={semantic} onChange={(e) => semanticSearch.set(e.target.checked)} className="accent-accent" />
               Meaning-based search (any language, ~{EMBED_MODEL.mb} MB once)
             </label>
+            {engine === 'local' && (
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px] text-muted">
+                Reply language
+                <LangPicker label="Reply language" value={reply} onChange={(c) => replyLanguage.set(c)} extra={[{ value: 'doc', label: 'Same as the document' }]} />
+                {replyPath(reply, local.model.direct) === 'translate' && <span className="text-faint">answered in English, then translated (~{translator.mb} MB model, once)</span>}
+              </div>
+            )}
             <div className="mt-4 space-y-6">
               {turns.map((t) => (
                 <motion.div key={t.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>

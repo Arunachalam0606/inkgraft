@@ -12,7 +12,7 @@ copied into `licenses/fonts/`.
 | @cantoo/pdf-lib | MIT | https://github.com/cantoo-scribe/pdf-lib |
 | pdfjs-dist (pdf.js) | Apache-2.0 | https://github.com/mozilla/pdf.js |
 | tesseract.js | Apache-2.0 | https://github.com/naptha/tesseract.js |
-| @tesseract.js-data/eng (English language data) | Apache-2.0 (tessdata); package metadata says MIT | https://github.com/naptha/tessdata |
+| @tesseract.js-data/* (OCR language data: English plus 43 more languages and the orientation/script detector) | Apache-2.0 (tessdata); package metadata says MIT | https://github.com/naptha/tessdata |
 | jspdf | MIT | https://github.com/parallax/jsPDF |
 | jszip | MIT (dual MIT or GPL-3.0-or-later; used under MIT) | https://github.com/Stuk/jszip |
 | xlsx (SheetJS Community Edition) | Apache-2.0 | https://git.sheetjs.com/SheetJS/sheetjs |
