@@ -339,6 +339,7 @@ function InlineText({ ed, run }: { ed: InlinePdfEditor; run: RunView }) {
     <span
       ref={ref}
       contentEditable="plaintext-only"
+      className="cursor-text select-text"
       suppressContentEditableWarning
       spellCheck={false}
       role="textbox"
