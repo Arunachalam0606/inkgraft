@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, inputCls } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, Slider, inputCls } from '../components/ui';
 import { iceConfig } from '../lib/ice';
 import { download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
 
@@ -23,10 +23,7 @@ const ACROSS_LABEL = "Connect across networks (uses Google's public STUN server 
 function AcrossNetworks({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
   return (
     <div className="space-y-1.5 rounded-xl border border-line bg-bg p-3 text-[13px] text-muted">
-      <label className="flex items-start gap-2 text-fg">
-        <input type="checkbox" className="mt-0.5" checked={value} onChange={(e) => onChange(e.target.checked)} />
-        <span>{ACROSS_LABEL}</span>
-      </label>
+      <Checkbox checked={value} onChange={onChange}>{ACROSS_LABEL}</Checkbox>
       <p>
         The file goes directly between the two browsers and nothing is uploaded. Off, this works on the same network only.
         The connection codes contain your IP addresses, so share them only with the person you are connecting to.
@@ -77,7 +74,7 @@ function CopyButton({ value, label = 'Copy code' }: { value: string; label?: str
   };
   return (
     <Button variant="secondary" onClick={() => void copy()} className="px-3.5 py-1.5 text-[12.5px]">
-      {copied ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
+      {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
       {copied ? 'Copied' : label}
     </Button>
   );
@@ -313,7 +310,7 @@ export function P2pShare() {
                       </span>
                       <CopyButton value={offerCode} label="Copy Offer" />
                     </div>
-                    <textarea
+                    <textarea dir="auto"
                       readOnly
                       value={offerCode}
                       rows={3}
@@ -327,7 +324,7 @@ export function P2pShare() {
                       <span className="block text-[13px] font-medium text-muted">
                         2. Paste recipient’s Answer Code
                       </span>
-                      <textarea
+                      <textarea dir="auto"
                         value={remoteInput}
                         onChange={(e) => setRemoteInput(e.target.value)}
                         rows={3}
@@ -356,7 +353,7 @@ export function P2pShare() {
               <span className="block text-[13px] font-medium text-muted">
                 1. Paste the sender’s Offer Code
               </span>
-              <textarea
+              <textarea dir="auto"
                 value={remoteInput}
                 onChange={(e) => setRemoteInput(e.target.value)}
                 rows={4}
@@ -380,7 +377,7 @@ export function P2pShare() {
                 </span>
                 <CopyButton value={answerCode} label="Copy Answer" />
               </div>
-              <textarea
+              <textarea dir="auto"
                 readOnly
                 value={answerCode}
                 rows={3}
@@ -783,17 +780,7 @@ export function CollabWhiteboard() {
               style={{ backgroundColor: hex }}
             />
           ))}
-          <label className="ml-2 flex items-center gap-2 text-[12px] text-muted">
-            Size
-            <input
-              type="range"
-              min={2}
-              max={20}
-              value={size}
-              onChange={(e) => setSize(Number(e.target.value))}
-              className="w-20 accent-[var(--accent)]"
-            />
-          </label>
+          <div className="ml-2 w-40"><Slider label="Size" value={size} min={2} max={20} onChange={setSize} /></div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -825,7 +812,7 @@ export function CollabWhiteboard() {
             onClick={() => setShowSync((s) => !s)}
             className="px-3 py-1.5 text-[12.5px]"
           >
-            <Radio className={`size-3.5 ${peerConnected ? 'text-emerald-400' : ''}`} />
+            <Radio className={`size-3.5 ${peerConnected ? 'text-success' : ''}`} />
             {peerConnected ? 'Peer Connected' : 'Peer Sync'}
           </Button>
         </div>
@@ -852,7 +839,7 @@ export function CollabWhiteboard() {
               ]}
             />
             {peerConnected && (
-              <span className="text-[12.5px] font-medium text-emerald-400">
+              <span className="text-[12.5px] font-medium text-success">
                 Live WebRTC sync active
               </span>
             )}
@@ -868,12 +855,12 @@ export function CollabWhiteboard() {
                     <span className="text-[12.5px] text-muted">1. Send Offer to peer</span>
                     <CopyButton value={offerCode} />
                   </div>
-                  <textarea readOnly value={offerCode} rows={2} className={`${inputCls} font-mono text-[11px]`} />
+                  <textarea dir="auto" readOnly value={offerCode} rows={2} className={`${inputCls} font-mono text-[11px]`} />
                 </div>
                 <div className="space-y-2">
                   <span className="block text-[12.5px] text-muted">2. Paste peer’s Answer</span>
                   <div className="flex gap-2">
-                    <input
+                    <input dir="auto"
                       value={remoteInput}
                       onChange={(e) => setRemoteInput(e.target.value)}
                       placeholder="Paste Answer code…"
@@ -888,7 +875,7 @@ export function CollabWhiteboard() {
             )
           ) : !answerCode ? (
             <div className="flex flex-wrap gap-2">
-              <input
+              <input dir="auto"
                 value={remoteInput}
                 onChange={(e) => setRemoteInput(e.target.value)}
                 placeholder="Paste Host’s Offer code…"
@@ -904,7 +891,7 @@ export function CollabWhiteboard() {
                 <span className="text-[12.5px] text-muted">Send this Answer code back to the host</span>
                 <CopyButton value={answerCode} />
               </div>
-              <textarea readOnly value={answerCode} rows={2} className={`${inputCls} font-mono text-[11px]`} />
+              <textarea dir="auto" readOnly value={answerCode} rows={2} className={`${inputCls} font-mono text-[11px]`} />
             </div>
           )}
         </div>

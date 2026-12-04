@@ -39,7 +39,7 @@ export function PickPages({ mode }: { mode: 'extract' | 'delete' }) {
       <div className="sticky top-14 z-10 mt-6 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface/90 p-4 backdrop-blur-xl lg:top-2">
         <label className="min-w-[220px] flex-1">
           <span className="mb-1.5 block text-[13px] font-medium text-muted">{del ? 'Pages to delete' : 'Pages to extract'}</span>
-          <input value={range} onChange={(e) => applyRange(e.target.value)} placeholder="Click pages, or type e.g. 1-3, 7" className={inputCls} />
+          <input dir="auto" value={range} onChange={(e) => applyRange(e.target.value)} placeholder="Click pages, or type e.g. 1-3, 7" className={inputCls} />
         </label>
         <Button variant="secondary" onClick={() => { setSel(new Set()); setRange(''); }} disabled={!sel.size}>Clear</Button>
         <Button busy={busy} onClick={run} disabled={!sel.size}>

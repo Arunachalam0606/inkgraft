@@ -2,7 +2,7 @@ import '@fontsource/caveat/400.css';
 import '@fontsource/caveat/600.css';
 import { useEffect, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { Button, Done, Group, Segmented } from '../components/ui';
+import { Button, Done, Group, Segmented, Slider } from '../components/ui';
 import { download, formatBytes } from '../lib/pdf';
 
 type Paper = 'ruled' | 'grid' | 'plain';
@@ -95,13 +95,13 @@ export function Handwriting() {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
       <div className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={12} aria-label="Text to write" className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 text-[14px] leading-relaxed outline-none focus:border-line-strong" />
+        <textarea dir="auto" value={text} onChange={(e) => setText(e.target.value)} rows={12} aria-label="Text to write" className="w-full resize-y rounded-xl border border-line-strong bg-bg p-4 text-[14px] leading-relaxed outline-none focus:border-line-strong" />
         <div className="flex flex-wrap gap-4">
           <Group label="Paper"><Segmented id="paper" value={paper} onChange={setPaper} options={[{ value: 'ruled', label: 'Ruled' }, { value: 'grid', label: 'Grid' }, { value: 'plain', label: 'Plain' }]} /></Group>
           <Group label="Ink"><Segmented id="ink" value={ink} onChange={setInk} options={[{ value: 'blue', label: 'Blue' }, { value: 'black', label: 'Black' }]} /></Group>
         </div>
-        <label className="block text-[13px] text-muted">Size · {size}px<input type="range" min={32} max={64} value={size} onChange={(e) => setSize(+e.target.value)} className="mt-1 w-full accent-[var(--accent)]" /></label>
-        <label className="block text-[13px] text-muted">Messiness · {Math.round(messy * 100)}%<input type="range" min={0} max={2} step={0.1} value={messy} onChange={(e) => setMessy(+e.target.value)} className="mt-1 w-full accent-[var(--accent)]" /></label>
+        <Slider label="Size" value={size} min={32} max={64} format={(v) => `${v}px`} onChange={setSize} />
+        <Slider label="Messiness" value={messy} min={0} max={2} step={0.1} format={(v) => `${Math.round(v * 100)}%`} onChange={setMessy} />
         <Button onClick={save} disabled={!text.trim() || !ready} className="w-full">Download PDF · {pages} page{pages === 1 ? '' : 's'}</Button>
         <p className="text-[12px] text-faint">Uses the Caveat handwriting font with small random wobbles in baseline, angle, size and ink. Latin script.</p>
         <Done show={!!done} title="Written — downloading" detail={done} onAgain={() => setDone(undefined)} />

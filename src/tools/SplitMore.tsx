@@ -26,7 +26,7 @@ export function SplitByText() {
     note="A new file starts at every page that contains the phrase. Pages before the first match become their own file. Scanned pages without a text layer can’t be searched — run OCR first."
     options={() => (
       <>
-        <Field label="Start a new file at pages containing"><input value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder="e.g. Invoice No." className={inputCls} /></Field>
+        <Field label="Start a new file at pages containing"><input dir="auto" value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder="e.g. Invoice No." className={inputCls} /></Field>
         <Group label="Matching"><Segmented id="split-text-case" value={matchCase ? 'on' : 'off'} onChange={(v) => setMatchCase(v === 'on')} options={[{ value: 'off', label: 'Ignore case' }, { value: 'on', label: 'Match case' }]} /></Group>
       </>
     )}
@@ -43,7 +43,7 @@ export function SplitByText() {
 function OutlineOptions({ pdf, entries, onEntries, depth, onDepth }: { pdf: LoadedPdf; entries?: OutlineEntry[]; onEntries: (e?: OutlineEntry[]) => void; depth: number; onDepth: (d: number) => void }) {
   useEffect(() => { onEntries(undefined); void readOutline(pdf.doc).then(onEntries); }, [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!entries) return <p className="text-[13px] text-muted">Reading bookmarks…</p>;
-  if (!entries.length) return <p className="text-[14px] text-rose-400" role="alert">This PDF has no bookmarks (outline), so there is nothing to split by. Try Split by Text or Split PDF instead.</p>;
+  if (!entries.length) return <p className="text-[14px] text-danger" role="alert">This PDF has no bookmarks (outline), so there is nothing to split by. Try Split by Text or Split PDF instead.</p>;
   const levels = Math.max(...entries.map((e) => e.depth));
   const count = sectionsFromOutline(entries, depth, pdf.count).length;
   return (

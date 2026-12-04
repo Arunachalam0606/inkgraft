@@ -21,7 +21,7 @@ import {
   type SignatureResult,
 } from '../hooks/useEditPdfLogic';
 
-import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, inputCls } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, Select, inputCls } from '../components/ui';
 
 import { type DocBlock, type ExtractedTextItem, type FontFamilyKind } from '../lib/pdfEdit';
 
@@ -273,13 +273,13 @@ function InPlaceEditor({
       )}
 
       {logic.noTextOnPage && (
-        <p className="mt-3 text-[13px] text-amber-400">
+        <p className="mt-3 text-[13px] text-warning">
           No embedded text was found on page {logic.page} (it looks like a scan). You can still add text, signatures, images, white-out, or highlights here, or use Scan Editor / OCR first.
         </p>
       )}
 
       {logic.unsupportedList.length > 0 && (
-        <p className="mt-2 text-[13px] text-amber-400">
+        <p className="mt-2 text-[13px] text-warning">
           The built-in PDF fonts can’t draw {logic.unsupportedList.slice(0, 4).join(' ')} — they’ll export as “?”.
         </p>
       )}
@@ -377,7 +377,7 @@ function ExtractedInspector(props: {
 
       {!item.deleted && (
         <div className="flex flex-wrap items-center gap-3">
-          <textarea
+          <textarea dir="auto"
             ref={textEditorRef}
             value={item.text}
             onChange={handleTextChange}
@@ -465,7 +465,7 @@ function OverlayInspector(props: {
     >
       {overlay.kind === 'text' && (
         <>
-          <textarea
+          <textarea dir="auto"
             value={overlay.text ?? ''}
             onChange={handleTextInput}
             rows={2}
@@ -674,7 +674,7 @@ function ExtractedItemBox(props: {
         )}
 
         {item.deleted && (
-          <span className="grid size-full place-items-center text-[10px] font-medium text-rose-600/80">
+          <span className="grid size-full place-items-center text-[10px] font-medium text-danger/80">
             Removed
           </span>
         )}
@@ -802,7 +802,7 @@ function OverlayItemBox(props: {
         <span
           aria-hidden
           onPointerDown={handleSizePointerDown}
-          className="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-sm border-2 border-white bg-accent"
+          className="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-sm border-2 border-white bg-mint"
         />
       )}
     </div>
@@ -999,7 +999,7 @@ function SignatureModal({
           </div>
         ) : (
           <div className="space-y-3">
-            <input
+            <input dir="auto"
               value={typedName}
               onChange={handleNameChange}
               placeholder="Type your full name"
@@ -1049,8 +1049,7 @@ function DocumentEditor({
   const handlePickImage = () => logic.imageInputRef.current?.click();
   const handleOpenSig = () => logic.setSigOpen(true);
   const handleCloseSig = () => logic.setSigOpen(false);
-  const handleToggleBreaks = (event: ChangeEvent<HTMLInputElement>) =>
-    logic.setKeepPageBreaks(event.target.checked);
+  const handleToggleBreaks = (checked: boolean) => logic.setKeepPageBreaks(checked);
 
   return (
     <div className="mt-4">
@@ -1082,11 +1081,7 @@ function DocumentEditor({
 
         <input ref={logic.imageInputRef} type="file" accept="image/*" hidden onChange={logic.handleImageFile} />
 
-        <label className="ml-2 flex items-center gap-1.5 text-[12.5px] text-muted">
-          <input type="checkbox" checked={logic.keepPageBreaks} onChange={handleToggleBreaks} />
-
-          <span>Keep page breaks</span>
-        </label>
+        <Checkbox className="ml-2" checked={logic.keepPageBreaks} onChange={handleToggleBreaks}>Keep page breaks</Checkbox>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
@@ -1111,7 +1106,7 @@ function DocumentEditor({
       </div>
 
       {logic.unsupportedList.length > 0 && (
-        <p className="mt-3 text-[13px] text-amber-400">
+        <p className="mt-3 text-[13px] text-warning">
           PDF standard fonts can’t draw {logic.unsupportedList.slice(0, 4).join(' ')} (shown as “?” in PDF). Exporting to .docx preserves all characters.
         </p>
       )}
@@ -1180,8 +1175,7 @@ function DocBlockCard(props: {
 }) {
   const { block, canMoveUp, canMoveDown, onUpdate, onMove, onRemove } = props;
 
-  const handleKindChange = (event: ChangeEvent<HTMLSelectElement>) => {
-    const val = event.target.value;
+  const handleKindChange = (val: string) => {
     onUpdate((current) => {
       if (current.kind === 'image') return current;
       if (val === 'h1' || val === 'h2' || val === 'h3') {
@@ -1227,22 +1221,9 @@ function DocBlockCard(props: {
           </span>
         ) : (
           <>
-            <select
-              aria-label="Block type"
-              value={block.kind === 'heading' ? `h${block.level}` : block.kind}
+            <Select size="sm" label="Block type" value={block.kind === 'heading' ? `h${block.level}` : block.kind}
               onChange={handleKindChange}
-              className="rounded-lg border border-line-strong bg-surface px-2 py-1 text-[12px] text-fg outline-none"
-            >
-              <option value="h1">Heading 1</option>
-
-              <option value="h2">Heading 2</option>
-
-              <option value="h3">Heading 3</option>
-
-              <option value="paragraph">Paragraph</option>
-
-              <option value="list">List item</option>
-            </select>
+              options={[{ value: 'h1', label: 'Heading 1' }, { value: 'h2', label: 'Heading 2' }, { value: 'h3', label: 'Heading 3' }, { value: 'paragraph', label: 'Paragraph' }, { value: 'list', label: 'List item' }]} />
 
             <button
               type="button"
@@ -1297,7 +1278,7 @@ function DocBlockCard(props: {
             type="button"
             aria-label="Delete block"
             onClick={onRemove}
-            className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-rose-400"
+            className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-danger"
           >
             <Trash2Icon className="size-3.5" />
           </button>
@@ -1312,7 +1293,7 @@ function DocBlockCard(props: {
             </div>
           )}
 
-          <input
+          <input dir="auto"
             value={block.caption ?? ''}
             onChange={handleCaptionChange}
             placeholder="Optional image caption"
@@ -1321,7 +1302,7 @@ function DocBlockCard(props: {
           />
         </div>
       ) : (
-        <textarea
+        <textarea dir="auto"
           value={block.text}
           rows={block.kind === 'heading' ? 1 : Math.min(8, Math.max(2, Math.ceil(block.text.length / 72)))}
           onChange={handleTextChange}

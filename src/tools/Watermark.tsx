@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Button, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, inputCls } from '../components/ui';
+import { Button, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, Select, Slider, inputCls } from '../components/ui';
+import { Workspace } from '../components/Workspace';
 import { PreviewPane, friendly, usePreview, useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, readBytes } from '../lib/pdf';
 import { imageWatermark, unsupportedChars, watermark, type ImagePosition, type WatermarkOpts } from '../lib/ops';
@@ -44,32 +45,29 @@ export default function Watermark() {
   return (
     <div>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={again} />
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
-        <div className="space-y-5 rounded-2xl border border-line bg-surface p-5">
-          <Segmented id="wm-mode" value={mode} onChange={setMode} options={[{ value: 'text', label: 'Text' }, { value: 'image', label: 'Image' }]} />
-          {mode === 'text' ? (
-            <>
-              <Field label="Text"><input value={text} maxLength={60} onChange={(e) => setText(e.target.value)} className={inputCls} /></Field>
-              <Field label={`Size · ${size} pt`}><input type="range" min={16} max={140} value={size} onChange={(e) => setSize(+e.target.value)} className="w-full accent-[var(--accent)]" /></Field>
-            </>
-          ) : (
-            <>
-              <Field label="Image (PNG or JPG)" hint={img ? img.name : 'Logos with a transparent background work best.'}>
-                <input type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickImage(f).catch(() => setError('That image couldn’t be read.')); }} className={`${inputCls} file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1 file:text-fg`} />
-              </Field>
-              <Field label={`Scale · ${Math.round(scale * 100)}% of page width`}><input type="range" min={0.05} max={1} step={0.01} value={scale} onChange={(e) => setScale(+e.target.value)} className="w-full accent-[var(--accent)]" /></Field>
-              <Group label="Position">
-                <Segmented id="wm-pos" value={position} onChange={setPosition} options={[{ value: 'center', label: 'Centre' }, { value: 'tiled', label: 'Tiled' }, { value: 'top-left', label: 'Top left' }, { value: 'top-right', label: 'Top right' }, { value: 'bottom-left', label: 'Bottom left' }, { value: 'bottom-right', label: 'Bottom right' }]} />
-              </Group>
-            </>
-          )}
-          <Field label={`Opacity · ${Math.round(opacity * 100)}%`}><input type="range" min={0.05} max={mode === 'image' ? 1 : 0.8} step={0.01} value={opacity} onChange={(e) => setOpacity(+e.target.value)} className="w-full accent-[var(--accent)]" /></Field>
-          <Group label={mode === 'image' ? 'Rotation' : 'Angle'}><Segmented id="wm-angle" value={angle} onChange={setAngle} options={[{ value: 0, label: '0°' }, { value: 30, label: '30°' }, { value: 45, label: '45°' }, { value: 90, label: '90°' }]} /></Group>
-          {mode === 'text' && <Group label="Colour"><Segmented id="wm-color" value={color} onChange={setColor} options={[{ value: 'grey', label: 'Grey' }, { value: 'red', label: 'Red' }, { value: 'blue', label: 'Blue' }]} /></Group>}
-          <Button busy={busy} disabled={!ready || !!preview.err} onClick={run} className="w-full">Add watermark to {pdf.count} page{pdf.count > 1 ? 's' : ''}</Button>
-          <ErrorNote error={(mode === 'text' && badMsg) || preview.err || error} />
-        </div>
-        <PreviewPane url={preview.url} />
+      <div className="mt-6">
+        <Workspace title="Watermark" main={<PreviewPane url={preview.url} />}
+          options={<>
+            <Segmented id="wm-mode" value={mode} onChange={setMode} options={[{ value: 'text', label: 'Text' }, { value: 'image', label: 'Image' }]} />
+            {mode === 'text' ? (
+              <>
+                <Field label="Text"><input dir="auto" value={text} maxLength={60} onChange={(e) => setText(e.target.value)} className={inputCls} /></Field>
+                <Slider label="Size" value={size} min={16} max={140} format={(v) => `${v} pt`} onChange={setSize} />
+              </>
+            ) : (
+              <>
+                <Field label="Image (PNG or JPG)" hint={img ? img.name : 'Logos with a transparent background work best.'}>
+                  <input type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickImage(f).catch(() => setError('That image couldn’t be read.')); }} className={`${inputCls} file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1 file:text-fg`} />
+                </Field>
+                <Slider label="Scale" value={scale} min={0.05} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}% of page width`} onChange={setScale} />
+                <Group label="Position"><Select label="Position" value={position} onChange={setPosition} options={[{ value: 'center', label: 'Centre' }, { value: 'tiled', label: 'Tiled' }, { value: 'top-left', label: 'Top left' }, { value: 'top-right', label: 'Top right' }, { value: 'bottom-left', label: 'Bottom left' }, { value: 'bottom-right', label: 'Bottom right' }]} /></Group>
+              </>
+            )}
+            <Slider label="Opacity" value={opacity} min={0.05} max={mode === 'image' ? 1 : 0.8} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={setOpacity} />
+            <Group label={mode === 'image' ? 'Rotation' : 'Angle'}><Segmented id="wm-angle" value={angle} onChange={setAngle} options={[{ value: 0, label: '0°' }, { value: 30, label: '30°' }, { value: 45, label: '45°' }, { value: 90, label: '90°' }]} /></Group>
+            {mode === 'text' && <Group label="Colour"><Segmented id="wm-color" value={color} onChange={setColor} options={[{ value: 'grey', label: 'Grey' }, { value: 'red', label: 'Red' }, { value: 'blue', label: 'Blue' }]} /></Group>}
+          </>}
+          action={<div><Button busy={busy} disabled={!ready || !!preview.err} onClick={run} className="w-full">Add watermark to {pdf.count} page{pdf.count > 1 ? 's' : ''}</Button><ErrorNote error={(mode === 'text' && badMsg) || preview.err || error} /></div>} />
       </div>
       <Done show={!!done} title="Watermarked — downloading" detail={done} onAgain={again} />
     </div>

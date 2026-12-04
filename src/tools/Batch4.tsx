@@ -52,10 +52,10 @@ function PageCanvas({ doc, page, boxes, onAdd, onToggle }: { doc: Awaited<Return
       {url ? <img src={url} alt={`Page ${page}`} className="block w-full" draggable={false} /> : <div className="aspect-[3/4]" />}
       {boxes.map((b) => (
         <button key={b.id} data-box="1" onClick={() => onToggle(b.id)} title={b.label ? `${b.label} — click to ${b.on ? 'keep' : 'redact'}` : 'Click to remove'}
-          className={`absolute transition-colors ${b.on ? 'bg-black/85 ring-1 ring-rose-400' : 'bg-transparent ring-2 ring-dashed ring-amber-400'}`}
+          className={`absolute transition-colors ${b.on ? 'bg-black/85 ring-1 ring-danger' : 'bg-transparent ring-2 ring-dashed ring-warning'}`}
           style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} aria-label={b.label ?? 'Redaction box'} />
       ))}
-      {draft && <span className="pointer-events-none absolute bg-black/60 ring-1 ring-rose-400" style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%`, width: `${draft.w * 100}%`, height: `${draft.h * 100}%` }} />}
+      {draft && <span className="pointer-events-none absolute bg-black/60 ring-1 ring-danger" style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%`, width: `${draft.w * 100}%`, height: `${draft.h * 100}%` }} />}
     </div>
   );
 }
@@ -135,7 +135,7 @@ function RedactTool({ auto }: { auto: boolean }) {
             </Group>
             <Button variant="secondary" onClick={detect} disabled={!!scan} className="w-full">Scan again</Button>
           </>}
-          <div className="flex gap-2"><input value={term} onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && findTerm()} placeholder="Find text to black out" aria-label="Text to redact" className={inputCls} />
+          <div className="flex gap-2"><input dir="auto" value={term} onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && findTerm()} placeholder="Find text to black out" aria-label="Text to redact" className={inputCls} />
             <Button variant="secondary" onClick={findTerm} disabled={!term.trim() || !!scan}><Search className="size-4" /></Button></div>
           <p className="text-[13px] text-muted">Drag on the page to draw a box. Click a box to switch it off.</p>
           {scan && <p className="text-[13px] text-ink" aria-live="polite">{scan.ocr ? 'Reading scanned' : 'Reading'} page {scan.n} of {pdf.count}…</p>}
@@ -243,9 +243,9 @@ function TextDiffView(props: {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-[13px]">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="font-medium text-emerald-400 tabular-nums">+{diff.addedCount} added</span>
+          <span className="font-medium text-success tabular-nums">+{diff.addedCount} added</span>
 
-          <span className="font-medium text-rose-400 tabular-nums">-{diff.removedCount} removed</span>
+          <span className="font-medium text-danger tabular-nums">-{diff.removedCount} removed</span>
 
           <span className="text-muted tabular-nums">{diff.unchangedCount} unchanged</span>
         </div>
@@ -291,7 +291,7 @@ function TextDiffView(props: {
                 ))}
               </>
             ) : (
-              <span className="text-emerald-400">All {totalPages} pages have identical extracted text.</span>
+              <span className="text-success">All {totalPages} pages have identical extracted text.</span>
             )
           ) : (
             <button
@@ -307,11 +307,11 @@ function TextDiffView(props: {
       )}
 
       {noTextOnEitherPage ? (
-        <div className="rounded-2xl border border-line bg-surface p-6 text-[13px] text-amber-400">
+        <div className="rounded-2xl border border-line bg-surface p-6 text-[13px] text-warning">
           No selectable text found on page {currentPage} of either PDF (it may be scanned). Switch to Visual Diff or run OCR first.
         </div>
       ) : visibleLines.length === 0 ? (
-        <div className="rounded-2xl border border-line bg-surface p-6 text-[13px] text-emerald-400">
+        <div className="rounded-2xl border border-line bg-surface p-6 text-[13px] text-success">
           {hasDifferences ? 'No matching lines for the current filter.' : 'No text differences on this page.'}
         </div>
       ) : (
@@ -328,12 +328,12 @@ function TextDiffView(props: {
 function DiffLineRow({ line }: { line: DiffLine }) {
   const rowCls =
     line.kind === 'added'
-      ? 'bg-emerald-500/10 text-emerald-200'
+      ? 'bg-success/10 text-success'
       : line.kind === 'removed'
-        ? 'bg-rose-500/10 text-rose-200'
+        ? 'bg-danger/10 text-danger'
         : 'text-muted';
   const tokenHighlightCls =
-    line.kind === 'added' ? 'rounded bg-emerald-500/30 px-0.5 text-emerald-100' : 'rounded bg-rose-500/30 px-0.5 text-rose-100';
+    line.kind === 'added' ? 'rounded bg-success/30 px-0.5 text-success' : 'rounded bg-danger/30 px-0.5 text-danger';
   const marker = line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' ';
 
   return (
@@ -478,7 +478,7 @@ export function Compare() {
             />
 
             {mode === 'visual' && (
-              <span className={res && res.pct > 0.0005 ? 'text-rose-400' : 'text-emerald-400'}>
+              <span className={res && res.pct > 0.0005 ? 'text-danger' : 'text-success'}>
                 {res
                   ? res.pct > 0.0005
                     ? `${(res.pct * 100).toFixed(2)}% of this page changed`
@@ -488,7 +488,7 @@ export function Compare() {
             )}
 
             {docs[0].numPages !== docs[1].numPages && (
-              <span className="text-amber-400">
+              <span className="text-warning">
                 Page counts differ ({docs[0].numPages} vs {docs[1].numPages})
               </span>
             )}

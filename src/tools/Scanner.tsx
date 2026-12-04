@@ -54,11 +54,11 @@ function CornerEditor({ shot, onChange }: { shot: Shot; onChange: (c: Pt[]) => v
     <div ref={ref} className="relative touch-none overflow-hidden rounded-lg select-none">
       <img src={url.current} alt="Captured page" className="block w-full" draggable={false} />
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 size-full">
-        <polygon points={poly} fill="rgb(124 147 255 / 0.14)" stroke="#7c93ff" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />
+        <polygon points={poly} fill="var(--mint-wash)" stroke="#a1ffcb" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />
       </svg>
       {shot.corners.map((p, i) => { const q = shot.corners[(i + 1) % 4], [x, y] = pct([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); return (
         <button key={`e${i}`} onPointerDown={drag([i, (i + 1) % 4])} aria-label={`Edge ${SIDES[i]}`}
-          className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-accent/80 shadow-lg active:cursor-grabbing ${i % 2 ? 'h-9 w-4' : 'h-4 w-9'}`} style={{ left: `${x}%`, top: `${y}%` }} />
+          className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-mint shadow-lg active:cursor-grabbing ${i % 2 ? 'h-9 w-4' : 'h-4 w-9'}`} style={{ left: `${x}%`, top: `${y}%` }} />
       ); })}
       {shot.corners.map((p, i) => { const [x, y] = pct(p); return (
         <button key={i} onPointerDown={drag([i])} aria-label={`Corner ${['top left', 'top right', 'bottom right', 'bottom left'][i]}`}

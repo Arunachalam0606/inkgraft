@@ -95,13 +95,13 @@ export function TextConvert({ kind }: { kind: Kind }) {
           <span className="text-[13px] font-medium text-muted">Content</span>
           <button onClick={() => setText(meta.sample)} className="text-[12px] text-ink underline underline-offset-4">Try a sample</button>
         </div>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} aria-label="Content to convert"
+        <textarea dir="auto" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} aria-label="Content to convert"
           className="h-72 w-full resize-y rounded-2xl border border-line-strong bg-bg p-4 font-mono text-[13px] leading-relaxed outline-none focus:border-line-strong" placeholder={meta.sample.split('\n')[0]} />
         <div className="flex flex-wrap items-end gap-4">
           <Group label="Orientation"><Segmented id={`or-${kind}`} value={orient} onChange={setOrient} options={[{ value: 'auto', label: 'Auto' }, { value: 'portrait', label: 'Portrait' }, { value: 'landscape', label: 'Landscape' }]} /></Group>
           <Button className="ml-auto" busy={busy} disabled={!text.trim()} onClick={save}>Create PDF</Button>
         </div>
-        {bad.length > 0 && <p className="text-[13px] text-amber-400">The built-in PDF fonts can’t draw {bad.slice(0, 4).join(' ')} — those characters will show as “?”.</p>}
+        {bad.length > 0 && <p className="text-[13px] text-warning">The built-in PDF fonts can’t draw {bad.slice(0, 4).join(' ')} — those characters will show as “?”.</p>}
         <ErrorNote error={error} />
         <Done show={!!done} title="Created — downloading" detail={done} onAgain={() => { setText(''); setDone(undefined); }} />
       </div>
@@ -268,7 +268,7 @@ function PdfToCsv() {
       <ErrorNote error={error} />
 
       {csv && (
-        <textarea
+        <textarea dir="auto"
           value={csv}
           onChange={(e) => setCsv(e.target.value)}
           spellCheck={false}

@@ -56,7 +56,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           >
             <div className="flex items-center gap-3 border-b border-line px-4">
               <Search className="size-[18px] text-muted" />
-              <input
+              <input dir="auto"
                 ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${TOOLS.length} tools…`} aria-label="Search tools"
                 className="h-14 flex-1 bg-transparent text-[15px] placeholder:text-faint"
                 onKeyDown={(e) => {

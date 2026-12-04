@@ -118,9 +118,9 @@ export default function AudioToPdf() {
       {!busy && text && (
         <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-6">
           <Field label="Transcript" hint="Edit freely. Paragraphs are separated by a blank line; a leading [m:ss] is the paragraph's time.">
-            <textarea className={`${inputCls} min-h-80 font-[inherit] leading-relaxed`} value={text} onChange={(e) => setText(e.target.value)} aria-label="Transcript" />
+            <textarea dir="auto" className={`${inputCls} min-h-80 font-[inherit] leading-relaxed`} value={text} onChange={(e) => setText(e.target.value)} aria-label="Transcript" />
           </Field>
-          {bad.length > 0 && <p className="mt-2 text-[13px] text-amber-400">The PDF’s built-in font can’t draw {bad.slice(0, 8).join(' ')}; those characters become “?”. The .txt download keeps them.</p>}
+          {bad.length > 0 && <p className="mt-2 text-[13px] text-warning">The PDF’s built-in font can’t draw {bad.slice(0, 8).join(' ')}; those characters become “?”. The .txt download keeps them.</p>}
           <div className="mt-4 flex flex-wrap gap-2">
             <Button onClick={() => void savePdf()} disabled={!paras.length}>Download PDF</Button>
             <Button variant="ghost" onClick={() => download(new Blob([`${text}\n`], { type: 'text/plain;charset=utf-8' }), `${baseName(file.name)}-transcript.txt`, 'text/plain')}>Download .txt</Button>

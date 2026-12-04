@@ -60,7 +60,7 @@ export default function Organize() {
                   <button aria-label={`Move page ${c.page} earlier`} disabled={i === 0} onClick={() => setCards((cs) => move(cs, i, i - 1))} className="rounded p-1 hover:bg-bg hover:text-fg disabled:opacity-30"><ArrowLeft className="size-3.5" /></button>
                   <button aria-label={`Move page ${c.page} later`} disabled={i === cards.length - 1} onClick={() => setCards((cs) => move(cs, i, i + 1))} className="rounded p-1 hover:bg-bg hover:text-fg disabled:opacity-30"><ArrowRight className="size-3.5" /></button>
                   <button aria-label={`Rotate page ${c.page}`} onClick={() => setCards((cs) => cs.map((x, k) => (k === i ? { ...x, rotate: x.rotate + 90 } : x)))} className="rounded p-1 hover:bg-bg hover:text-fg"><RotateCw className="size-3.5" /></button>
-                  <button aria-label={`Delete page ${c.page}`} disabled={cards.length === 1} onClick={() => setCards((cs) => cs.filter((_, k) => k !== i))} className="rounded p-1 hover:bg-bg hover:text-rose-400 disabled:opacity-30"><Trash2 className="size-3.5" /></button>
+                  <button aria-label={`Delete page ${c.page}`} disabled={cards.length === 1} onClick={() => setCards((cs) => cs.filter((_, k) => k !== i))} className="rounded p-1 hover:bg-bg hover:text-danger disabled:opacity-30"><Trash2 className="size-3.5" /></button>
                 </span>
               </div>
             </motion.li>

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Done, ErrorNote, Field, Group, Segmented, inputCls } from '../components/ui';
+import { Button, Done, ErrorNote, Field, Group, Segmented, Select, inputCls } from '../components/ui';
 import { PreviewPane } from '../components/pages';
 import { download, formatBytes, openPdf, renderPage } from '../lib/pdf';
 import { computeInvoice, inWords, money, validGstin, type Item } from '../lib/gst';
@@ -34,12 +34,12 @@ function Items({ items, set, inclusive }: { items: Item[]; set: (i: Item[]) => v
       <AnimatePresence initial={false}>
         {items.map((it, k) => (
           <motion.div key={k} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_80px_56px_100px_70px_28px]">
-            <input aria-label="Item" value={it.name} onChange={(e) => up(k, { name: e.target.value })} placeholder="Item or service" className={`${inputCls} col-span-2 sm:col-span-1`} />
-            <input aria-label="HSN or SAC" value={it.hsn} onChange={(e) => up(k, { hsn: e.target.value.replace(/\D/g, '').slice(0, 8) })} placeholder="HSN" className={inputCls} />
+            <input dir="auto" aria-label="Item" value={it.name} onChange={(e) => up(k, { name: e.target.value })} placeholder="Item or service" className={`${inputCls} col-span-2 sm:col-span-1`} />
+            <input dir="auto" aria-label="HSN or SAC" value={it.hsn} onChange={(e) => up(k, { hsn: e.target.value.replace(/\D/g, '').slice(0, 8) })} placeholder="HSN" className={inputCls} />
             <input aria-label="Quantity" type="number" min={0} value={it.qty} onChange={(e) => up(k, { qty: +e.target.value })} className={inputCls} />
             <input aria-label={inclusive ? 'Price incl. GST' : 'Rate'} type="number" min={0} step="0.01" value={it.rate || ''} onChange={(e) => up(k, { rate: +e.target.value })} placeholder="0.00" className={inputCls} />
-            <select aria-label="GST rate" value={it.gst} onChange={(e) => up(k, { gst: +e.target.value })} className={inputCls}>{[0, 5, 12, 18, 28].map((g) => <option key={g} value={g}>{g}%</option>)}</select>
-            <button aria-label="Remove item" onClick={() => set(items.filter((_, i) => i !== k))} disabled={items.length === 1} className="grid place-items-center rounded-lg text-faint hover:text-rose-400 disabled:opacity-30"><Trash2 className="size-4" /></button>
+            <Select label="GST rate" value={it.gst} onChange={(gst) => up(k, { gst })} options={[0, 5, 12, 18, 28].map((g) => ({ value: g, label: `${g}%` }))} />
+            <button aria-label="Remove item" onClick={() => set(items.filter((_, i) => i !== k))} disabled={items.length === 1} className="grid place-items-center rounded-lg text-faint hover:text-danger disabled:opacity-30"><Trash2 className="size-4" /></button>
           </motion.div>
         ))}
       </AnimatePresence>
@@ -52,13 +52,13 @@ function PartyFields({ label, p, set }: { label: string; p: Party; set: (p: Part
   const bad = p.gstin && !validGstin(p.gstin);
   return (
     <fieldset className="space-y-3"><legend className="mb-2 text-[13px] font-medium text-muted">{label}</legend>
-      <input aria-label={`${label} name`} value={p.name} onChange={(e) => set({ ...p, name: e.target.value })} placeholder="Business name" className={inputCls} />
-      <textarea aria-label={`${label} address`} value={p.address} onChange={(e) => set({ ...p, address: e.target.value })} placeholder="Address" rows={2} className={`${inputCls} resize-none`} />
+      <input dir="auto" aria-label={`${label} name`} value={p.name} onChange={(e) => set({ ...p, name: e.target.value })} placeholder="Business name" className={inputCls} />
+      <textarea dir="auto" aria-label={`${label} address`} value={p.address} onChange={(e) => set({ ...p, address: e.target.value })} placeholder="Address" rows={2} className={`${inputCls} resize-none`} />
       <div className="grid grid-cols-2 gap-2">
-        <input aria-label={`${label} GSTIN`} value={p.gstin} onChange={(e) => set({ ...p, gstin: e.target.value.toUpperCase().slice(0, 15) })} placeholder="GSTIN (optional)" className={`${inputCls} font-mono ${bad ? 'border-rose-400' : ''}`} />
-        <input aria-label={`${label} state`} value={p.state} onChange={(e) => set({ ...p, state: e.target.value })} placeholder="State" className={inputCls} />
+        <input dir="auto" aria-label={`${label} GSTIN`} value={p.gstin} onChange={(e) => set({ ...p, gstin: e.target.value.toUpperCase().slice(0, 15) })} placeholder="GSTIN (optional)" className={`${inputCls} font-mono ${bad ? 'border-danger' : ''}`} />
+        <input dir="auto" aria-label={`${label} state`} value={p.state} onChange={(e) => set({ ...p, state: e.target.value })} placeholder="State" className={inputCls} />
       </div>
-      {bad && <p className="text-[12px] text-rose-400">That GSTIN’s checksum doesn’t match — check for a typo.</p>}
+      {bad && <p className="text-[12px] text-danger">That GSTIN’s checksum doesn’t match — check for a typo.</p>}
     </fieldset>
   );
 }
@@ -93,12 +93,12 @@ export function GstInvoice() {
       <div className="space-y-6 rounded-2xl border border-line bg-surface p-5">
         <div className="grid gap-6 md:grid-cols-2"><PartyFields label="From (you)" p={seller} set={(p) => setSeller({ ...seller, ...p })} /><PartyFields label="Bill to" p={buyer} set={setBuyer} /></div>
         <div className="flex flex-wrap gap-3">
-          <Field label="Invoice no."><input value={number} onChange={(e) => setNumber(e.target.value)} className={`${inputCls} max-w-40`} /></Field>
-          <Field label="Date"><input value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} max-w-36`} /></Field>
+          <Field label="Invoice no."><input dir="auto" value={number} onChange={(e) => setNumber(e.target.value)} className={`${inputCls} max-w-40`} /></Field>
+          <Field label="Date"><input dir="auto" value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} max-w-36`} /></Field>
           <Group label="Supply"><Segmented id="supply" value={manualInter} onChange={setManualInter} options={[{ value: 'auto', label: `Auto (${autoInter ? 'IGST' : 'CGST+SGST'})` }, { value: 'intra', label: 'Intra' }, { value: 'inter', label: 'Inter' }]} /></Group>
         </div>
         <Items items={items} set={setItems} />
-        <Field label="Bank details (printed on the invoice)"><input value={seller.bank} onChange={(e) => setSeller({ ...seller, bank: e.target.value })} placeholder="Bank, account, IFSC" className={inputCls} /></Field>
+        <Field label="Bank details (printed on the invoice)"><input dir="auto" value={seller.bank} onChange={(e) => setSeller({ ...seller, bank: e.target.value })} placeholder="Bank, account, IFSC" className={inputCls} /></Field>
         <div className="rounded-xl bg-bg p-4 text-[14px]">
           <div className="flex justify-between text-muted"><span>Taxable</span><span className="tabular-nums">Rs. {money(t.taxable)}</span></div>
           {inter ? <div className="flex justify-between text-muted"><span>IGST</span><span className="tabular-nums">Rs. {money(t.igst)}</span></div>
@@ -135,9 +135,9 @@ export function PosBill() {
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
       <div className="space-y-5 rounded-2xl border border-line bg-surface p-5">
         <div className="grid gap-3 md:grid-cols-2">
-          <input aria-label="Shop name" value={shop.shop} onChange={(e) => setShop({ ...shop, shop: e.target.value })} placeholder="Shop name" className={inputCls} />
-          <input aria-label="Shop GSTIN" value={shop.gstin} onChange={(e) => setShop({ ...shop, gstin: e.target.value.toUpperCase().slice(0, 15) })} placeholder="GSTIN (optional)" className={`${inputCls} font-mono`} />
-          <input aria-label="Shop address" value={shop.address} onChange={(e) => setShop({ ...shop, address: e.target.value })} placeholder="Address" className={`${inputCls} md:col-span-2`} />
+          <input dir="auto" aria-label="Shop name" value={shop.shop} onChange={(e) => setShop({ ...shop, shop: e.target.value })} placeholder="Shop name" className={inputCls} />
+          <input dir="auto" aria-label="Shop GSTIN" value={shop.gstin} onChange={(e) => setShop({ ...shop, gstin: e.target.value.toUpperCase().slice(0, 15) })} placeholder="GSTIN (optional)" className={`${inputCls} font-mono`} />
+          <input dir="auto" aria-label="Shop address" value={shop.address} onChange={(e) => setShop({ ...shop, address: e.target.value })} placeholder="Address" className={`${inputCls} md:col-span-2`} />
         </div>
         <Items items={items} set={setItems} inclusive={incl} />
         <div className="flex flex-wrap gap-4">
@@ -145,7 +145,7 @@ export function PosBill() {
           <Group label="Paid by"><Segmented id="pay" value={pay} onChange={setPay} options={['Cash', 'UPI', 'Card'].map((p) => ({ value: p, label: p }))} /></Group>
           <Field label="Bill no."><input type="number" min={1} value={no} onChange={(e) => setNo(+e.target.value)} className={`${inputCls} max-w-24`} /></Field>
         </div>
-        <input aria-label="Footer note" value={shop.footer} onChange={(e) => setShop({ ...shop, footer: e.target.value })} placeholder="Footer note" className={inputCls} />
+        <input dir="auto" aria-label="Footer note" value={shop.footer} onChange={(e) => setShop({ ...shop, footer: e.target.value })} placeholder="Footer note" className={inputCls} />
         <Button onClick={save} disabled={!shop.shop} className="w-full">Download bill (80 mm)</Button>
         <Done show={!!done} title="Bill saved — downloading" detail={done} onAgain={() => setDone(undefined)} />
       </div>

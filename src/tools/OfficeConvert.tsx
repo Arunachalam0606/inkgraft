@@ -502,7 +502,7 @@ export function PdfToMarkdown() {
       <ErrorNote error={error} />
 
       {isEmpty && (
-        <p className="mt-4 text-[14px] text-amber-400">
+        <p className="mt-4 text-[14px] text-warning">
           No selectable text — this looks like a scan. Run{' '}
           <a className="underline" href="/tools/ocr">
             Searchable PDF (OCR)

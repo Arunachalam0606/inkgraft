@@ -138,7 +138,7 @@ export default function AiChat() {
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages${ocr ? ` · ${ocr} read with OCR` : ''}`} onRemove={reset} />
       {status && readingPage && <ScanLamp className="mt-5" status={status}><Thumb doc={pdf.doc} page={readingPage} width={160} /></ScanLamp>}
       <ErrorNote error={readError} />
-      {pages && !hasText && <p className="mt-4 text-[14px] text-amber-400">No text found in this PDF, even with OCR.</p>}
+      {pages && !hasText && <p className="mt-4 text-[14px] text-warning">No text found in this PDF, even with OCR.</p>}
       {index && hasText && (
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div>
@@ -151,7 +151,7 @@ export default function AiChat() {
                   <p className="rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[14px] font-medium">{t.question}</p>
                   <div className="mt-3 pl-1">
                     {(t.answer !== undefined || t.hits.length > 0 || t.keySentences) && <EngineBadge engine={t.engine} label={BADGE[t.engine]} />}
-                    {t.note && <p className="mt-3 text-[13px] text-amber-400">{t.note}</p>}
+                    {t.note && <p className="mt-3 text-[13px] text-warning">{t.note}</p>}
                     {t.answer !== undefined && <p className="mt-3 text-[14.5px] leading-relaxed whitespace-pre-wrap"><Cited text={t.answer} pages={known} onPage={setPreview} /></p>}
                     {t.basis && <p className="mt-2 text-[12px] text-faint">{t.basis}</p>}
                     {t.keySentences && <ul className="mt-3 list-disc space-y-1.5 pl-5 text-[14px] leading-relaxed">{t.keySentences.map((k, i) => <li key={i}>{k}</li>)}</ul>}
@@ -179,7 +179,7 @@ export default function AiChat() {
               <div ref={endRef} />
             </div>
             <form className="mt-5 flex gap-2" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
-              <input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder={turns.length ? 'Ask a follow-up…' : 'Ask something about this PDF…'} aria-label="Question" />
+              <input dir="auto" className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder={turns.length ? 'Ask a follow-up…' : 'Ask something about this PDF…'} aria-label="Question" />
               {pending
                 ? <Button variant="ghost" onClick={stopGeneration}><Square className="size-3.5" />Stop</Button>
                 : <Button type="submit" busy={!!busy} disabled={!q.trim() || needsDownload || !!local.progress}><Send className="size-4" />Ask</Button>}

@@ -47,7 +47,7 @@ export default function PdfToImages() {
       <div className="mt-6 flex flex-wrap items-end gap-6 rounded-2xl border border-line bg-surface p-5">
         <Group label="Format"><Segmented id="fmt" value={fmt} onChange={setFmt} options={[{ value: 'jpeg', label: 'JPG' }, { value: 'png', label: 'PNG' }]} /></Group>
         <Group label="Resolution"><Segmented id="dpi" value={dpi} onChange={setDpi} options={[{ value: 72, label: '72 DPI' }, { value: 150, label: '150' }, { value: 300, label: '300' }]} /></Group>
-        <Field label="Pages"><input value={range} onChange={(e) => setRange(e.target.value)} placeholder={`All ${pdf.count}`} className={`${inputCls} w-40`} /></Field>
+        <Field label="Pages"><input dir="auto" value={range} onChange={(e) => setRange(e.target.value)} placeholder={`All ${pdf.count}`} className={`${inputCls} w-40`} /></Field>
         <Button className="ml-auto" busy={busy} onClick={run}>Convert</Button>
       </div>
       {busy && (

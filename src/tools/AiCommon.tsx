@@ -153,7 +153,7 @@ export function LocalModelPanel({ local }: { local: LocalModel }) {
         {local.size === 'standard' && ' Choose Lite on older or integrated graphics.'}
       </p>
       {progress && <ScanLamp className="mt-4" status={progress.status} progress={progress.total ? progress.loaded / progress.total : undefined} />}
-      {error && <p className="mt-3 text-[13px] text-amber-400">{error}</p>}
+      {error && <p className="mt-3 text-[13px] text-warning">{error}</p>}
     </div>
   );
 }
