@@ -6,11 +6,11 @@ The name is **ink** plus **graft**. When you edit a scanned or printed PDF, the 
 
 ## Tools
 
-79 tools in 10 categories, all running on your device. `src/lib/registry.ts` is the source of truth for this list and the count.
+80 tools in 10 categories, all running on your device. `src/lib/registry.ts` is the source of truth for this list and the count.
 
 | Category | Tools |
 |---|---|
-| Scan & Workflow (4) | Scan Editor (edit scanned text with letters cloned from the page) · Scan Document (camera, automatic page detection, perspective correction) · Make Scanned Copy · Workflow Builder (chain steps) |
+| Scan & Workflow (5) | Scan Editor (edit scanned text with letters cloned from the page) · Scan Document (camera, automatic page detection, perspective correction) · Make Scanned Copy · Clean Up Scan (rebuild a scan or photo as an editable, typed PDF) · Workflow Builder (chain steps) |
 | Page Management (17) | Merge · Split · Split by text · Split by bookmarks · Split by size · Compress · Organize · Rotate · Delete pages · Extract pages · Alternate & Mix · Why is my PDF big? · Split pages in half · Flip · Pages per sheet · Crop & resize · PDFs to ZIP |
 | Edit & Annotate (15) | Sign · Watermark (text or image) · Page numbers · Edit PDF (edit the real text in its own font, white-out, highlight, images, signature) · Fill form · Redact · Bates numbering · Headers & footers · Flatten · PDF filters · Invert colours · Text to handwriting · PDF to handwriting · Handwriting to PDF · Thumbmark maker |
 | Convert → PDF (12) | Images · Word · Excel · PowerPoint · Text · Markdown · HTML · CSV · Create PDF · Resume builder · eBook · Audio (transcribe speech to a PDF) |
@@ -72,6 +72,7 @@ Nothing is sent to an AI service. The AI tools run models in your browser. Some 
 - **Edit PDF substitutes fonts when it must.** If the original font lacks a glyph you choose between a look-alike, an open font and glyph cloning. Text in Type 3 fonts is handed off page by page, not per run.
 - **Watermark and page numbers cover the characters of the font they use.** Characters it can't draw are refused with a message rather than printed as "?".
 - **Strong and Extreme compression rasterise pages.** Text stops being selectable; Lossless keeps it.
+- **Clean Up Scan is a reconstruction, not the original file.** Check it against the scan. Latin text is retyped in Arimo (Arial metrics) or Tinos (Times metrics), chosen per page; other scripts use Noto Sans; italics and other typefaces are not matched. OCR text is never corrected: words the reader is unsure of (and most shaky digits), handwriting, logos and stamps stay as original pixels, which look fainter than the typed words and cannot be retyped (cover them and add text in Edit PDF). Misread words with high confidence will be typed wrong. Flat rectangles keep their colour; gradients, patterned or rounded backgrounds and pictures behind text do not. Tables keep only their ruled lines and fills. Curved pages are not flattened, and photo edge detection runs only when every file is an image.
 - **OCR reads printed text, not handwriting,** and accuracy varies by language and scan quality.
 - **PDF to Audio reads aloud with your browser's voices.** Browsers don't let pages record speech, so it can't save an audio file.
 - **AI answers can be wrong.** Small on-device models are weaker than hosted ones. Chat shows the page each answer comes from, so you can check.
