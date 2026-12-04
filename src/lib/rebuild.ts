@@ -1,0 +1,299 @@
+// Plan how to rebuild a scanned page as clean text, rules and picture crops. Pure, working-image pixels; tests/rebuild.test.ts
+// OCR text is only ever copied: never corrected, guessed or altered. What we are unsure of stays original pixels.
+export interface Box { x: number; y: number; w: number; h: number }
+export interface OcrWordPx { text: string; conf: number; box: Box; bold?: boolean }
+export type Rgb = [number, number, number];
+export type Fill = Box & { color: Rgb };
+export interface RgbaImg { data: Uint8ClampedArray; width: number; height: number }
+export interface OcrLinePx { words: OcrWordPx[]; baseline: { x0: number; y0: number; x1: number; y1: number }; rowHeight: number }
+export interface Rule { x0: number; y0: number; x1: number; y1: number; t: number; color?: Rgb }
+export interface PlacedWord { text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb }
+export interface PagePlan { words: PlacedWord[]; patches: (Box & { hidden?: string })[]; rules: Rule[]; figures: Box[] }
+
+export const MIN_CONF = 85;
+export const MIN_CONF_DIGITS = 93; // a wrong digit or amount is worse than a patch of original pixels
+const HIDDEN_CONF = 50;
+const ROW_TO_SIZE = 0.88; // cap on size from row height; Tesseract's row is 0.92 of the size for Arial, about 1.05 on a scanned Times page
+
+const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+export function inkMask(luma: ArrayLike<number>, w: number, h: number, cut = 160) {
+  const m = new Uint8Array(w * h);
+  for (let i = 0; i < m.length; i++) m[i] = luma[i] < cut ? 1 : 0;
+  return m;
+}
+
+export function keepAsPixels(word: OcrWordPx, hasGlyphs: boolean, lineMedianH: number) {
+  // digits, amounts and bare punctuation (often a stray edge or stain) need near certainty
+  const shaky = /[\p{N}\p{Sc}]/u.test(word.text) || !/\p{L}/u.test(word.text);
+  return word.conf < MIN_CONF || (shaky && word.conf < MIN_CONF_DIGITS) || !hasGlyphs || word.box.h > 2.5 * lineMedianH;
+}
+
+/** Font size in pixels for a line: from its row height, but never wider than the words really are. `unitWidth` = width at size 1. */
+export function lineSize(rowHeight: number, words: OcrWordPx[], unitWidth: (text: string, bold?: boolean) => number) {
+  // one character says little about the size
+  const fits = words.filter((w) => w.text.length > 1).map((w) => w.box.w / unitWidth(w.text, w.bold)).filter((v) => Number.isFinite(v) && v > 0);
+  const byRow = rowHeight / ROW_TO_SIZE;
+  return fits.length ? Math.min(byRow, median(fits)) : byRow;
+}
+
+/** The text or line's own colour, from its pixels furthest from the background (edges are blends). Near-black and white are snapped. */
+export function inkColor(rgba: ArrayLike<number>, mask: Uint8Array, w: number, b: Box): Rgb {
+  const ink: number[] = [], back: number[][] = [[], [], []];
+  for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
+    const p = y * w + x;
+    if (mask[p]) ink.push(p * 4); else for (let c = 0; c < 3; c++) back[c].push(rgba[p * 4 + c]);
+  }
+  if (!ink.length) return [28, 30, 34];
+  const bg = back.map(median), far = (i: number) => Math.abs(rgba[i] - bg[0]) + Math.abs(rgba[i + 1] - bg[1]) + Math.abs(rgba[i + 2] - bg[2]);
+  if (back[0].length) ink.sort((p, q) => far(q) - far(p));
+  const core = ink.slice(0, Math.ceil(ink.length / 2));
+  const [r, g, bl] = [0, 1, 2].map((c) => median(core.map((i) => rgba[i + c]))), y = 0.299 * r + 0.587 * g + 0.114 * bl;
+  if (Math.max(r, g, bl) - Math.min(r, g, bl) >= 40) return [r, g, bl];
+  return y < 135 ? [28, 30, 34] : y > 180 ? [255, 255, 255] : [r, g, bl];
+}
+
+const apart = (a: ArrayLike<number>, i: number, c: ArrayLike<number>) => Math.max(Math.abs(a[i] - c[0]), Math.abs(a[i + 1] - c[1]), Math.abs(a[i + 2] - c[2]));
+const CELL = 8;
+
+/**
+ * Flat shaded rectangles (table headers, bands, boxes) in a deskewed scan, before any tone correction: regions of one
+ * colour with straight sides that differ from the paper just around them. `color` is corrected for the paper's own tint
+ * and shading; `raw` is what the scan holds.
+ */
+export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
+  const { data: d, width: w, height: h } = img, gw = Math.floor(w / CELL), gh = Math.floor(h / CELL);
+  const cells = new Uint8Array(gw * gh * 3), px: number[][] = [[], [], []];
+  for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
+    for (const c of px) c.length = 0;
+    for (let y = cy * CELL; y < (cy + 1) * CELL; y += 2) for (let x = cx * CELL; x < (cx + 1) * CELL; x += 2) for (let c = 0; c < 3; c++) px[c].push(d[(y * w + x) * 4 + c]);
+    for (let c = 0; c < 3; c++) cells[(cy * gw + cx) * 3 + c] = median(px[c]);
+  }
+  const colorOf = (list: number[]) => [0, 1, 2].map((c) => median(list.map((k) => cells[k * 3 + c]))) as Rgb;
+  const region = new Int32Array(gw * gh), out: (Fill & { raw: Rgb; paper: Rgb })[] = [];
+  let id = 0;
+  for (let s = 0; s < region.length; s++) {
+    if (region[s]) continue;
+    const list = [s];
+    region[s] = ++id;
+    let x0 = gw, y0 = gh, x1 = 0, y1 = 0;
+    for (let n = 0; n < list.length; n++) {
+      const k = list[n], cx = k % gw, cy = (k / gw) | 0;
+      x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
+      for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]]) {
+        const j = ny * gw + nx;
+        // neighbours join on a small step, so smooth shading stays one region and a printed edge splits it
+        if (nx >= 0 && ny >= 0 && nx < gw && ny < gh && !region[j] && apart(cells, j * 3, cells.subarray(k * 3, k * 3 + 3)) <= 6) { region[j] = id; list.push(j); }
+      }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (list.length < 12 || bw < 3 || bh < 2 || (bw > 0.97 * gw && bh > 0.97 * gh)) continue;
+    // straight sides: most of the border (one cell in, past blended edges) belongs to the region; a round logo fails this
+    const i = bw >= 2 * bh && bh > 4 ? 1 : 0, l = x0 + i, r = x1 - i, t = y0 + i, btm = y1 - i;
+    let on = 0, all = 0;
+    for (let y = t; y <= btm; y++) for (let x = l; x <= r; x++) if (x === l || x === r || y === t || y === btm) { all++; if (region[y * gw + x] === id) on++; }
+    const corners = [[l, t], [r, t], [l, btm], [r, btm]].filter(([x, y]) => region[y * gw + x] === id).length;
+    if (on < 0.75 * all || corners < 3) continue;
+    const ring: number[] = [];
+    for (let y = Math.max(0, y0 - 2); y <= Math.min(gh - 1, y1 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(gw - 1, x1 + 2); x++) {
+      if (x < x0 - 1 || x > x1 + 1 || y < y0 - 1 || y > y1 + 1) ring.push(y * gw + x);
+    }
+    if (!ring.length) continue;
+    const raw = colorOf(list), paper = colorOf(ring);
+    if (Math.max(...raw.map((v, c) => Math.abs(v - paper[c]))) <= 14 || Math.max(...paper) < 150) continue;
+    const grey = Math.max(...raw) - Math.min(...raw) < 20;
+    if (grey && (x0 === 0 || y0 === 0 || x1 === gw - 1 || y1 === gh - 1)) continue; // a scanner's dark border
+    // cell edges are coarse: move each side to the first line of pixels that is mostly this colour
+    const box = { x: x0 * CELL, y: y0 * CELL, r: (x1 + 1) * CELL, b: (y1 + 1) * CELL };
+    const mostly = (vertical: boolean, at: number) => {
+      let hit = 0, n = 0;
+      for (let i = vertical ? box.y : box.x; i < (vertical ? box.b : box.r); i += 2, n++) if (apart(d, ((vertical ? i : at) * w + (vertical ? at : i)) * 4, raw) < 20) hit++;
+      return hit > n / 2;
+    };
+    const edge = (vertical: boolean, at: number, dir: 1 | -1, limit: number) => {
+      let i = Math.max(0, Math.min(limit - 1, at - dir * CELL));
+      for (let n = 0; n < 2 * CELL && !mostly(vertical, i); n++) i += dir;
+      return i;
+    };
+    const left = edge(true, box.x, 1, w), right = edge(true, box.r - 1, -1, w) + 1, top = edge(false, box.y, 1, h), bottom = edge(false, box.b - 1, -1, h) + 1;
+    out.push({ x: left, y: top, w: right - left, h: bottom - top, raw, paper, color: raw.map((v, c) => Math.min(255, Math.round((v * 255) / Math.max(1, paper[c])))) as Rgb });
+  }
+  return out.sort((a, b) => b.w * b.h - a.w * a.h);
+}
+
+/**
+ * Paint the fills back, flat, into the tone-corrected image `clean`, and return a "marks only" copy: black ink on white
+ * whatever the background was, so light text on a dark fill reads (and is found) like any other.
+ */
+export function separate(raw: RgbaImg, clean: RgbaImg, fills: ReturnType<typeof findFills>): RgbaImg {
+  const { width: w, height: h } = clean, d = clean.data, bg = new Uint8Array(w * h);
+  fills.forEach((f, n) => {
+    for (let y = f.y; y < f.y + f.h; y++) for (let x = f.x; x < f.x + f.w; x++) {
+      const i = (y * w + x) * 4;
+      bg[y * w + x] = Math.min(255, n + 1);
+      for (let c = 0; c < 3; c++) d[i + c] = apart(raw.data, i, f.raw) < 28 ? f.color[c] : (raw.data[i + c] * 255) / Math.max(1, f.paper[c]);
+    }
+  });
+  const flat = new Uint8ClampedArray(d.length), white = [255, 255, 255];
+  // the blurred rim just outside a fill is a blend of fill and paper, not a mark
+  const rim = new Map<number, Rgb>();
+  for (const f of fills) for (let y = Math.max(0, f.y - 4); y < Math.min(h, f.y + f.h + 4); y++) for (let x = Math.max(0, f.x - 4); x < Math.min(w, f.x + f.w + 4); x++) {
+    if (x < f.x || x >= f.x + f.w || y < f.y || y >= f.y + f.h) rim.set(y * w + x, f.color);
+  }
+  const blend = (i: number, c: Rgb) => c.every((v, k) => d[i + k] >= v - 25);
+  for (let p = 0; p < w * h; p++) {
+    const i = p * 4;
+    flat[i] = flat[i + 1] = flat[i + 2] = !bg[p] && rim.has(p) && blend(i, rim.get(p)!) ? 255 : 255 - apart(d, i, bg[p] ? fills[bg[p] - 1].color : white) * 1.15;
+    flat[i + 3] = 255;
+  }
+  return { data: flat, width: w, height: h };
+}
+
+/** Deskewing leaves pure white wedges at the edges; carry the paper into them so tone correction sees one sheet. */
+export function extendEdges({ data: d, width: w, height: h }: RgbaImg) {
+  const white = (i: number) => d[i] === 255 && d[i + 1] === 255 && d[i + 2] === 255;
+  const run = (start: number, step: number, n: number) => {
+    let k = 0;
+    while (k < n && white(start + k * step)) k++;
+    if (!k || k >= n) return;
+    // a bright-ish typical pixel just inside, so a dark edge line is not smeared into streaks
+    const near = Array.from({ length: 8 }, (_, j) => start + (k + 2 + j * 3) * step).sort((p, q) => d[p] + d[p + 1] + d[p + 2] - d[q] - d[q + 1] - d[q + 2]);
+    for (let j = 0; j < k + 2; j++) d.copyWithin(start + j * step, near[5], near[5] + 3);
+  };
+  for (let y = 0; y < h; y++) { run(y * w * 4, 4, w / 4); run((y * w + w - 1) * 4, -4, w / 4); }
+  for (let x = 0; x < w; x++) { run(x * 4, w * 4, h / 4); run(((h - 1) * w + x) * 4, -w * 4, h / 4); }
+}
+
+export function whitenPaper(img: { data: Uint8ClampedArray }) {
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] > 215) d[i] = d[i + 1] = d[i + 2] = 255;
+}
+
+const minRun = (side: number) => Math.max(40, Math.round(side * 0.04));
+const inside = (b: Box, x0: number, y0: number, x1: number, y1: number) => x0 >= b.x && y0 >= b.y && x1 < b.x + b.w && y1 < b.y + b.h;
+
+/** Horizontal and vertical ruled lines, at most 6 px thick. A run wholly inside one text box is a letter stroke, not a rule. */
+export function findRules(mask: Uint8Array, w: number, h: number, text: Box[]): Rule[] {
+  const out: Rule[] = [];
+  for (const vertical of [false, true]) {
+    const len = vertical ? h : w, lines = vertical ? w : h, min = minRun(len);
+    type Seg = { a: number; b: number; lo: number; hi: number; area: number; sum: number };
+    const segs: Seg[] = [];
+    let open: Seg[] = [];
+    for (let j = 0; j < lines; j++) {
+      open = open.filter((s) => j - s.hi <= 1);
+      let start = -1;
+      for (let i = 0; i <= len; i++) {
+        const ink = i < len && mask[vertical ? i * w + j : j * w + i];
+        if (ink) { if (start < 0) start = i; continue; }
+        if (start < 0) continue;
+        const a = start, b = i - 1, n = i - start;
+        start = -1;
+        if (n < min || text.some((t) => (vertical ? inside(t, j, a, j, b) : inside(t, a, j, b, j)))) continue;
+        const s = open.find((s) => a <= s.b + 6 && b >= s.a - 6);
+        if (s) { s.a = Math.min(s.a, a); s.b = Math.max(s.b, b); s.hi = j; s.area += n; s.sum += j * n; }
+        else { const next = { a, b, lo: j, hi: j, area: n, sum: j * n }; segs.push(next); open.push(next); }
+      }
+    }
+    for (const s of segs) {
+      // area over length, so a slightly tilted hairline still counts as thin while a solid block does not
+      const t = s.area / (s.b - s.a + 1), c = s.sum / s.area;
+      if (t > 6 || s.hi - s.lo > 14) continue;
+      // a line has paper on both sides; the long middle of a solid shape does not
+      const side = (j: number) => { let ink = 0; for (let i = s.a; i <= s.b; i++) ink += (j >= 0 && j < lines && mask[vertical ? i * w + j : j * w + i]) || 0; return ink / (s.b - s.a + 1); };
+      if (side(s.lo - 4) > 0.5 || side(s.hi + 4) > 0.5) continue;
+      out.push(vertical ? { x0: c, y0: s.a, x1: c, y1: s.b + 1, t: Math.max(1, t) } : { x0: s.a, y0: c, x1: s.b + 1, y1: c, t: Math.max(1, t) });
+    }
+  }
+  return out;
+}
+
+const grow = (b: Box, p: number, w: number, h: number): Box => {
+  const x = Math.max(0, Math.floor(b.x - p)), y = Math.max(0, Math.floor(b.y - p));
+  return { x, y, w: Math.min(w, Math.ceil(b.x + b.w + p)) - x, h: Math.min(h, Math.ceil(b.y + b.h + p)) - y };
+};
+const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const union = (boxes: Box[]): Box => {
+  const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+};
+
+/** Boxes around ink that is neither text nor a rule: logos, stamps, signatures, handwriting, pictures. */
+export function findFigures(mask: Uint8Array, w: number, h: number, text: Box[], rules: Rule[] = []): Box[] {
+  const left = mask.slice();
+  const lineBoxes = rules.map((r) => ({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }));
+  for (const b of [...text.map((t) => grow(t, 3, w, h)), ...lineBoxes.map((b, i) => grow(b, rules[i].t / 2 + 2, w, h))]) {
+    for (let y = b.y; y < b.y + b.h; y++) left.fill(0, y * w + b.x, y * w + b.x + b.w);
+  }
+  const C = 8, gw = Math.ceil(w / C), gh = Math.ceil(h / C), cells = new Uint16Array(gw * gh);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (left[y * w + x]) cells[((y / C) | 0) * gw + ((x / C) | 0)]++;
+  const seen = new Uint8Array(gw * gh);
+  let boxes: Box[] = [];
+  for (let s = 0; s < cells.length; s++) {
+    if (seen[s] || cells[s] < 2) continue; // a lone pixel is dust
+    const stack = [s];
+    let n = 0, x0 = gw, y0 = gh, x1 = 0, y1 = 0;
+    seen[s] = 1;
+    while (stack.length) {
+      const c = stack.pop()!, cx = c % gw, cy = (c / gw) | 0;
+      n++; x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
+      for (let y = Math.max(0, cy - 1); y <= Math.min(gh - 1, cy + 1); y++) for (let x = Math.max(0, cx - 1); x <= Math.min(gw - 1, cx + 1); x++) {
+        const k = y * gw + x;
+        if (!seen[k] && cells[k] >= 2) { seen[k] = 1; stack.push(k); }
+      }
+    }
+    if (n >= 6) boxes.push(grow({ x: x0 * C, y: y0 * C, w: (x1 - x0 + 1) * C, h: (y1 - y0 + 1) * C }, 6, w, h));
+  }
+  for (let merged = true; merged;) {
+    merged = false;
+    const next: Box[] = [];
+    for (const b of boxes) {
+      const i = next.findIndex((o) => overlap(o, b));
+      if (i < 0) next.push(b); else { next[i] = union([next[i], b]); merged = true; }
+    }
+    boxes = next;
+  }
+  return boxes;
+}
+
+const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+
+export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, hasGlyphs: (text: string) => boolean, unitWidth: (text: string, bold?: boolean) => number, faint = mask): PagePlan {
+  const plan: PagePlan = { words: [], patches: [], rules: [], figures: [] };
+  const text: Box[] = [];
+  for (const line of lines) {
+    // a long "|" or "___" word is a ruled line the OCR read as text: leave it to the rule finder
+    const words = line.words.filter((o) => o.text.trim() && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
+      .map((o) => ({ ...o, box: grow(o.box, 0, w, h) }));
+    if (!words.length) continue;
+    const medianH = median(words.map((o) => o.box.h));
+    const kept = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH));
+    text.push(...words.map((o) => o.box));
+    const patch = (box: Box, of: OcrWordPx[]) => {
+      const hidden = of.filter((o) => o.conf >= HIDDEN_CONF).map((o) => o.text).join(' ');
+      plan.patches.push({ ...grow(box, 2, w, h), ...(hidden ? { hidden } : {}) });
+    };
+    if (kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box)), words); continue; }
+    const size = lineSize(line.rowHeight, words.filter((_, i) => !kept[i]), unitWidth);
+    const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0);
+    // neighbouring words of one style become one run, so the result can be edited a phrase at a time
+    let run: PlacedWord | undefined;
+    words.forEach((o, i) => {
+      if (kept[i]) { patch(o.box, [o]); run = undefined; return; }
+      const color = inkColor(rgba, mask, w, o.box), bold = !!o.bold;
+      if (run && run.bold === bold && !RTL.test(run.text + o.text) && color.every((v, c) => Math.abs(v - run!.color[c]) < 60)
+        // the next word must start where this run, stretched to its measured width, would put it
+        && Math.abs(run.box.x + (unitWidth(`${run.text} `, bold) * run.box.w) / unitWidth(run.text, bold) - o.box.x) < 0.4 * size) {
+        run.text += ` ${o.text}`;
+        run.box = union([run.box, o.box]);
+        return;
+      }
+      run = { text: o.text, box: o.box, baseY: y0 + slope * (o.box.x + o.box.w / 2 - x0), size, bold, color };
+      plan.words.push(run);
+    });
+  }
+  plan.rules = findRules(mask, w, h, text).map((r) => ({ ...r, color: inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h)) }));
+  plan.figures = findFigures(faint, // fainter marks still belong on the page
+     w, h, text, plan.rules);
+  return plan;
+}
