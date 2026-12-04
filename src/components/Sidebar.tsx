@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { REPO_URL } from '../lib/site';
-import { ChevronRight, Clock, CircleHelp, LayoutDashboard, Search, Star } from 'lucide-react';
+import { ChevronRight, Clock, LayoutDashboard, Search, Star } from 'lucide-react';
 import { useState } from 'react';
 import { CATEGORIES, TOOLS, toolById, toolHref } from '../lib/registry';
 import { navigate, usePath } from '../lib/router';
@@ -27,7 +27,7 @@ function NavItem({ icon: Icon, label, active, onClick, count }: { icon: typeof S
   );
 }
 
-export function Sidebar({ onSearch, onNavigate, onTour }: { onSearch: () => void; onNavigate?: () => void; onTour: () => void }) {
+export function Sidebar({ onSearch, onNavigate }: { onSearch: () => void; onNavigate?: () => void }) {
   const path = usePath();
   const stars = starred.use();
   const recents = recent.use();
@@ -93,7 +93,6 @@ export function Sidebar({ onSearch, onNavigate, onTour }: { onSearch: () => void
       <div className="mt-auto flex flex-col gap-3 pt-6">
         <Segmented id="theme" label="Theme" size="sm" value={th} onChange={(v) => { theme.set(v); applyTheme(v); }}
           options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} />
-        <button onClick={onTour} className="flex items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] text-muted transition-colors hover:bg-surface hover:text-fg pointer-coarse:min-h-11"><CircleHelp className="size-[17px]" />Take the tour</button>
         {REPO_URL && <a href={REPO_URL} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-[10px] px-3 py-2 text-[14px] text-muted transition-colors hover:bg-surface hover:text-fg pointer-coarse:min-h-11"><GithubMark />Source on GitHub</a>}
       </div>
     </nav>

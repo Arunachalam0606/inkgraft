@@ -23,10 +23,10 @@ Working rules (branches, commits, security, design, skills) are in `CLAUDE.md`. 
 | `src/lib/registry.ts` | Central catalog of all tools (`TOOLS`, `CATEGORIES`, `toolById`, `toolHref`). The source of truth for the tool count. |
 | `src/tools/index.ts` | Lazy-loaded tool component map, keyed by tool `id`. |
 | `src/tools/` | One UI per tool (`EditPdf.tsx`, `EditPdfInPlace.tsx`, `Convert.tsx`, `OfficeConvert.tsx`, `FormatConvert.tsx`, `Batch2/4/5.tsx`, `Business.tsx`, `Scanner.tsx`, `ScanCopy.tsx`, `Ocr.tsx`, `Security*.tsx`, `AiChat.tsx`, `AiSummarize.tsx`, `TranslatePdf.tsx`, `AudioToPdf.tsx`, …). `AiCommon.tsx` holds the shared AI hooks and panels. |
-| `src/components/` | Shared UI: `ui.tsx` (primitives), `Workspace.tsx`, `OpTool.tsx`, `Sheet.tsx`, `ScanLamp.tsx`, `LangPicker.tsx`, `Filters.tsx`, `Walkthrough.tsx`, `Sidebar.tsx`, `ToolRow.tsx`, `CommandPalette.tsx`, `Logo.tsx`, `pages.tsx`. |
+| `src/components/` | Shared UI: `ui.tsx` (primitives), `Workspace.tsx`, `OpTool.tsx`, `Sheet.tsx`, `ScanLamp.tsx`, `LangPicker.tsx`, `Filters.tsx`, `Sidebar.tsx`, `ToolRow.tsx`, `CommandPalette.tsx`, `Logo.tsx`, `pages.tsx`. |
 | `src/components/editor/` | The editor shell: `EditorShell`, `PageRail`, `CanvasViewport` (zoom and pan), `ToolBar`, `Inspector`, `ContextMenu`, `useEditorShortcuts`. |
 | `src/hooks/` | `useInlinePdfEditor.ts` (inline text editing state), `useEditPdfLogic.ts`. |
-| `src/figure/` | The walkthrough illustrations (`WalkFigures.tsx`, `walk.css`). |
+| `src/figure/` | The landing figure, the graft press (`GraftFigure.tsx` and its styles). |
 | `public/editor/` | Standalone **Scan Editor** (`index.html`, `app.js`, `textops.js`): clones glyphs from scanned pages. |
 | `public/vendor/` | Self-hosted runtime assets copied from `node_modules` by `scripts/vendor.mjs` (pdf.js worker, ONNX runtime wasm, Tesseract and 45 language files, jsPDF, fonts). |
 | `tests/` and `test.cjs` | node:test suites for pure logic. |
