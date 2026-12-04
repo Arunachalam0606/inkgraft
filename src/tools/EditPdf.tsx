@@ -199,7 +199,7 @@ function InPlaceEditor({
 
         <Button variant="secondary" onClick={handleAddWhiteout}>
           <EraserIcon className="size-4" />
-          <span>White-out</span>
+          <span>Cover (hides, doesn’t remove)</span>
         </Button>
 
         <Button variant="secondary" onClick={handleAddHighlight}>
@@ -257,13 +257,9 @@ function InPlaceEditor({
         <ExtractedInspector
           item={logic.selectedExtracted}
           dirty={logic.isItemDirty(logic.selectedExtracted)}
-          coverHex={logic.coverById[logic.selectedExtracted.id] ?? '#ffffff'}
           textEditorRef={logic.textEditorRef}
           onUpdate={(patch) => logic.updateExtractedItem(logic.selectedExtracted!.id, patch)}
           onReset={() => logic.resetExtractedItem(logic.selectedExtracted!)}
-          onChangeCover={(hex) =>
-            logic.setCoverById((prev) => ({ ...prev, [logic.selectedExtracted!.id]: hex }))
-          }
         />
       )}
 
@@ -337,13 +333,11 @@ function InPlaceEditor({
 function ExtractedInspector(props: {
   item: ExtractedTextItem;
   dirty: boolean;
-  coverHex: string;
   textEditorRef: RefObject<HTMLTextAreaElement | null>;
   onUpdate: (patch: Partial<ExtractedTextItem>) => void;
   onReset: () => void;
-  onChangeCover: (hex: string) => void;
 }) {
-  const { item, dirty, coverHex, textEditorRef, onUpdate, onReset, onChangeCover } = props;
+  const { item, dirty, textEditorRef, onUpdate, onReset } = props;
 
   const statusLabel = item.deleted ? 'Deleted original text' : dirty ? 'Modified PDF text' : 'Existing PDF text';
   const toggleButtonLabel = item.deleted ? 'Restore' : 'Delete text';
@@ -354,7 +348,6 @@ function ExtractedInspector(props: {
   const handleTextChange = (event: ChangeEvent<HTMLTextAreaElement>) => onUpdate({ text: event.target.value });
   const handleSizeChange = (event: ChangeEvent<HTMLInputElement>) =>
     onUpdate({ fontSize: Math.max(6, Number(event.target.value) || 12) });
-  const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => onChangeCover(event.target.value);
 
   return (
     <motion.div
@@ -392,15 +385,6 @@ function ExtractedInspector(props: {
             aria-label="Edit existing PDF text"
             className="min-w-[240px] flex-1 rounded-xl border border-line-strong bg-bg px-3 py-2 text-[14px] outline-none focus:border-line-strong"
           />
-
-          <Group label="Font">
-            <Segmented
-              id="extracted-font"
-              value={item.fontFamily}
-              onChange={(fontFamily) => onUpdate({ fontFamily })}
-              options={FONT_FAMILIES}
-            />
-          </Group>
 
           <label className="flex items-center gap-1.5 text-[13px] text-muted">
             <span>Size</span>
@@ -450,17 +434,6 @@ function ExtractedInspector(props: {
               options={TEXT_COLORS.map((colorOpt) => ({ value: colorOpt.value, label: colorOpt.label }))}
             />
           </Group>
-
-          <label className="flex items-center gap-1.5 text-[12.5px] text-muted">
-            <span>Cover fill</span>
-
-            <input
-              type="color"
-              value={coverHex}
-              onChange={handleCoverChange}
-              className="size-7 cursor-pointer rounded border border-line-strong bg-transparent"
-            />
-          </label>
         </div>
       )}
     </motion.div>
@@ -573,7 +546,7 @@ function OverlayInspector(props: {
       {overlay.kind === 'image' && <span className="text-[13px] text-muted">{imageHint}</span>}
 
       {overlay.kind === 'white' && (
-        <span className="text-[13px] text-muted">White-out box — drag corners to cover an area</span>
+        <span className="text-[13px] text-muted">Cover box: hides the area in view and print, but the content underneath stays in the file. To really remove text, click it and delete it.</span>
       )}
 
       <Button variant="secondary" className="ml-auto" onClick={onRemove}>

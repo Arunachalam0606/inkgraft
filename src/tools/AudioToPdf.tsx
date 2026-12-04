@@ -1,0 +1,132 @@
+import { motion } from 'motion/react';
+import { Square, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, inputCls } from '../components/ui';
+import { ScanLamp } from '../components/ScanLamp';
+import { baseName, download } from '../lib/pdf';
+import { render } from '../lib/compose';
+import { unsupportedChars } from '../lib/ops';
+import { formatMb } from '../lib/llm';
+import { cleanSegments, findPauses, formatTime, parseTranscript, planWindows, RATE, toMono16k, toParagraphs, toSegments, transcriptBlocks, transcriptText, type Segment } from '../lib/audio';
+import { cachedSize, deleteCached, gpuInfo, loadAsrModel, transcribe } from '../lib/localAi';
+
+const WHISPER = 'onnx-community/whisper-base';
+/** Download per backend (weights + tokenizer/config): fp32 encoder + q4 decoder on WebGPU, the int8 pair on wasm. */
+const WHISPER_MB = { webgpu: 209, wasm: 80 };
+const WHISPER_FILE = { webgpu: 'onnx/encoder_model.onnx', wasm: 'onnx/encoder_model_quantized.onnx' };
+
+/** Decode whatever the browser can play, straight to 16 kHz (decodeAudioData resamples to the context's rate). */
+async function decode(file: File): Promise<Float32Array> {
+  const ctx = new OfflineAudioContext(1, 1, RATE);
+  const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+  return toMono16k(Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i)), buf.sampleRate);
+}
+
+export default function AudioToPdf() {
+  const [file, setFile] = useState<File>();
+  const [pcm, setPcm] = useState<Float32Array>();
+  const [error, setError] = useState<string>();
+  const [webgpu, setWebgpu] = useState<boolean>();
+  const [cached, setCached] = useState(0);
+  const [language, setLanguage] = useState<'auto' | 'en'>('auto');
+  const [stamps, setStamps] = useState(true);
+  const [busy, setBusy] = useState<{ status: string; progress?: number }>();
+  const [text, setText] = useState('');
+  const [done, setDone] = useState(false);
+  const stopped = useRef(false);
+
+  const backend = webgpu ? 'webgpu' : 'wasm';
+  const refresh = () => cachedSize(WHISPER, WHISPER_FILE[backend]).then(setCached);
+  useEffect(() => { void gpuInfo().then((g) => setWebgpu(g.webgpu)); }, []);
+  useEffect(() => { if (webgpu !== undefined) void cachedSize(WHISPER, WHISPER_FILE[webgpu ? 'webgpu' : 'wasm']).then(setCached); }, [webgpu]);
+
+  const open = async (f: File) => {
+    setFile(f); setPcm(undefined); setError(undefined); setText(''); setDone(false);
+    setBusy({ status: 'Decoding the audio on this device' });
+    try { setPcm(await decode(f)); } catch {
+      setError('This browser can’t decode that file. MP3, M4A/AAC, WAV, OGG and WebM usually work; try converting it to one of those.');
+    } finally { setBusy(undefined); }
+  };
+  const reset = () => { stopped.current = true; setFile(undefined); setPcm(undefined); setText(''); setDone(false); setError(undefined); };
+
+  const run = async () => {
+    if (!pcm) return;
+    stopped.current = false;
+    setError(undefined); setText(''); setDone(false);
+    try {
+      setBusy({ status: `${cached ? 'Loading' : 'Downloading'} Whisper base` });
+      await loadAsrModel(WHISPER, !!webgpu, { onProgress: (l, t) => setBusy({ status: `Downloading Whisper base · ${formatMb(l / 1e6)} of ${formatMb(t / 1e6)}`, progress: l / t }) });
+      void refresh();
+      const windows = planWindows(pcm);
+      const pauses = findPauses(pcm);
+      const total = pcm.length / RATE;
+      const segs: Segment[] = [];
+      for (const [i, w] of windows.entries()) {
+        if (stopped.current) break;
+        setBusy({ status: `Transcribing ${formatTime(w.start / RATE)} of ${formatTime(total)} · part ${i + 1} of ${windows.length}`, progress: w.start / pcm.length });
+        if (w.silent) continue;
+        const out = await transcribe(pcm.slice(w.start, w.end), language === 'auto' ? undefined : language);
+        segs.push(...toSegments(out.chunks ?? [{ timestamp: [0, null], text: out.text }], w.start / RATE, (w.end - w.start) / RATE));
+        setText(transcriptText(toParagraphs(cleanSegments(segs), { pauses })));
+      }
+      if (!segs.length) setError(stopped.current ? undefined : 'No speech was recognised in this file.');
+      setDone(true);
+    } catch (e) {
+      setError(`Transcription failed: ${(e as Error).message}`);
+    } finally { setBusy(undefined); }
+  };
+
+  const paras = parseTranscript(text);
+  const bad = unsupportedChars(paras.map((p) => p.text).join(' '));
+  const savePdf = async () => {
+    const title = file ? baseName(file.name) : 'Transcript';
+    download(await render(transcriptBlocks(paras, { title, timestamps: stamps }), { title }), `${title}-transcript.pdf`);
+  };
+
+  if (!file) return (
+    <>
+      <Dropzone onFiles={([f]) => void open(f)} accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm,.flac" label="Drop an audio file here or click to choose" hint="MP3, M4A, WAV, OGG, WebM — anything this browser can play. Stays on this device." />
+      <ErrorNote error={error} />
+    </>
+  );
+
+  return (
+    <div>
+      <FileChip file={file} extra={pcm ? ` · ${formatTime(pcm.length / RATE)}` : ''} onRemove={reset} />
+      <ErrorNote error={error} />
+      {pcm && (
+        <>
+          <div className="mt-6 grid gap-5 sm:grid-cols-2">
+            <Group label="Language"><Segmented id="lang" value={language} onChange={setLanguage} options={[{ value: 'auto', label: 'Detect' }, { value: 'en', label: 'English' }]} /></Group>
+            <Group label="PDF"><Segmented id="stamps" value={stamps ? 'on' : 'off'} onChange={(v) => setStamps(v === 'on')} options={[{ value: 'on', label: 'With timestamps' }, { value: 'off', label: 'Text only' }]} /></Group>
+          </div>
+          <p className="mt-4 max-w-[70ch] text-[13px] text-muted">
+            Whisper base transcribes on this device ({webgpu ? 'WebGPU' : 'WebAssembly, no WebGPU here, so it is slower'}). The audio never leaves your browser; only the speech model is downloaded once from Hugging Face{cached ? '' : ` (~${formatMb(WHISPER_MB[backend])})`}.
+            {!!cached && <button className="ml-2 inline-flex items-center gap-1 text-faint hover:text-fg" onClick={async () => { await deleteCached(WHISPER); await refresh(); }}><Trash2 className="size-3.5" />Delete the downloaded model ({formatMb(cached / 1e6)})</button>}
+          </p>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <Button onClick={run} disabled={!!busy}>{done ? 'Transcribe again' : 'Transcribe'}</Button>
+            {busy && <Button variant="ghost" onClick={() => { stopped.current = true; }}><Square className="size-3.5" />Stop</Button>}
+          </div>
+        </>
+      )}
+      {busy && (
+        <ScanLamp wide={!!text} className="mt-6" status={busy.status} progress={busy.progress}>
+          {text ? <p className="max-h-80 overflow-hidden rounded-2xl border border-line bg-surface p-5 text-[14px] leading-relaxed whitespace-pre-wrap text-muted">{text}</p> : undefined}
+        </ScanLamp>
+      )}
+      {!busy && text && (
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-6">
+          <Field label="Transcript" hint="Edit freely. Paragraphs are separated by a blank line; a leading [m:ss] is the paragraph's time.">
+            <textarea className={`${inputCls} min-h-80 font-[inherit] leading-relaxed`} value={text} onChange={(e) => setText(e.target.value)} aria-label="Transcript" />
+          </Field>
+          {bad.length > 0 && <p className="mt-2 text-[13px] text-amber-400">The PDF’s built-in font can’t draw {bad.slice(0, 8).join(' ')}; those characters become “?”. The .txt download keeps them.</p>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button onClick={() => void savePdf()} disabled={!paras.length}>Download PDF</Button>
+            <Button variant="ghost" onClick={() => download(new Blob([`${text}\n`], { type: 'text/plain;charset=utf-8' }), `${baseName(file.name)}-transcript.txt`, 'text/plain')}>Download .txt</Button>
+          </div>
+        </motion.div>
+      )}
+    </div>
+  );
+}

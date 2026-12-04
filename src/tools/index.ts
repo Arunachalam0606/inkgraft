@@ -3,6 +3,8 @@ import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 // One lazily-loaded component per tool id: each tool's code (and pdf libraries) loads only when it is opened.
 export const TOOL_UI: Record<string, LazyExoticComponent<ComponentType>> = {
   'scan-document': lazy(() => import('./Scanner').then((m) => ({ default: m.Scanner }))),
+  'scan-copy': lazy(() => import('./ScanCopy').then((m) => ({ default: m.ScanCopy }))),
+  'pdf-filters': lazy(() => import('./PdfFilters').then((m) => ({ default: m.PdfFilters }))),
   'handwriting': lazy(() => import('./Handwriting').then((m) => ({ default: m.Handwriting }))),
   'edit-pdf': lazy(() => import('./EditPdf').then((m) => ({ default: m.EditPdf }))),
   'workflow': lazy(() => import('./Batch5').then((m) => ({ default: m.Workflow }))),
@@ -35,6 +37,7 @@ export const TOOL_UI: Record<string, LazyExoticComponent<ComponentType>> = {
   'flip': lazy(() => import('./Batch2').then((m) => ({ default: m.Flip }))),
   'interleave': lazy(() => import('./Batch2').then((m) => ({ default: m.Interleave }))),
   'ai-chat': lazy(() => import('./AiChat')),
+  'audio-to-pdf': lazy(() => import('./AudioToPdf')),
   'ai-summarize': lazy(() => import('./AiSummarize')),
   merge: lazy(() => import('./Merge')),
   ocr: lazy(() => import('./Ocr')),

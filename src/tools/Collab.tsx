@@ -15,11 +15,25 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, inputCls } from '../components/ui';
+import { iceConfig } from '../lib/ice';
 import { download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
 
-const ICE_CONFIG: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-};
+const ACROSS_LABEL = "Connect across networks (uses Google's public STUN server to find your public address)";
+
+function AcrossNetworks({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="space-y-1.5 rounded-xl border border-line bg-bg p-3 text-[13px] text-muted">
+      <label className="flex items-start gap-2 text-fg">
+        <input type="checkbox" className="mt-0.5" checked={value} onChange={(e) => onChange(e.target.checked)} />
+        <span>{ACROSS_LABEL}</span>
+      </label>
+      <p>
+        The file goes directly between the two browsers and nothing is uploaded. Off, this works on the same network only.
+        The connection codes contain your IP addresses, so share them only with the person you are connecting to.
+      </p>
+    </div>
+  );
+}
 
 function encodeSignal(desc: RTCSessionDescriptionInit): string {
   const json = JSON.stringify(desc);
@@ -83,6 +97,7 @@ interface EofMsg {
 }
 
 export function P2pShare() {
+  const [across, setAcross] = useState(false);
   const [role, setRole] = useState<'send' | 'receive'>('send');
   const [file, setFile] = useState<File>();
   const [offerCode, setOfferCode] = useState('');
@@ -162,7 +177,7 @@ export function P2pShare() {
     setError(undefined);
     cleanupRtc();
     try {
-      const pc = new RTCPeerConnection(ICE_CONFIG);
+      const pc = new RTCPeerConnection(iceConfig(across));
       pcRef.current = pc;
       const dc = pc.createDataChannel('file-transfer', { ordered: true });
       dc.binaryType = 'arraybuffer';
@@ -202,7 +217,7 @@ export function P2pShare() {
     setError(undefined);
     cleanupRtc();
     try {
-      const pc = new RTCPeerConnection(ICE_CONFIG);
+      const pc = new RTCPeerConnection(iceConfig(across));
       pcRef.current = pc;
 
       let incomingMeta: FileMetaMsg | undefined;
@@ -256,6 +271,7 @@ export function P2pShare() {
 
   return (
     <div className="max-w-[720px] space-y-6">
+      <AcrossNetworks value={across} onChange={setAcross} />
       <Group label="Mode">
         <Segmented
           id="p2p-role"
@@ -277,7 +293,7 @@ export function P2pShare() {
             <Dropzone
               accept=""
               label="Drop any file to share directly via WebRTC"
-              hint="Encrypted peer-to-peer transfer · zero server uploads"
+              hint="Encrypted peer-to-peer transfer · sent directly between browsers, nothing is uploaded"
               onFiles={([f]) => setFile(f)}
             />
           ) : (
@@ -473,6 +489,7 @@ export function CollabWhiteboard() {
   const [bgImage, setBgImage] = useState<HTMLCanvasElement | null>(null);
 
   // WebRTC optional peer sync state
+  const [across, setAcross] = useState(false);
   const [showSync, setShowSync] = useState(false);
   const [syncRole, setSyncRole] = useState<'host' | 'join'>('host');
   const [offerCode, setOfferCode] = useState('');
@@ -682,7 +699,7 @@ export function CollabWhiteboard() {
     setError(undefined);
     closeRtc();
     try {
-      const pc = new RTCPeerConnection(ICE_CONFIG);
+      const pc = new RTCPeerConnection(iceConfig(across));
       pcRef.current = pc;
       const dc = pc.createDataChannel('whiteboard', { ordered: true });
       bindChannel(dc, true);
@@ -710,7 +727,7 @@ export function CollabWhiteboard() {
     setError(undefined);
     closeRtc();
     try {
-      const pc = new RTCPeerConnection(ICE_CONFIG);
+      const pc = new RTCPeerConnection(iceConfig(across));
       pcRef.current = pc;
       pc.ondatachannel = (ev) => bindChannel(ev.channel, false);
       await pc.setRemoteDescription(decodeSignal(remoteInput));
@@ -817,6 +834,7 @@ export function CollabWhiteboard() {
       {/* Optional WebRTC Peer Sync panel */}
       {showSync && (
         <div className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+          <AcrossNetworks value={across} onChange={setAcross} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Segmented
               id="wb-sync-role"

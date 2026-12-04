@@ -5,7 +5,7 @@ import {
   Hash, ListOrdered, PanelTop, Stamp, Contrast, NotebookPen, Image, FileText, FileCode2, FileType, Table, FileImage,
   Type, Images, Tags, AudioLines, Lock, KeyRound, Fingerprint, ShieldCheck, ScanSearch, Columns2, Wrench, Receipt,
   Calculator, FolderCheck, BookOpen, Briefcase, FilePlus2, FileSpreadsheet, Presentation, FileCheck2, ShieldAlert,
-  Share2, PenTool, FileCode, Archive, ScanLine, Bookmark, HardDrive, LockOpen, Sparkles, MessageSquareText,
+  Share2, PenTool, FileCode, Archive, ScanLine, Bookmark, HardDrive, LockOpen, Sparkles, MessageSquareText, SlidersHorizontal, FileAudio,
 } from 'lucide-react';
 
 export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'ai' | 'smart' | 'business' | 'collab';
@@ -42,6 +42,7 @@ const t = (id: string, name: string, desc: string, category: CategoryId, icon: L
 export const TOOLS: Tool[] = [
   t('scan-editor', 'Scan Editor', 'Edit text in scanned PDFs using letters cloned from the scan itself — same typeface, same ink, same tilt.', 'scan', ScanText, true, { href: '/editor/', keywords: 'inkgraft edit scanned ocr font replace date' }),
   t('scan-document', 'Scan Document', 'Use your camera to scan a document, straighten it and save it as a PDF.', 'scan', Camera, true),
+  t('scan-copy', 'Make Scanned Copy', 'Turn a PDF, Word file or images into a realistic scanner copy — tilt, paper tone, grain — with text kept crisp.', 'scan', ScanLine, true, { keywords: 'scanner scanned look photocopy fake scan print' }),
   t('workflow', 'Workflow Builder', 'Chain several tools — compress, watermark, number — and run them in one go.', 'scan', Workflow, true),
 
   t('merge', 'Merge PDFs', 'Combine several PDFs into one, in the order you choose.', 'pages', Files, true, { keywords: 'combine join' }),
@@ -71,6 +72,7 @@ export const TOOLS: Tool[] = [
   t('bates', 'Bates Numbering', 'Stamp sequential Bates numbers across documents.', 'edit', ListOrdered, true),
   t('header-footer', 'Headers & Footers', 'Add headers and footers with text, dates and page numbers.', 'edit', PanelTop, true),
   t('flatten', 'Flatten PDF', 'Make forms and annotations permanent.', 'edit', Stamp, true),
+  t('pdf-filters', 'PDF Filters', 'Scan-app filters for any PDF or image — Magic colour, B&W, Whiteboard and more — per page or for all.', 'edit', SlidersHorizontal, true, { keywords: 'filter enhance brighten black white grayscale sepia whiteboard clean scan' }),
   t('invert', 'Invert Colours', 'Dark, sepia or high-contrast versions of a PDF.', 'edit', Contrast, true),
   t('handwriting', 'Text to Handwriting', 'Turn typed text into realistic handwritten notes.', 'edit', NotebookPen, true),
   t('pdf-to-handwriting', 'PDF to Handwriting', 'Turn a PDF or typed text into realistic handwritten notes.', 'edit', NotebookPen, true, { keywords: 'handwriting notes pdf' }),
@@ -88,6 +90,7 @@ export const TOOLS: Tool[] = [
   t('create-pdf', 'Create PDF', 'Write rich text with headings, lists, and images — export as PDF.', 'to-pdf', FilePlus2, true, { keywords: 'editor compose write' }),
   t('resume-builder', 'Resume Builder', 'Build a resume from a template, then export a PDF or LaTeX source.', 'to-pdf', Briefcase, true, { keywords: 'cv latex resume template' }),
   t('ebook-to-pdf', 'eBook to PDF', 'Convert EPUB, TXT & HTML eBooks to beautifully typeset PDFs.', 'to-pdf', BookOpen, true, { keywords: 'epub ebook convert' }),
+  t('audio-to-pdf', 'Audio to PDF', 'Transcribe a recording on your device with Whisper, edit the text, and save it as a PDF with optional timestamps.', 'to-pdf', FileAudio, true, { keywords: 'transcribe transcript speech whisper mp3 m4a wav voice meeting lecture podcast' }),
 
   t('pdf-to-images', 'PDF to JPG / PNG', 'Export every page as a high-quality image, zipped.', 'from-pdf', FileImage, true, { keywords: 'jpg png image export convert' }),
   t('pdf-to-tiff', 'PDF to TIFF', 'Convert every page of a PDF into one multi-page TIFF at 150–300 DPI.', 'from-pdf', FileImage, true, { keywords: 'tiff multipage image' }),
@@ -122,8 +125,8 @@ export const TOOLS: Tool[] = [
   t('pos-bill', 'POS Bill', 'Quick shop bills with products, GST and thermal-printer layout.', 'business', Calculator, true),
   t('gst-filing', 'GST Filing Prep', 'Compress and split PDFs to fit GST portal upload limits.', 'business', FolderCheck, true),
 
-  t('p2p-share', 'P2P File Share', 'Send any file directly to another browser over WebRTC — no server, no upload.', 'collab', Share2, true, { keywords: 'webrtc share p2p transfer' }),
-  t('collab-whiteboard', 'Collab Whiteboard', 'Real-time P2P WebRTC drawing and annotation canvas — no server, no upload.', 'collab', PenTool, true, { keywords: 'whiteboard draw webrtc collab' }),
+  t('p2p-share', 'P2P File Share', 'Send any file directly to another browser over WebRTC. It goes straight between browsers and nothing is uploaded.', 'collab', Share2, true, { keywords: 'webrtc share p2p transfer' }),
+  t('collab-whiteboard', 'Collab Whiteboard', 'Real-time P2P WebRTC drawing and annotation canvas. Strokes go straight between browsers and nothing is uploaded.', 'collab', PenTool, true, { keywords: 'whiteboard draw webrtc collab' }),
 ];
 
 export const toolById = (id: string) => TOOLS.find((x) => x.id === id);

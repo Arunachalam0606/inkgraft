@@ -1,10 +1,12 @@
 import * as pdfjs from 'pdfjs-dist';
 import { AlertTriangle, ChevronLeft, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
+import { PDFDocument } from '@cantoo/pdf-lib';
 import { Button, Done, Dropzone, ErrorNote, FileChip } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, renderPage } from '../lib/pdf';
+import { scrubMetadata } from '../lib/scrubMeta';
+import { findFilledBoxes } from '../lib/redactionCheck';
 import { findPii, type PiiKind } from '../lib/pii';
 import { ocrWorker, ocrWords, rasterize, textWords, type FRect } from '../lib/raster';
 
@@ -12,6 +14,7 @@ import { ocrWorker, ocrWords, rasterize, textWords, type FRect } from '../lib/ra
 
 interface SuspectBox extends FRect {
   source: 'fill' | 'annotation';
+  kind: 'dark' | 'light';
   exposedText: string[];
 }
 
@@ -19,41 +22,6 @@ interface PageCheckResult {
   page: number;
   boxes: SuspectBox[];
   textCount: number;
-}
-
-type Matrix6 = [number, number, number, number, number, number];
-
-function mulMatrix(m1: Matrix6, m2: Matrix6): Matrix6 {
-  return [
-    m1[0] * m2[0] + m1[2] * m2[1],
-    m1[1] * m2[0] + m1[3] * m2[1],
-    m1[0] * m2[2] + m1[2] * m2[3],
-    m1[1] * m2[2] + m1[3] * m2[3],
-    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
-    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
-  ];
-}
-
-function applyMatrix(m: Matrix6, x: number, y: number): [number, number] {
-  return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
-}
-
-function parseColorLum(args: unknown[]): number | null {
-  if (args.length === 1 && typeof args[0] === 'string' && args[0].startsWith('#')) {
-    const hex = args[0].slice(1);
-    if (hex.length >= 6) {
-      const r = parseInt(hex.slice(0, 2), 16) / 255;
-      const g = parseInt(hex.slice(2, 4), 16) / 255;
-      const b = parseInt(hex.slice(4, 6), 16) / 255;
-      return 0.299 * r + 0.587 * g + 0.114 * b;
-    }
-  }
-  if (args.length === 3 && args.every((v) => typeof v === 'number')) {
-    const [r0, g0, b0] = args as number[];
-    const scale = r0 > 1 || g0 > 1 || b0 > 1 ? 255 : 1;
-    return 0.299 * (r0 / scale) + 0.587 * (g0 / scale) + 0.114 * (b0 / scale);
-  }
-  return null;
 }
 
 function pdfRectToFRect(
@@ -89,82 +57,7 @@ async function inspectPageRedactions(
   const opList = await page.getOperatorList();
   const { OPS } = pdfjs;
 
-  const stack: { ctm: Matrix6; lum: number }[] = [];
-  let ctm: Matrix6 = [1, 0, 0, 1, 0, 0];
-  let lum = 0; // PDF default fill is black
-  let pendingRects: [number, number, number, number][] = [];
-  const rawBoxes: { rect: FRect; source: 'fill' | 'annotation' }[] = [];
-
-  const flushFill = () => {
-    if (lum < 0.22) {
-      for (const [rx, ry, rw, rh] of pendingRects) {
-        const [ax, ay] = applyMatrix(ctm, rx, ry);
-        const [bx, by] = applyMatrix(ctm, rx + rw, ry + rh);
-        const rect = pdfRectToFRect(vp, ax, ay, bx, by);
-        const isPageBg = rect.w > 0.94 && rect.h > 0.94;
-        const isTiny = rect.w < 0.008 || rect.h < 0.005;
-        if (!isPageBg && !isTiny) {
-          rawBoxes.push({ rect, source: 'fill' });
-        }
-      }
-    }
-    pendingRects = [];
-  };
-
-  for (let i = 0; i < opList.fnArray.length; i++) {
-    const fn = opList.fnArray[i];
-    const args = opList.argsArray[i] as unknown[];
-
-    if (fn === OPS.save) {
-      stack.push({ ctm: [...ctm], lum });
-    } else if (fn === OPS.restore) {
-      const prev = stack.pop();
-      if (prev) {
-        ctm = prev.ctm;
-        lum = prev.lum;
-      }
-    } else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) {
-      ctm = mulMatrix(ctm, args.slice(0, 6) as Matrix6);
-    } else if (fn === OPS.setFillGray && typeof args?.[0] === 'number') {
-      lum = args[0];
-    } else if (fn === OPS.setFillRGBColor && Array.isArray(args)) {
-      const parsed = parseColorLum(args);
-      if (parsed !== null) lum = parsed;
-    } else if (fn === OPS.setFillCMYKColor && Array.isArray(args) && args.length >= 4) {
-      const [c, m, y, k] = args as number[];
-      const r = (1 - c) * (1 - k);
-      const g = (1 - m) * (1 - k);
-      const b = (1 - y) * (1 - k);
-      lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    } else if (fn === OPS.rectangle && Array.isArray(args) && args.length >= 4) {
-      pendingRects.push([args[0] as number, args[1] as number, args[2] as number, args[3] as number]);
-    } else if (fn === OPS.constructPath && Array.isArray(args)) {
-      const subOps = args[0] as number[] | undefined;
-      const coords = args[1] as ArrayLike<number> | undefined;
-      if (subOps && coords) {
-        let ci = 0;
-        for (const sop of subOps) {
-          if (sop === OPS.moveTo || sop === OPS.lineTo) {
-            ci += 2;
-          } else if (sop === OPS.rectangle) {
-            pendingRects.push([coords[ci], coords[ci + 1], coords[ci + 2], coords[ci + 3]]);
-            ci += 4;
-          }
-        }
-      }
-    } else if (
-      fn === OPS.fill ||
-      fn === OPS.eoFill ||
-      fn === OPS.fillStroke ||
-      fn === OPS.eoFillStroke ||
-      fn === OPS.closeFillStroke ||
-      fn === OPS.closeEOFillStroke
-    ) {
-      flushFill();
-    } else if (fn === OPS.endPath) {
-      pendingRects = [];
-    }
-  }
+  const rawBoxes: { rect: FRect; source: 'fill' | 'annotation'; kind: 'dark' | 'light' }[] = findFilledBoxes(opList, OPS, vp).map(({ rect, kind }) => ({ rect, source: 'fill', kind }));
 
   const annotations = await page.getAnnotations();
   for (const annot of annotations as { subtype?: string; rect?: number[]; color?: Uint8ClampedArray }[]) {
@@ -179,16 +72,16 @@ async function inspectPageRedactions(
     if (isRedact || isDarkSquare) {
       const rect = pdfRectToFRect(vp, annot.rect[0], annot.rect[1], annot.rect[2], annot.rect[3]);
       if (rect.w > 0.005 && rect.h > 0.004) {
-        rawBoxes.push({ rect, source: 'annotation' });
+        rawBoxes.push({ rect, source: 'annotation', kind: 'dark' });
       }
     }
   }
 
-  const boxes: SuspectBox[] = rawBoxes.map(({ rect, source }) => {
+  const boxes: SuspectBox[] = rawBoxes.map(({ rect, source, kind }) => {
     const exposedText = words
       .filter((w) => overlapRatio(w, rect) > 0.2)
       .map((w) => w.text);
-    return { ...rect, source, exposedText };
+    return { ...rect, source, kind, exposedText };
   });
 
   page.cleanup();
@@ -290,17 +183,17 @@ export function RedactionChecker() {
                   <span>Insecure redaction detected</span>
                 </div>
                 <p className="mt-1.5 text-[13px] opacity-90">
-                  Found {exposedBoxes.length} dark/redacted area(s) with recoverable text still present underneath.
+                  Found {exposedBoxes.length} blacked-out or white-covered area(s) with recoverable text still present underneath.
                 </p>
               </div>
             ) : (
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-300">
                 <div className="flex items-center gap-2 font-medium">
                   <ShieldCheck className="size-5 shrink-0" />
-                  <span>No hidden text under dark boxes</span>
+                  <span>No hidden text under boxes</span>
                 </div>
                 <p className="mt-1.5 text-[13px] opacity-90">
-                  Checked {pdf.count} page(s) and {totalBoxes} dark rectangle/annotation area(s). No overlapping text-layer items were found.
+                  Checked {pdf.count} page(s) and {totalBoxes} filled rectangle/annotation area(s). No overlapping text-layer items were found.
                 </p>
               </div>
             )}
@@ -321,7 +214,7 @@ export function RedactionChecker() {
                         onClick={() => setPage(item.page)}
                         className="mb-1 text-[11.5px] font-medium text-accent hover:underline"
                       >
-                        Page {item.page} ({item.source})
+                        Page {item.page} ({item.kind === 'light' ? 'covered with a white box' : item.source === 'fill' ? 'blacked out' : 'redaction annotation'})
                       </button>
                       <p className="break-words font-mono text-[12px] text-fg">
                         {item.exposedText.join(' ')}
@@ -340,7 +233,7 @@ export function RedactionChecker() {
           <div>
             <div className="mb-3 flex items-center justify-between text-[13px]">
               <span className="text-muted">
-                {currentResult ? `${currentResult.boxes.length} dark area(s) · ${currentResult.textCount} text words` : ''}
+                {currentResult ? `${currentResult.boxes.length} filled area(s) · ${currentResult.textCount} text words` : ''}
               </span>
               <span className="flex items-center gap-1">
                 <button
@@ -530,13 +423,7 @@ export function PrivacyScanner() {
       });
 
       if (scrubMeta) {
-        outDoc.setTitle('');
-        outDoc.setAuthor('');
-        outDoc.setSubject('');
-        outDoc.setKeywords([]);
-        outDoc.setCreator('');
-        outDoc.setProducer('');
-        outDoc.catalog.delete(PDFName.of('Metadata'));
+        scrubMetadata(outDoc);
       }
 
       const saved = await outDoc.save();

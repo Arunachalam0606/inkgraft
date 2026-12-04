@@ -9,3 +9,8 @@ dist/
 public/vendor/
 .*.tmp.mjs
 graphify-out/
+
+# local environment (never commit)
+.env
+.env.*
+!.env.example

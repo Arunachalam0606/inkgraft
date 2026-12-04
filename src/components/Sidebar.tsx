@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { REPO_URL } from '../lib/site';
 import { ChevronRight, Clock, LayoutDashboard, Moon, Search, Star, Sun } from 'lucide-react';
 import { useState } from 'react';
 import { CATEGORIES, TOOLS, toolById, toolHref } from '../lib/registry';
@@ -101,7 +102,7 @@ export function Sidebar({ onSearch, onNavigate }: { onSearch: () => void; onNavi
           </AnimatePresence>
           {th === 'dark' ? 'Light mode' : 'Dark mode'}
         </button>
-        <a href="https://github.com/Arunachalam0606/inkgraft" target="_blank" rel="noreferrer" className="rounded-lg p-2 text-muted transition-colors hover:bg-surface hover:text-fg" aria-label="Source on GitHub"><GithubMark /></a>
+        {REPO_URL && <a href={REPO_URL} target="_blank" rel="noreferrer" className="rounded-lg p-2 text-muted transition-colors hover:bg-surface hover:text-fg" aria-label="Source on GitHub"><GithubMark /></a>}
       </div>
     </nav>
   );

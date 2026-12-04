@@ -10,8 +10,9 @@ import {
   buildPdfFromDocument,
   extractDocumentPages,
   extractPageTextItems,
-  type InPlaceTextChange,
 } from '../src/lib/pdfEdit.ts';
+import { analyzePageText, readPageContent } from '../src/lib/pdfTextEdit.ts';
+import { fileContains } from './fileScan.ts';
 
 // Minimal valid 1x1 red PNG
 const TINY_PNG = Uint8Array.from([
@@ -65,57 +66,28 @@ test('extractPageTextItems captures positions, sizes, bold/italic, and font fami
   assert.ok(codeItem.fx > serifNote.fx + serifNote.fw, 'separate column stays distinct');
 });
 
-test('applyInPlaceEdits covers original text boxes and writes updated text at matching coordinates', async () => {
+test('applyInPlaceEdits removes replaced/deleted text from the file (no cover boxes) and draws overlays', async () => {
   const bytes = await createSamplePdf();
   const pdfDoc = await getDocument({ data: bytes.slice() }).promise;
-  const items = await extractPageTextItems(await pdfDoc.getPage(1), 1);
-
-  const target = items.find((item) => item.text.includes('Annual Report 2026'));
-  const toDelete = items.find((item) => item.text.includes('CODE_REF'));
+  const runs = analyzePageText(await PDFDocument.load(bytes), 0).items;
+  const target = runs.find((item) => item.text === 'Annual Report 2026');
+  const toDelete = runs.find((item) => item.text === 'CODE_REF');
   assert.ok(target);
   assert.ok(toDelete);
 
-  const changes: InPlaceTextChange[] = [
-    {
-      ...target,
-      text: 'Updated Report 2027',
-      origFontSize: target.fontSize,
-      origBold: target.bold,
-      origItalic: target.italic,
-      origFontFamily: target.fontFamily,
-    },
-    {
-      ...toDelete,
-      deleted: true,
-      origFontSize: toDelete.fontSize,
-      origBold: toDelete.bold,
-      origItalic: toDelete.italic,
-      origFontFamily: toDelete.fontFamily,
-    },
-  ];
-
-  const editedBytes = await applyInPlaceEdits(bytes, pdfDoc, changes, [
-    {
-      page: 2,
-      kind: 'text',
-      fx: 0.1,
-      fy: 0.3,
-      fw: 0.4,
-      fh: 0.05,
-      text: 'Added overlay',
-      size: 14,
-      bold: true,
-    },
-    {
-      page: 2,
-      kind: 'image',
-      fx: 0.1,
-      fy: 0.4,
-      fw: 0.1,
-      fh: 0.1,
-      png: TINY_PNG,
-    },
-  ]);
+  const { bytes: editedBytes, outcomes } = await applyInPlaceEdits(
+    bytes,
+    pdfDoc,
+    new Map([
+      [target.id, { text: 'Updated Report 2027' }],
+      [toDelete.id, { text: '' }],
+    ]),
+    [
+      { page: 2, kind: 'text', fx: 0.1, fy: 0.3, fw: 0.4, fh: 0.05, text: 'Added overlay', size: 14, bold: true },
+      { page: 2, kind: 'image', fx: 0.1, fy: 0.4, fw: 0.1, fh: 0.1, png: TINY_PNG },
+    ],
+  );
+  assert.deepEqual(outcomes.map((o) => o.result).sort(), ['deleted', 'native']);
 
   const editedDoc = await getDocument({ data: editedBytes.slice() }).promise;
   const page1Items = await extractPageTextItems(await editedDoc.getPage(1), 1);
@@ -123,12 +95,22 @@ test('applyInPlaceEdits covers original text boxes and writes updated text at ma
 
   const updated = page1Items.find((item) => item.text.includes('Updated Report 2027'));
   assert.ok(updated);
-  assert.ok(Math.abs(updated.fx - target.fx) < 0.01);
-  assert.ok(Math.abs(updated.fy - target.fy) < 0.01);
+  const before = await extractPageTextItems(await pdfDoc.getPage(1), 1);
+  const orig = before.find((item) => item.text.includes('Annual Report 2026'))!;
+  assert.ok(Math.abs(updated.fx - orig.fx) < 0.01);
+  assert.ok(Math.abs(updated.fy - orig.fy) < 0.01);
   assert.ok(page2Items.some((item) => item.text.includes('Added overlay')));
 
-  const ops = await (await editedDoc.getPage(1)).getOperatorList();
-  assert.ok(ops.fnArray.length > 0);
+  // the old strings must be gone, not hidden: neither extractable nor present in the inflated streams
+  assert.ok(!page1Items.some((item) => item.text.includes('Annual Report 2026')));
+  assert.ok(!page1Items.some((item) => item.text.includes('CODE_REF')));
+  const raw = new TextDecoder('latin1').decode(readPageContent((await PDFDocument.load(editedBytes)).context, (await PDFDocument.load(editedBytes)).getPage(0)));
+  const hex = (t: string) => [...t].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  for (const gone of ['Annual Report 2026', 'CODE_REF']) {
+    assert.ok(!raw.includes(gone), `${gone} left in the content stream`);
+    assert.ok(!raw.toLowerCase().replace(/\s/g, '').includes(hex(gone)), `${gone} left in the content stream (hex)`);    assert.equal(await fileContains(editedBytes, gone), null, `${gone} left somewhere in the file`);
+  }
+  assert.ok(!/\bre\b/.test(raw), 'no rectangles painted over text');
 });
 
 test('extractDocumentPages builds headings, paragraphs, lists, and exports PDF + DOCX', async () => {
