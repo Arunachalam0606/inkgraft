@@ -416,7 +416,8 @@ export async function applyInPlaceEdits(
           // the baseline's left end relative to the box centre, turned with the box
           const p = rotate(-box.w / 2, -box.h / 2 + size * 0.9 + lineIndex * lineHeight, box.rot);
           const [px, py] = vp.convertToPdfPoint(box.cx + p.x, box.cy + p.y);
-          targetPage.drawText(line, { x: px, y: py, size, font, color, rotate: degrees(at.rot) });
+          // size is in viewport units like the box, so scale it the same way (UserUnit)
+          targetPage.drawText(line, { x: px, y: py, size: size * (at.w / box.w || 1), font, color, rotate: degrees(at.rot) });
         });
     }
   }, Promise.resolve());
