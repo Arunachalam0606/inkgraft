@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Copy } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { ScanLamp } from '../components/ScanLamp';
 import { Button, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, Thumb, inputCls } from '../components/ui';
 import { PreviewPane, useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, openPdf, parseRanges, readBytes, renderPage } from '../lib/pdf';
@@ -151,7 +152,7 @@ export function PdfToTiff() {
         </Group>
 
         <Field label="Pages">
-          <input
+          <input dir="auto"
             value={range}
             onChange={(e) => setRange(e.target.value)}
             placeholder={`All ${pdf.count}`}
@@ -162,11 +163,7 @@ export function PdfToTiff() {
         <Button className="ml-auto" busy={busy} onClick={run}>Export TIFF</Button>
       </div>
 
-      {busy && (
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${progress * 100}%` }} />
-        </div>
-      )}
+      {busy && <ScanLamp className="mt-4" doc={pdf.doc} page={Math.min(pdf.count, Math.floor(progress * pdf.count) + 1)} look="scan" progress={progress} status={`Encoding page ${Math.min(pdf.count, Math.floor(progress * pdf.count) + 1)} of ${pdf.count}`} />}
 
       <ErrorNote error={error} />
       <Done show={!!done} title="TIFF exported — downloading" detail={done} onAgain={again} />
@@ -460,7 +457,7 @@ export function PdfToEpub() {
 
       <div className="mt-6 flex flex-wrap items-end gap-4 rounded-2xl border border-line bg-surface p-5">
         <Field label="Book Title">
-          <input
+          <input dir="auto"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Book title"
@@ -635,7 +632,7 @@ export function EbookToPdf() {
 
         <div className="flex flex-wrap items-end gap-4">
           <Field label="Title">
-            <input
+            <input dir="auto"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className={`${inputCls} w-64`}
@@ -660,7 +657,7 @@ export function EbookToPdf() {
           </Button>
         </div>
 
-        <textarea
+        <textarea dir="auto"
           value={text}
           onChange={(e) => setText(e.target.value)}
           spellCheck={false}
@@ -670,7 +667,7 @@ export function EbookToPdf() {
         />
 
         {bad.length > 0 && (
-          <p className="text-[13px] text-amber-400">
+          <p className="text-[13px] text-warning">
             The built-in PDF fonts can’t draw {bad.slice(0, 4).join(' ')} — those characters will show as “?”.
           </p>
         )}

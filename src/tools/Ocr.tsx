@@ -1,5 +1,6 @@
 import { motion } from 'motion/react';
 import { useState } from 'react';
+import { ScanLamp } from '../components/ScanLamp';
 import { Button, Done, Dropzone, ErrorNote, FileChip, Thumb } from '../components/ui';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, renderPage } from '../lib/pdf';
@@ -67,15 +68,8 @@ export default function Ocr() {
       <div className="mt-6 max-w-[640px] space-y-4 rounded-2xl border border-line bg-surface p-5">
         <p className="text-[14px] text-muted">Recognises the text on each scanned page and adds it as an invisible layer, so you can search, select and copy — the pages look exactly the same.</p>
         <Button busy={busy} onClick={run} className="w-full">Make searchable</Button>
-        {status && (
-          <div aria-live="polite">
-            <div className="mb-1.5 flex justify-between text-[12px] text-muted"><span>{status.label} · page {status.page} of {pdf.count}</span><span className="tabular-nums">{Math.round(overall * 100)}%</span></div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(overall * 100)} aria-valuemin={0} aria-valuemax={100}>
-              <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${overall * 100}%` }} />
-            </div>
-          </div>
-        )}
       </div>
+      {status && <ScanLamp className="mt-4 max-w-[640px]" doc={pdf.doc} page={status.page} look="ink" progress={overall} status={`${status.label} · page ${status.page} of ${pdf.count}`} />}
       <ErrorNote error={error} />
       <Done show={!!done} title="Searchable — downloading" detail={done} onAgain={again} />
       {sample && (
