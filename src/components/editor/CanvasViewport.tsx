@@ -1,5 +1,5 @@
 import { Minus, Plus, ScanSearch } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { IconButton } from '../ui';
 
 const MIN = 0.25, MAX = 4;
@@ -111,7 +111,7 @@ export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidt
       <div ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         className="absolute inset-0 touch-none overflow-auto overscroll-contain p-6" role="region" aria-label="Page canvas" tabIndex={-1}>
         <div style={{ width: natural.w * zoom, height: natural.h * zoom }} className="mx-auto">
-          <div ref={layer} style={{ transform: `scale(${zoom})`, transformOrigin: '0 0' }} className="w-fit">{children}</div>
+          <div ref={layer} style={{ transform: `scale(${zoom})`, transformOrigin: '0 0', '--canvas-zoom': zoom } as CSSProperties} className="w-fit">{children}</div>
         </div>
       </div>
       <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-full bg-raised p-1 shadow-[0_0_0_1px_var(--line),0_8px_24px_-12px_#0000004d]">
