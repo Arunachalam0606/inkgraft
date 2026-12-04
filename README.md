@@ -105,7 +105,7 @@ inkgraft is a static site. Serve `dist/` from any static host with the headers f
 |---|---|
 | `src/pages/` | Dashboard, tool page frame, recent and starred lists |
 | `src/tools/` | One lazily loaded component per tool |
-| `src/components/` | Sidebar, command palette, drop zone, walkthrough, UI primitives; `editor/` holds the editor shell |
+| `src/components/` | Sidebar, command palette, drop zone, UI primitives; `editor/` holds the editor shell |
 | `src/lib/` | Pure logic: page operations, stamping, encryption, composing text into PDFs, the text-editing engine, language data, retrieval, translation, the local AI client |
 | `src/lib/registry.ts` | Every tool and its category |
 | `src/hooks/` | `useInlinePdfEditor` |
