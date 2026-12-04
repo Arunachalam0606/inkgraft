@@ -1115,10 +1115,21 @@ $('#undoBtn').onclick = undo;
 const setZoom = (z) => { commitEditor(); state.zoom = Math.min(2.5, Math.max(0.5, z)); document.documentElement.style.setProperty('--zoom', state.zoom); $('#zoomLbl').textContent = `${Math.round(state.zoom * 100)}%`; };
 $('#zoomIn').onclick = () => setZoom(state.zoom + 0.15);
 $('#zoomOut').onclick = () => setZoom(state.zoom - 0.15);
-const drop = $('#drop');
-['dragenter', 'dragover'].forEach((t) => window.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
-['dragleave', 'drop'].forEach((t) => window.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
-window.addEventListener('drop', (e) => openFile(e.dataTransfer.files[0]));
+// a file can be dropped anywhere on the page
+const release = $('#release');
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+['dragenter', 'dragover'].forEach((t) => window.addEventListener(t, (e) => { if (!hasFiles(e)) return; e.preventDefault(); release.classList.add('on'); }));
+window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) release.classList.remove('on'); });
+window.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); release.classList.remove('on');
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  if (!/^image\/|^application\/pdf$/.test(file.type) && !/\.pdf$/i.test(file.name)) return toast('Drop a PDF or an image');
+  if (state.undo.length && !confirm('Open this file and discard your edits?')) return;
+  openFile(file);
+});
+$('#drop').addEventListener('click', (e) => { if (!e.target.closest('button')) pick(); });
 window.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }

@@ -166,6 +166,20 @@
     .app.panel aside { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; max-height: 60dvh; border: 0; border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
     .app:has(.pop) .toolbar { visibility: hidden; }
   }
+  /* the whole canvas is the drop target, like the app's other tools */
+  .app:has(#empty:not([hidden])) .toolbar { display: none; }
+  .empty { padding: 20px; place-items: stretch; }
+  .drop { width: auto; display: grid; align-content: center; justify-items: center; cursor: pointer; }
+  .drop h2 { font-size: clamp(21px, 2.2vw, 26px); font-weight: 500; letter-spacing: -.03em; }
+  .pile { display: flex; gap: 10px; margin-bottom: 24px; }
+  .sheet { width: 56px; height: 70px; border-radius: 6px; background: #fff; display: flex; align-items: flex-end; padding: 8px 6px; font: 600 10px/1 system-ui, sans-serif; color: var(--c); box-shadow: 0 8px 20px -10px #0006; }
+  .sheet:first-child { transform: rotate(-6deg); }
+  .sheet:last-child { transform: rotate(6deg); }
+  .touch { display: none; }
+  @media (pointer: coarse) { .fine { display: none; } .touch { display: inline; } }
+  .release { position: fixed; inset: 10px; z-index: 30; display: grid; place-items: center; pointer-events: none; border-radius: 14px; border: 2px solid var(--accent); background: color-mix(in oklab, var(--accent) 22%, var(--bg)); font-size: clamp(22px, 2.6vw, 34px); font-weight: 500; letter-spacing: -.03em; opacity: 0; transform: scale(.985); transition: opacity .2s ease-out, transform .2s ease-out; }
+  .release.on { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) { .release { transition: none; } }
 </style>
 </head>
 <body>
@@ -210,8 +224,9 @@
   <main id="main">
     <div class="empty" id="empty">
       <div class="drop" id="drop">
-        <h2>Open a scanned PDF or image</h2>
-        <p>Text is recognised on this computer — nothing is uploaded.</p>
+        <div class="pile" aria-hidden="true"><span class="sheet" style="--c:#e5372f">PDF</span><span class="sheet" style="--c:#6b6b6b">JPG</span><span class="sheet" style="--c:#6b6b6b">PNG</span></div>
+        <h2><span class="fine">Drop a scan anywhere on this page</span><span class="touch">Choose a scanned PDF or photo</span></h2>
+        <p><span class="fine">or choose one from your device. </span>Text is recognised on this device, nothing is uploaded.</p>
         <button class="btn primary" id="openBtn2">Choose file</button>
       </div>
     </div>
@@ -224,6 +239,7 @@
     <div class="row"><button class="btn" id="sigClear" type="button">Clear</button><span style="margin-right:auto"></span><button class="btn" id="sigCancel" type="button">Cancel</button><button class="btn primary" id="sigUse" type="button">Place</button></div>
   </dialog>
 </div>
+<div class="release" id="release" aria-hidden="true">Release to open</div>
 <div class="status" id="status" hidden></div>
 
 <script src="app.js"></script>
