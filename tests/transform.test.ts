@@ -70,4 +70,7 @@ test('pdfPlacement gives pdf-lib the corner it turns about, on upright and rotat
   // a /Rotate 90 page: viewport (x, y) is PDF (y, x), and upright on screen means 90 degrees in the file
   const sideways = { rotation: 90, convertToPdfPoint: (x: number, y: number) => [y, x] };
   assert.deepEqual(pdfPlacement(sideways, box), { x: 120, y: 60, w: 80, h: 40, rot: 90 });
+  // /UserUnit 0.5: a viewport pixel is two PDF units, so a cover must be written twice as large
+  const small = { rotation: 0, convertToPdfPoint: (x: number, y: number) => [x * 2, 800 - y * 2] };
+  assert.deepEqual(pdfPlacement(small, box), { x: 120, y: 560, w: 160, h: 80, rot: 0 });
 });
