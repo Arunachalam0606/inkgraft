@@ -29,6 +29,12 @@ for (const pkg of FONT_PKGS) {
     if (new RegExp(`-(${subsets})-(400-normal|700-normal|400-italic)\\.woff2$`).test(f)) copy(`node_modules/@fontsource/${pkg}/files/${f}`, `${out}/fonts/${f}`);
   }
 }
+// Clean Up Scan embeds these two whole (Arial and Times metrics); pdf-lib needs WOFF, which woff.ts unwraps.
+for (const pkg of ['arimo', 'tinos']) for (const subset of ['latin', 'latin-ext']) for (const w of [400, 700]) {
+  const f = `${pkg}-${subset}-${w}-normal.woff`;
+  copy(`node_modules/@fontsource/${pkg}/files/${f}`, `${out}/fonts/${f}`);
+}
+
 // Per-script Noto Sans for the PDF composer (src/lib/composeFonts.ts): the regular weight of every script package, listed in
 // a manifest of unicode ranges so a character is drawn from the file that holds it. Latin subsets of the script packages
 // are skipped (noto-sans covers them); the CJK packages ship ~100 slices each, of which a document loads only a few.

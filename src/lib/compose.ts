@@ -87,7 +87,7 @@ const SIZES = { h1: 22, h2: 17, h3: 14, p: 11, quote: 11, li: 11, code: 9.5, tab
 
 /** Where per-script fonts come from: the self-hosted Noto files in the browser; tests pass their own loader. */
 export interface FontSource { manifest: Manifest; load: (file: string) => Promise<Uint8Array> }
-const siteFonts = async (): Promise<FontSource> => ({
+export const siteFonts = async (): Promise<FontSource> => ({
   manifest: await (await fetch('/vendor/fonts/noto/manifest.json')).json(),
   load: async (f) => new Uint8Array(await (await fetch(`/vendor/fonts/noto/${f}`)).arrayBuffer()),
 });
