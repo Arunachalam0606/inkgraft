@@ -32,6 +32,7 @@ test('detectLanguage picks the language across scripts and within shared scripts
 });
 
 test('detectLanguage leaves names, codes and numbers undecided', () => {
+  assert.equal(detectLanguage('Contact: board@example.com'), 'und'); // "com" is not Catalan
   for (const t of ['Northwind', 'INV-2024-001', '12,500.00', '']) assert.equal(detectLanguage(t), 'und', t);
 });
 

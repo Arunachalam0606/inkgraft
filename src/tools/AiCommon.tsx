@@ -6,7 +6,7 @@ import { ocrWords, ocrWorker } from '../lib/raster';
 import { Button, Group, Segmented } from '../components/ui';
 import { ScanLamp } from '../components/ScanLamp';
 import { CHAT_MODELS, formatMb, pickDtype } from '../lib/llm';
-import { cachedSize, deleteCached, gpuInfo, isChatLoaded, loadChatModel, type GpuInfo } from '../lib/localAi';
+import { cachedSize, deleteCached, gpuInfo, isChatLoaded, loadChatModel, loadTranslateModel, TRANSLATE_MODEL, type GpuInfo } from '../lib/localAi';
 import { localModelSize } from '../lib/prefs';
 
 export interface PageText { page: number; text: string }
@@ -49,6 +49,24 @@ export function usePageTexts(doc?: PDFDocumentProxy) {
   }, [doc]);
   return { ...state, status: status?.text, readingPage: status?.page, error };
 }
+
+/** The on-device translation model (M2M-100): download progress, cached size, and delete. Loads on first use. */
+export function useTranslateModel() {
+  const [cached, setCached] = useState(0);
+  const [progress, setProgress] = useState<{ loaded: number; total: number; status: string }>();
+  const refresh = useCallback(() => cachedSize(TRANSLATE_MODEL.repo, TRANSLATE_MODEL.file).then(setCached), []);
+  useEffect(() => { void refresh(); }, [refresh]);
+  const ensure = async () => {
+    const verb = cached ? 'Loading' : 'Downloading';
+    setProgress({ loaded: 0, total: 0, status: `${verb} the translation model (${TRANSLATE_MODEL.label})` });
+    try {
+      await loadTranslateModel({ onProgress: (loaded, total) => setProgress({ loaded, total, status: `${verb} the translation model · ${formatMb(loaded / 1e6)} of ${formatMb(total / 1e6)}` }) });
+    } finally { setProgress(undefined); void refresh(); }
+  };
+  const remove = async () => { await deleteCached(TRANSLATE_MODEL.repo); await refresh(); };
+  return { cached, progress, ensure, remove, mb: TRANSLATE_MODEL.mb };
+}
+export type TranslateModel = ReturnType<typeof useTranslateModel>;
 
 /** Engines in priority order: the browser's own model, a WebGPU model we download, then the non-generative fallback. */
 export type Engine = 'builtin' | 'local' | 'extractive';

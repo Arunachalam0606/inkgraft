@@ -218,7 +218,7 @@ const HINT: [RegExp, string][] = [
   [/[ąęłńśźż]/u, 'pl'], [/[ěřů]/u, 'cs'], [/[ơư]/u, 'vi'], [/[åø]/u, 'no'], [/ß/u, 'de'], [/ő/u, 'hu'],
 ];
 
-const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+const words = (text: string) => text.toLowerCase().replace(/\S+@\S+|\S*:\/\/\S+|www\.\S+/g, ' ').match(/[\p{L}\p{M}]+/gu) ?? [];
 
 /**
  * Language of a short segment, or 'und' when it can't be told (a name, a code, a few letters). Script first; scripts with
@@ -230,7 +230,8 @@ export function detectLanguage(text: string): string {
   if (script === 'Han') return /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ? 'ja' : 'zh';
   const sole = SOLE.get(script);
   if (sole) return sole;
-  const candidates = LANGUAGES.filter((l) => l.script === script).map((l) => l.code);
+  // English first: it wins ties, since a few words ("per", "in", "a") are stop words of several languages.
+  const candidates = LANGUAGES.filter((l) => l.script === script).map((l) => l.code).sort((a, b) => +(b === 'en') - +(a === 'en'));
   const ws = words(text);
   const score = new Map<string, number>();
   for (const c of candidates) {

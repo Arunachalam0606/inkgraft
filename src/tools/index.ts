@@ -37,6 +37,7 @@ export const TOOL_UI: Record<string, LazyExoticComponent<ComponentType>> = {
   'flip': lazy(() => import('./Batch2').then((m) => ({ default: m.Flip }))),
   'interleave': lazy(() => import('./Batch2').then((m) => ({ default: m.Interleave }))),
   'ai-chat': lazy(() => import('./AiChat')),
+  'translate-pdf': lazy(() => import('./TranslatePdf')),
   'audio-to-pdf': lazy(() => import('./AudioToPdf')),
   'ai-summarize': lazy(() => import('./AiSummarize')),
   merge: lazy(() => import('./Merge')),
