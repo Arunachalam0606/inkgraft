@@ -31,7 +31,8 @@ function hasFont(f) {
     mctx.font = `72px "${f}", ${b}`; return mctx.measureText(s).width !== a;
   });
 }
-const AVAILABLE = [...new Set(FONTS.filter(hasFont))];
+const BUNDLED = ['Tinos', 'Arimo', 'Cousine'];
+const AVAILABLE = [...new Set([...FONTS.filter(hasFont), ...BUNDLED])];
 $('#font').innerHTML = '<option value="">Clone letters from scan (best)</option><option value="__font">Auto-match a font</option>' + AVAILABLE.map((f) => `<option>${f}</option>`).join('');
 
 /* ---------- status ---------- */
@@ -75,6 +76,9 @@ async function openFile(file) {
     closeEditor(true); state.pages = []; state.undo = []; state.sel = null;
     $('#pages').innerHTML = ''; $('#empty').hidden = true;
     state.name = file.name.replace(/\.[^.]+$/, '');
+    // canvas draws with a fallback until a web font is loaded
+    await Promise.all(BUNDLED.flatMap((f) => [400, 700].map((w) => document.fonts.load(`${w} 20px "${f}"`))));
+    if (matchMedia('(max-width: 760px)').matches) setFull(true);
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     const rasters = [];
     if (isPdf) {
@@ -1114,3 +1118,18 @@ if (new URLSearchParams(location.search).get('from') === 'edit-pdf' && window.op
   });
   window.opener.postMessage({ type: 'inkgraft:ready' }, location.origin);
 }
+
+// Full screen: hides the side panel and, where the browser allows it (needs a tap; not iOS), the browser chrome.
+function setFull(on) {
+  $('.app').classList.toggle('full', on);
+  const b = $('#fullBtn'), label = on ? 'Exit full screen' : 'Full screen';
+  b.innerHTML = `<span aria-hidden="true">${on ? '✕' : '⤢'}</span><span class="wide"> ${label}</span>`;
+  b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', on);
+}
+$('#fullBtn').addEventListener('click', () => {
+  const on = !$('.app').classList.contains('full');
+  if (on) document.documentElement.requestFullscreen?.().catch(() => {});
+  else if (document.fullscreenElement) document.exitFullscreen();
+  setFull(on);
+});
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });

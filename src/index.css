@@ -243,3 +243,7 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:focus-visible { 
   .ig-reveal { clip-path: none; }
   .ig-lamp { display: none; }
 }
+
+/* full-screen editor: no app header or tab bar, and no entrance transform that would trap position: fixed */
+[data-editor-full] header.sticky, [data-editor-full] nav[aria-label='Primary'], [data-editor-full] main > footer { display: none; }
+[data-editor-full] .ig-enter { animation: none; }
