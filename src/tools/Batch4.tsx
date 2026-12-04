@@ -6,6 +6,8 @@ import { OpTool } from '../components/OpTool';
 import { CompareViews } from '../components/CompareViews';
 import { ZoomButton, ZoomControls } from '../components/Zoom';
 import { Button, Done, Dropzone, ErrorNote, FileChip, Group, Segmented, inputCls } from '../components/ui';
+import { TransformBox } from '../components/TransformBox';
+import { toFractions } from '../lib/transform';
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
 import { buildFrom } from '../lib/ops';
@@ -39,7 +41,8 @@ interface Box extends FRect { id: number; page: number; label?: string; on: bool
 let bid = 0;
 const KINDS: PiiKind[] = ['Aadhaar', 'PAN', 'Card', 'Account', 'IFSC', 'Phone', 'Email'];
 
-function PageCanvas({ doc, page, boxes, onAdd, onToggle }: { doc: Awaited<ReturnType<typeof openPdf>>; page: number; boxes: Box[]; onAdd: (r: FRect) => void; onToggle: (id: number) => void }) {
+function PageCanvas({ doc, page, boxes, onAdd, onToggle, onShape }: { doc: Awaited<ReturnType<typeof openPdf>>; page: number; boxes: Box[]; onAdd: (r: FRect) => void; onToggle: (id: number) => void; onShape: (id: number, r: FRect) => void }) {
+  const [active, setActive] = useState<number>(); // the box with handles: the one last hovered, pressed or focused
   const [url, setUrl] = useState<string>();
   const [draft, setDraft] = useState<FRect>();
   const ref = useRef<HTMLDivElement>(null);
@@ -48,15 +51,21 @@ function PageCanvas({ doc, page, boxes, onAdd, onToggle }: { doc: Awaited<Return
   const start = useRef<{ x: number; y: number } | undefined>(undefined);
   return (
     <div ref={ref} className="relative cursor-crosshair touch-none overflow-hidden rounded-lg bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)] select-none"
-      onPointerDown={(e) => { if ((e.target as HTMLElement).dataset.box) return; ref.current!.setPointerCapture(e.pointerId); start.current = at(e); setDraft({ ...start.current, w: 0, h: 0 }); }}
+      onPointerDown={(e) => { if ((e.target as HTMLElement).closest('[data-box]')) return; ref.current!.setPointerCapture(e.pointerId); start.current = at(e); setDraft({ ...start.current, w: 0, h: 0 }); }}
       onPointerMove={(e) => { if (!start.current) return; const p = at(e), s = start.current; setDraft({ x: Math.min(s.x, p.x), y: Math.min(s.y, p.y), w: Math.abs(p.x - s.x), h: Math.abs(p.y - s.y) }); }}
       onPointerUp={() => { if (draft && draft.w > 0.005 && draft.h > 0.004) onAdd(draft); start.current = undefined; setDraft(undefined); }}>
       {url ? <img src={url} alt={`Page ${page}`} className="block w-full" draggable={false} /> : <div className="aspect-[3/4]" />}
       {url && <ZoomButton src={url} label={`Page ${page}`} />}
       {boxes.map((b) => (
-        <button key={b.id} data-box="1" onClick={() => onToggle(b.id)} title={b.label ? `${b.label} — click to ${b.on ? 'keep' : 'redact'}` : 'Click to remove'}
-          className={`absolute transition-colors ${b.on ? 'bg-black/85 ring-1 ring-danger' : 'bg-transparent ring-2 ring-dashed ring-warning'}`}
-          style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} aria-label={b.label ?? 'Redaction box'} />
+        // black boxes stay upright: the burned-in rectangle is axis-aligned
+        <TransformBox key={b.id} role="button" data-box="1" selected={active === b.id} title={b.label ? `${b.label} — click to ${b.on ? 'keep' : 'redact'}` : 'Click to remove'} aria-label={b.label ?? 'Redaction box'}
+          onPointerDown={() => setActive(b.id)} onPointerEnter={() => setActive(b.id)} onFocus={() => setActive(b.id)}
+          onClick={() => onToggle(b.id)}
+          onKeyUp={(e) => { if (e.key === 'Enter' || e.key === ' ') onToggle(b.id); }}
+          onChange={(box, { stage }) => { const f = toFractions(box, stage); onShape(b.id, { x: f.fx, y: f.fy, w: f.fw, h: f.fh }); }}
+          minSize={4}
+          className={`transition-colors ${b.on ? 'bg-black/85 ring-1 ring-danger' : 'bg-transparent ring-2 ring-dashed ring-warning'}`}
+          style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />
       ))}
       {draft && <span className="pointer-events-none absolute bg-black/60 ring-1 ring-danger" style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%`, width: `${draft.w * 100}%`, height: `${draft.h * 100}%` }} />}
     </div>
@@ -140,7 +149,7 @@ function RedactTool({ auto }: { auto: boolean }) {
           </>}
           <div className="flex gap-2"><input dir="auto" value={term} onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && findTerm()} placeholder="Find text to black out" aria-label="Text to redact" className={inputCls} />
             <Button variant="secondary" onClick={findTerm} disabled={!term.trim() || !!scan}><Search className="size-4" /></Button></div>
-          <p className="text-[13px] text-muted">Drag on the page to draw a box. Click a box to switch it off.</p>
+          <p className="text-[13px] text-muted">Drag on the page to draw a box. Drag a box to move it or its handles to resize it. Click a box to switch it off.</p>
           {scan && <p className="text-[13px] text-fg" aria-live="polite">{scan.ocr ? 'Reading scanned' : 'Reading'} page {scan.n} of {pdf.count}…</p>}
           {Object.keys(counts).length > 0 && <ul className="space-y-1 text-[13px]">{Object.entries(counts).map(([k, v]) => <li key={k} className="flex justify-between"><span className="text-muted">{k}</span><span className="tabular-nums">{v}</span></li>)}</ul>}
           <Button busy={busy} disabled={!on || !!scan} onClick={apply} className="w-full">Redact {on} area{on === 1 ? '' : 's'}</Button>
@@ -157,6 +166,7 @@ function RedactTool({ auto }: { auto: boolean }) {
             </span>
           </div>
           <PageCanvas doc={pdf.doc} page={page} boxes={boxes.filter((b) => b.page === page)}
+            onShape={(id, r) => setBoxes((c) => c.map((b) => (b.id === id ? { ...b, ...r } : b)))}
             onAdd={(r) => setBoxes((c) => [...c, { ...r, id: bid++, page, on: true }])}
             onToggle={(id) => setBoxes((c) => c.flatMap((b) => (b.id !== id ? [b] : b.label ? [{ ...b, on: !b.on }] : [])))} />
         </div>
