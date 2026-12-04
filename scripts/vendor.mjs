@@ -8,7 +8,8 @@ copy('node_modules/pdfjs-dist/build/pdf.min.mjs', `${out}/pdfjs/pdf.min.mjs`);
 copy('node_modules/pdfjs-dist/build/pdf.worker.min.mjs', `${out}/pdfjs/pdf.worker.min.mjs`);
 copy('node_modules/tesseract.js/dist/tesseract.min.js', `${out}/tesseract/tesseract.min.js`);
 copy('node_modules/tesseract.js/dist/worker.min.js', `${out}/tesseract/worker.min.js`);
-for (const f of readdirSync('node_modules/tesseract.js-core')) if (/^tesseract-core.*\.(js|wasm)$/.test(f)) copy(`node_modules/tesseract.js-core/${f}`, `${out}/tesseract/core/${f}`);
+// tesseract.js only loads the *.wasm.js builds (wasm inlined); the separate .js/.wasm pairs are dead weight
+for (const f of readdirSync('node_modules/tesseract.js-core')) if (/^tesseract-core.*\.wasm\.js$/.test(f)) copy(`node_modules/tesseract.js-core/${f}`, `${out}/tesseract/core/${f}`);
 // Every @tesseract.js-data/* package installed is self-hosted (one file per language, fetched only when chosen), with a
 // manifest of their sizes for the OCR language picker.
 const ocrSizes = {};
