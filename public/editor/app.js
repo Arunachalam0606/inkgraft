@@ -865,7 +865,7 @@ function undo() {
 }
 
 function redo() {
-  commitObject();
+  if (obj) return; // an unapplied object is a newer step; applying it here would throw the redo history away
   closeEditor(true);
   const group = state.redo.length && state.redo[state.redo.length - 1].group;
   while (state.redo.length && state.redo[state.redo.length - 1].group === group) {
