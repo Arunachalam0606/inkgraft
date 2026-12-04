@@ -1,6 +1,6 @@
 // Web Worker that owns transformers.js: the chat/summary LLM on WebGPU and Whisper on WebGPU or wasm.
 // Only model weights are fetched (from Hugging Face); the ONNX Runtime wasm is self-hosted under /vendor/ort/.
-import { env, InterruptableStoppingCriteria, pipeline, TextStreamer, type AutomaticSpeechRecognitionPipeline, type FeatureExtractionPipeline, type TextGenerationPipeline } from '@huggingface/transformers';
+import { env, InterruptableStoppingCriteria, pipeline, TextStreamer, type AutomaticSpeechRecognitionPipeline, type FeatureExtractionPipeline, type TextGenerationPipeline, type TranslationPipeline } from '@huggingface/transformers';
 import type { Dtype, Msg } from './llm.ts';
 
 env.allowLocalModels = false;
@@ -16,6 +16,8 @@ export type Request =
   | { id: number; type: 'transcribe'; audio: Float32Array; language?: string }
   | { id: number; type: 'load-embed'; repo: string }
   | { id: number; type: 'embed'; texts: string[] }
+  | { id: number; type: 'load-translate'; repo: string }
+  | { id: number; type: 'translate'; texts: string[]; from: string; to: string }
   | { id: number; type: 'stop' };
 
 export type Response =
@@ -28,6 +30,7 @@ const post = (r: Response) => self.postMessage(r);
 const stopper = new InterruptableStoppingCriteria();
 let chat: { key: string; pipe: Promise<TextGenerationPipeline> } | undefined;
 let embedder: { key: string; pipe: Promise<FeatureExtractionPipeline> } | undefined;
+let translator: { key: string; pipe: Promise<TranslationPipeline> } | undefined;
 let asr: { key: string; pipe: Promise<AutomaticSpeechRecognitionPipeline> } | undefined;
 
 const progress = (id: number) => (p: { status: string; loaded?: number; total?: number }) => {
@@ -51,7 +54,9 @@ async function handle(m: Request): Promise<unknown> {
       const pipe = await chat.pipe;
       stopper.reset();
       const streamer = new TextStreamer(pipe.tokenizer, { skip_prompt: true, skip_special_tokens: true, callback_function: (text: string) => post({ id: m.id, type: 'token', text }) });
-      const out = await pipe(m.messages, { max_new_tokens: m.maxTokens, do_sample: false, repetition_penalty: 1.1, streamer, stopping_criteria: stopper });
+      // Rendered here so templates with a thinking mode (Qwen3) can be told not to think; other templates ignore the flag.
+      const prompt = pipe.tokenizer.apply_chat_template(m.messages, { add_generation_prompt: true, tokenize: false, enable_thinking: false } as never) as unknown as string;
+      const out = await pipe(prompt, { return_full_text: false, max_new_tokens: m.maxTokens, do_sample: false, repetition_penalty: 1.1, streamer, stopping_criteria: stopper });
       const first = (Array.isArray(out) ? out[0] : out) as { generated_text: string | Msg[] };
       const g = first.generated_text;
       return typeof g === 'string' ? g : g.at(-1)?.content ?? '';
@@ -88,6 +93,26 @@ async function handle(m: Request): Promise<unknown> {
       if (!embedder) throw new Error('model not loaded');
       const out = await (await embedder.pipe)(m.texts, { pooling: 'mean', normalize: true });
       return out.tolist() as number[][];
+    }
+    case 'load-translate': {
+      if (translator?.key !== m.repo) {
+        // q8 on wasm: encoder 288 MB + merged decoder 344 MB. WebGPU stays free for the chat model.
+        translator = { key: m.repo, pipe: pipeline('translation', m.repo, { device: 'wasm', dtype: 'q8', progress_callback: progress(m.id) }) as Promise<TranslationPipeline> };
+        translator.pipe.catch(() => { translator = undefined; });
+      }
+      await translator.pipe;
+      return;
+    }
+    case 'translate': {
+      if (!translator) throw new Error('model not loaded');
+      const pipe = await translator.pipe;
+      // One text at a time: padding a batch of very different lengths wastes the decoder's time.
+      const out: string[] = [];
+      for (const t of m.texts) {
+        const r = await pipe(t, { src_lang: m.from, tgt_lang: m.to, max_new_tokens: 400 } as never) as { translation_text: string }[];
+        out.push(r[0].translation_text);
+      }
+      return out;
     }
     case 'stop':
       stopper.interrupt();

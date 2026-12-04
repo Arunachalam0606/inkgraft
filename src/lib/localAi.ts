@@ -61,6 +61,11 @@ export const loadEmbedModel = (h?: Handlers) => call<void>({ type: 'load-embed',
 export const embed = (texts: string[], kind: 'query' | 'passage') =>
   call<number[][]>({ type: 'embed', texts: texts.map((t) => `${kind}: ${t}`) });
 
+/** M2M-100 418M (MIT): 100 languages in one model. Codes are the `m2m` field of lang.ts. */
+export const TRANSLATE_MODEL = { repo: 'Xenova/m2m100_418M', label: 'M2M-100 418M', mb: 632, file: 'onnx/decoder_model_merged_quantized.onnx' };
+export const loadTranslateModel = (h?: Handlers) => call<void>({ type: 'load-translate', repo: TRANSLATE_MODEL.repo }, h);
+export const translateTexts = (texts: string[], from: string, to: string) => call<string[]>({ type: 'translate', texts, from, to });
+
 export interface GpuInfo { webgpu: boolean; f16: boolean }
 /** WebGPU adapter check without touching the worker. `f16` = supports the shader-f16 feature (q4f16 weights). */
 export async function gpuInfo(): Promise<GpuInfo> {

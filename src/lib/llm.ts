@@ -10,18 +10,22 @@ export type ModelSize = 'standard' | 'lite';
 export interface ChatModel {
   repo: string;
   label: string;
+  /** Language codes the model writes well; any other reply language is produced by the translation model. */
+  direct: readonly string[];
   /** Per dtype: download size in MB (weights + tokenizer/config, as listed on the Hub) and the largest weight file. */
   weights: Partial<Record<Dtype, { mb: number; file: string }>> & { q4: { mb: number; file: string } };
 }
 
 /**
- * Picked by running them on WebGPU (Chrome, Apple GPU): Qwen2.5 in q4f16 overflows fp16 and emits garbage, and the
- * 1.8 GB single-file Qwen2.5-1.5B q4 cannot be created in 32-bit wasm memory (std::bad_alloc). Llama 3.2 1B keeps its
- * weights in external data files and is correct in q4f16; Qwen2.5 0.5B is correct in q4.
+ * Both are Apache-2.0 (Llama and Gemma ship custom, non-permissive licences, so they are not used). Picked by running
+ * them on WebGPU (Chrome, Apple GPU): Qwen2.5 in q4f16 overflows fp16 and emits garbage, while Qwen3 0.6B is correct in
+ * q4f16 (570 MB) and answers with citations in under a second. Single-file weights above ~1.4 GB cannot be created in
+ * 32-bit wasm memory (Qwen3-1.7B q4f16 and Qwen2.5-1.5B q4 both fail with std::bad_alloc), which caps the size.
+ * `direct` lists the languages a model writes well; other reply languages go through the translation model.
  */
 export const CHAT_MODELS: Record<ModelSize, ChatModel> = {
-  standard: { repo: 'onnx-community/Llama-3.2-1B-Instruct-ONNX', label: 'Llama 3.2 1B Instruct', weights: { q4f16: { mb: 1102, file: 'onnx/model_q4f16.onnx_data' }, q4: { mb: 1705, file: 'onnx/model_q4.onnx_data' } } },
-  lite: { repo: 'onnx-community/Qwen2.5-0.5B-Instruct', label: 'Qwen2.5 0.5B Instruct (Lite)', weights: { q4: { mb: 794, file: 'onnx/model_q4.onnx' } } },
+  standard: { repo: 'onnx-community/Qwen3-0.6B-ONNX', label: 'Qwen3 0.6B', direct: ['en', 'zh', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'ja', 'ko', 'ar', 'tr', 'vi', 'th', 'id', 'nl', 'pl'], weights: { q4f16: { mb: 581, file: 'onnx/model_q4f16.onnx' }, q4: { mb: 930, file: 'onnx/model_q4.onnx' } } },
+  lite: { repo: 'onnx-community/Qwen2.5-0.5B-Instruct', label: 'Qwen2.5 0.5B Instruct (Lite)', direct: ['en'], weights: { q4: { mb: 794, file: 'onnx/model_q4.onnx' } } },
 };
 
 /** q4f16 halves the download but needs the WebGPU `shader-f16` feature; plain q4 runs on every WebGPU adapter. */
@@ -97,7 +101,7 @@ export function bulletItems(out: string): string[] {
 
 /**
  * Small local models need the citation format spelled out with an example; the built-in AI keeps its own prompt.
- * Tried on Llama 3.2 1B (WebGPU): without the example it cites "(p.1)" or "page p.1"; dropping the "could not find" line
+ * Tried on small instruct models (WebGPU): without the example it cites "(p.1)" or "page p.1"; dropping the "could not find" line
  * from the user prompt made it invent answers, so that line stays even though it is sometimes appended needlessly.
  */
 export const CHAT_SYSTEM = 'You answer questions about a PDF using only the numbered passages you are given. Reply in one to four sentences, with no preamble and no notes. End each sentence with the page it came from in square brackets, exactly like this: "Revenue rose 5% [p.2]." Only if no passage is relevant, reply: "I could not find that in the document."';
