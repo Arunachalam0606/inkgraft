@@ -73,7 +73,7 @@ function toLines(data) {
 async function openFile(file) {
   if (!file) return;
   try {
-    closeEditor(true); state.pages = []; state.undo = []; state.redo = []; state.sel = null;
+    discardObject(); closeEditor(true); state.pages = []; state.undo = []; state.redo = []; state.sel = null;
     $('#pages').innerHTML = ''; $('#empty').hidden = true;
     state.name = file.name.replace(/\.[^.]+$/, '');
     // canvas draws with a fallback until a web font is loaded
@@ -857,6 +857,7 @@ function popGroup(keep) {
 }
 
 function undo() {
+  commitObject(); // a pending object is the newest step: apply it, then take it back (redo restores it)
   closeEditor(true);
   const touched = popGroup(true);
   refreshFind(); renderHistory();
@@ -864,6 +865,7 @@ function undo() {
 }
 
 function redo() {
+  commitObject();
   closeEditor(true);
   const group = state.redo.length && state.redo[state.redo.length - 1].group;
   while (state.redo.length && state.redo[state.redo.length - 1].group === group) {
@@ -929,6 +931,7 @@ $('#pages').addEventListener('dblclick', (e) => {
 /* ---------- direct (in-place) editing with live preview ---------- */
 let ed = null;
 function openEditor() {
+  commitObject();
   closeEditor(true, false);
   const { pi, li, wi, wj } = state.sel, pg = state.pages[pi], ln = pg.lines[li];
   const words = ln.words.slice(wi, wj + 1), orig = words.map((w) => w.text).join(' ');
@@ -1039,6 +1042,7 @@ function preview() {
 }
 
 function commitEditor() {
+  commitObject();
   if (!ed) return;
   cancelAnimationFrame(ed.raf);
   preview(); // flush the latest keystroke
@@ -1076,6 +1080,7 @@ function refreshFind() {
 }
 
 function replaceMatches(list) {
+  commitObject();
   const repl = $('#replace').value, group = ++state.group;
   state.redo = [];
   // right-to-left inside each line so earlier word indices/offsets stay valid
@@ -1116,6 +1121,7 @@ function renderHistory() {
 
 /* ---------- export ---------- */
 $('#exportBtn').onclick = () => {
+  commitEditor(); // whatever is still being placed or typed belongs in the file
   const { jsPDF } = window.jspdf;
   let doc;
   state.pages.forEach((pg, i) => {
@@ -1146,7 +1152,7 @@ window.addEventListener('drop', (e) => {
   const file = e.dataTransfer.files[0];
   if (!file) return;
   if (!/^image\/|^application\/pdf$/.test(file.type) && !/\.pdf$/i.test(file.name)) return toast('Drop a PDF or an image');
-  if (state.undo.length && !confirm('Open this file and discard your edits?')) return;
+  if ((state.undo.length || obj) && !confirm('Open this file and discard your edits?')) return;
   openFile(file);
 });
 $('#drop').addEventListener('click', (e) => { if (!e.target.closest('button')) pick(); });
@@ -1240,6 +1246,153 @@ function annotate(pi, rect, label, paint) {
   refreshFind(); renderHistory();
 }
 
+/* ---------- pending objects: movable until applied ---------- */
+// One added text, image, signature, cover or highlight at a time, in canvas px: centre, size, rotation (radians).
+// Enter or a click elsewhere bakes it into the page as one undo step; Esc or Delete drops it.
+let obj = null;
+const spin = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+const signs = (h) => [h.includes('e') ? 1 : h.includes('w') ? -1 : 0, h.includes('s') ? 1 : h.includes('n') ? -1 : 0];
+const handleAt = (b, h) => { const [sx, sy] = signs(h), [x, y] = spin(sx * b.w / 2, sy * b.h / 2, b.rot); return [b.cx + x, b.cy + y]; };
+
+// same maths as src/lib/transform.ts (this page has no build step): the opposite corner or side stays put
+function resizeBox(b, h, dx, dy, lock, min) {
+  const [sx, sy] = signs(h), [lx, ly] = spin(dx, dy, -b.rot);
+  let w = b.w + sx * lx, ht = b.h + sy * ly;
+  if (lock) {
+    const k = sx && sy ? (w * b.w + ht * b.h) / (b.w ** 2 + b.h ** 2) : sx ? w / b.w : ht / b.h;
+    const s = Math.max(k, min / Math.min(b.w, b.h));
+    w = b.w * s; ht = b.h * s;
+  } else { w = sx ? Math.max(min, w) : b.w; ht = sy ? Math.max(min, ht) : b.h; }
+  const [ax, ay] = handleAt(b, (sy > 0 ? 'n' : sy < 0 ? 's' : '') + (sx > 0 ? 'w' : sx < 0 ? 'e' : ''));
+  const [x, y] = spin(sx * w / 2, sy * ht / 2, b.rot);
+  return { cx: ax + x, cy: ay + y, w, h: ht, rot: b.rot };
+}
+
+function clampMove(b, W, H) {
+  const mx = b.rot ? 0 : b.w / 2, my = b.rot ? 0 : b.h / 2;
+  const cl = (v, m, size) => Math.min(Math.max(m, size - m), Math.max(m, v));
+  return { ...b, cx: cl(b.cx, mx, W), cy: cl(b.cy, my, H) };
+}
+
+const boxRect = (b) => ({ x: b.cx - b.w / 2, y: b.cy - b.h / 2, w: b.w, h: b.h });
+
+function placeObject() {
+  const { pi, box: b, view, frame, kind, draw } = obj, pg = state.pages[pi], W = pg.canvas.width, H = pg.canvas.height;
+  for (const el of [view, frame]) {
+    Object.assign(el.style, { left: `${(b.cx - b.w / 2) / W * 100}%`, top: `${(b.cy - b.h / 2) / H * 100}%`, width: `${b.w / W * 100}%`, height: `${b.h / H * 100}%`, transform: `rotate(${b.rot}rad)` });
+  }
+  view.width = Math.max(1, Math.round(b.w)); view.height = Math.max(1, Math.round(b.h));
+  const ctx = view.getContext('2d');
+  if (kind === 'cover') { ctx.fillStyle = `rgb(${paperOf(pg, clampRect(boxRect(b), W, H))})`; ctx.fillRect(0, 0, view.width, view.height); }
+  else if (kind === 'highlight') { ctx.fillStyle = '#ffe94a'; ctx.fillRect(0, 0, view.width, view.height); }
+  else draw(ctx, view.width, view.height);
+}
+
+// kind: text | image | signature | cover | highlight. Covers and highlights stay upright; text only scales evenly.
+function showObject(pi, kind, box, label, draw) {
+  commitObject();
+  const flat = kind === 'cover' || kind === 'highlight', uniform = kind === 'text';
+  const view = document.createElement('canvas');
+  view.className = `objview ${kind}`;
+  const frame = document.createElement('div');
+  frame.className = 'tframe obj';
+  frame.innerHTML = (uniform ? [] : ['n', 'e', 's', 'w']).concat('nw', 'ne', 'sw', 'se')
+    .map((c) => `<button class="th ${c}" data-t="size" data-c="${c}" aria-label="Resize from the ${c} handle"></button>`).join('')
+    + (flat ? '' : '<button class="th rot" data-t="rot" title="Drag to rotate (hold Shift for 15° steps)" aria-label="Rotate"></button>');
+  obj = { pi, kind, box, label, draw, uniform, view, frame };
+  state.pages[pi].el.append(view, frame);
+  frame.addEventListener('pointerdown', dragObject);
+  placeObject();
+  toast('Drag to move, handles to resize. Enter applies, Esc removes.');
+}
+
+function discardObject() {
+  if (!obj) return;
+  obj.view.remove(); obj.frame.remove();
+  obj = null;
+}
+
+function commitObject() {
+  if (!obj) return;
+  const { pi, kind, box: b, label, draw } = obj;
+  discardObject();
+  if (kind === 'cover') return annotate(pi, boxRect(b), label, (ctx, s, pg) => erase(ctx, s, paperOf(pg, s), 2));
+  if (kind === 'highlight') return annotate(pi, boxRect(b), label, (ctx, s) => { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#ffe94a'; ctx.fillRect(s.x, s.y, s.w, s.h); });
+  const xs = ['nw', 'ne', 'sw', 'se'].map((h) => handleAt(b, h));
+  const x0 = Math.min(...xs.map((p) => p[0])) - 8, y0 = Math.min(...xs.map((p) => p[1])) - 8;
+  annotate(pi, { x: x0, y: y0, w: Math.max(...xs.map((p) => p[0])) + 8 - x0, h: Math.max(...xs.map((p) => p[1])) + 8 - y0 }, label, (ctx) => {
+    // the same pixels the preview showed, turned about the same centre
+    ctx.translate(b.cx, b.cy); ctx.rotate(b.rot); ctx.translate(-b.w / 2, -b.h / 2);
+    draw(ctx, b.w, b.h);
+  });
+}
+
+function dragObject(e) {
+  if (!obj || e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const mode = e.target.dataset.t || 'move', h = e.target.dataset.c, mine = obj, id = e.pointerId;
+  const pg = state.pages[mine.pi], W = pg.canvas.width, H = pg.canvas.height;
+  const pr = pg.el.getBoundingClientRect(), k = pr.width / W;
+  const at = (ev) => [(ev.clientX - pr.left) / k, (ev.clientY - pr.top) / k];
+  const b = mine.box, from = at(e);
+  let last = from, shift = e.shiftKey;
+  const apply = () => {
+    if (obj !== mine) return;
+    const dx = last[0] - from[0], dy = last[1] - from[1];
+    if (mode === 'move') mine.box = clampMove({ ...b, cx: b.cx + dx, cy: b.cy + dy }, W, H);
+    else if (mode === 'rot') {
+      const ang = (p) => Math.atan2(p[1] - b.cy, p[0] - b.cx);
+      let rot = b.rot + ang(last) - ang(from);
+      if (shift) rot = Math.round(rot / (Math.PI / 12)) * (Math.PI / 12);
+      rot = Math.atan2(Math.sin(rot), Math.cos(rot));
+      mine.box = { ...b, rot };
+      setStatus(`${(rot * 180 / Math.PI).toFixed(1)}°`);
+    } else {
+      const [px, py] = handleAt(b, h); // the handle itself stops at the page edge
+      const x = Math.min(W, Math.max(0, px + dx)), y = Math.min(H, Math.max(0, py + dy));
+      const lock = mine.uniform || shift;
+      mine.box = resizeBox(b, h, x - px, y - py, lock, 12);
+      const pw = Math.round(mine.box.w / b.w * 100), ph = Math.round(mine.box.h / b.h * 100);
+      setStatus(lock ? `${pw}%` : `${pw}% × ${ph}%`);
+    }
+    placeObject();
+  };
+  const move = (ev) => { if (ev.pointerId !== id) return; last = at(ev); shift = ev.shiftKey; apply(); };
+  const key = (ev) => { if (ev.key !== 'Shift') return; shift = ev.type === 'keydown'; if (last !== from) apply(); };
+  const up = (ev) => {
+    if (ev.pointerId !== id) return;
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    window.removeEventListener('keydown', key); window.removeEventListener('keyup', key);
+    clearTimeout(toastTimer); setStatus('');
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  window.addEventListener('keydown', key); window.addEventListener('keyup', key);
+}
+
+// a click elsewhere applies; a touch that turns into a scroll (pointercancel) does not
+document.addEventListener('pointerdown', (e) => {
+  if (!obj || obj.frame.contains(e.target) || e.target === $('#main')) return;
+  const mine = obj;
+  const done = (ev) => {
+    window.removeEventListener('pointerup', done, true); window.removeEventListener('pointercancel', done, true);
+    if (ev.type === 'pointerup' && obj === mine) commitObject();
+  };
+  window.addEventListener('pointerup', done, true); window.addEventListener('pointercancel', done, true);
+}, true);
+window.addEventListener('keydown', (e) => {
+  if (!obj || e.metaKey || e.ctrlKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.key === 'Enter' && e.target.closest?.('button') && !obj.frame.contains(e.target)) return;
+  const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (e.key === 'Enter') commitObject();
+  else if (e.key === 'Escape' || e.key === 'Delete' || e.key === 'Backspace') discardObject();
+  else if (arrow) {
+    const pg = state.pages[obj.pi], step = (e.shiftKey ? 10 : 1) * pg.canvas.width / pg.el.clientWidth; // screen px
+    obj.box = clampMove({ ...obj.box, cx: obj.box.cx + arrow[0] * step, cy: obj.box.cy + arrow[1] * step }, pg.canvas.width, pg.canvas.height);
+    placeObject();
+  } else return;
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+
 function addText(pi, x, y) {
   const pg = state.pages[pi], G = pg.glyphs, k = pg.el.clientWidth / pg.canvas.width;
   const family = $('#font').value && $('#font').value !== '__font' ? $('#font').value : (G && G.font.family) || AVAILABLE[0];
@@ -1254,9 +1407,13 @@ function addText(pi, x, y) {
     done = true; inp.remove();
     const text = inp.value.trim();
     if (!keep || !text) return;
-    const st = { family, weight: 400, size, hs: 1, angle, ox: x, oy: y, stroke: 0, color: '#26262a', blur: Math.max(0.3, size / 90) };
-    const b = textBox(st, text);
-    annotate(pi, { x: b.x0 - 8, y: b.y0 - 8, w: b.x1 - b.x0 + 16, h: b.y1 - b.y0 + 16 }, `Text: ${text}`, (ctx) => drawText(ctx, st, text));
+    const st = { family, weight: 400, size, hs: 1, angle: 0, ox: 0, oy: 0, stroke: 0, color: '#26262a', blur: Math.max(0.3, size / 90) };
+    const t = textBox(st, text), pad = 4, w0 = t.x1 - t.x0 + 2 * pad, h0 = t.y1 - t.y0 + 2 * pad;
+    const [dx, dy] = spin((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2, angle); // centre, from the baseline start at (x, y)
+    showObject(pi, 'text', { cx: x + dx, cy: y + dy, w: w0, h: h0, rot: angle }, `Text: ${text}`, (ctx, w, h) => {
+      const k = w / w0, big = { ...st, size: size * k, blur: st.blur * k }, b = textBox(big, text); // set again at the new size, not stretched
+      drawText(ctx, { ...big, ox: (w - b.x1 - b.x0) / 2, oy: (h - b.y1 - b.y0) / 2 }, text);
+    });
   };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); e.stopPropagation(); });
   inp.addEventListener('blur', () => finish(true));
@@ -1266,7 +1423,7 @@ function addText(pi, x, y) {
 
 $('#pages').addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.page');
-  if (!el || state.tool === 'select' || e.target.closest('input')) return;
+  if (!el || state.tool === 'select' || e.target.closest('input, .obj')) return;
   e.preventDefault();
   const pi = +el.dataset.pi, pg = state.pages[pi], pr = el.getBoundingClientRect(), k = pg.canvas.width / pr.width;
   const at = (ev) => ({ x: (ev.clientX - pr.left) * k, y: (ev.clientY - pr.top) * k });
@@ -1288,11 +1445,11 @@ $('#pages').addEventListener('pointerdown', (e) => {
     if (state.place) { // image or signature: drag sets the width, a tap uses a default
       const img = state.place, w = r.w > 20 ? r.w : pg.canvas.width * 0.25, h = w * img.height / img.width;
       r = r.w > 20 ? { x: r.x, y: r.y, w, h } : { x: a.x - w / 2, y: a.y - h / 2, w, h };
-      annotate(pi, r, state.tool === 'signature' ? 'Signature' : 'Image', (ctx) => ctx.drawImage(img, r.x, r.y, r.w, r.h));
-      setTool('select');
+      const kind = state.tool;
+      setTool('select'); // before showObject: switching tools applies whatever is pending
+      showObject(pi, kind, { cx: r.x + r.w / 2, cy: r.y + r.h / 2, w: r.w, h: r.h, rot: 0 }, kind === 'signature' ? 'Signature' : 'Image', (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h));
     } else if (r.w > 4 && r.h > 4) {
-      if (state.tool === 'cover') annotate(pi, r, 'Covered', (ctx, s) => erase(ctx, s, paperOf(pg, s), 2));
-      else annotate(pi, r, 'Highlight', (ctx, s) => { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#ffe94a'; ctx.fillRect(s.x, s.y, s.w, s.h); });
+      showObject(pi, state.tool, { cx: r.x + r.w / 2, cy: r.y + r.h / 2, w: r.w, h: r.h, rot: 0 }, state.tool === 'cover' ? 'Covered' : 'Highlight');
     }
   };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);

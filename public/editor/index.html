@@ -101,7 +101,21 @@
   .th.rot::after { content: ""; position: absolute; left: 4px; top: 11px; width: 1px; height: 17px; background: var(--accent); pointer-events: none; }
   @media (pointer: coarse) { .th::before { inset: -17px; } .te.t, .te.b { height: 18px; } .te.l, .te.r { width: 18px; } .te.t { top: -14px; } .te.b { bottom: -14px; } .te.l { left: -14px; } .te.r { right: -14px; } .th.rot { top: -44px; } .th.rot::after { height: 33px; } }
   .tframe { transform-origin: 50% 50%; }
+  @media (pointer: coarse) {
+    .obj .th.nw::before { inset: -34px -3px -3px -34px; } .obj .th.ne::before { inset: -34px -34px -3px -3px; }
+    .obj .th.sw::before { inset: -3px -3px -34px -34px; } .obj .th.se::before { inset: -3px -34px -34px -3px; }
+    .obj .th.n::before { inset: -34px -18px -3px; } .obj .th.s::before { inset: -3px -18px -34px; }
+    .obj .th.w::before { inset: -18px -3px -18px -34px; } .obj .th.e::before { inset: -18px -34px -18px -3px; }
+  }
   .tframe.drag { outline-style: dashed; }
+  /* a pending object: its preview, and a frame draggable by the body; hit areas grow outwards so small boxes stay draggable */
+  .objview { position: absolute; z-index: 2; pointer-events: none; }
+  .objview.highlight { mix-blend-mode: multiply; }
+  .tframe.obj { z-index: 6; pointer-events: auto; cursor: move; touch-action: none; }
+  .th.n { left: calc(50% - 5px); top: -6px; cursor: ns-resize; }
+  .th.s { left: calc(50% - 5px); bottom: -6px; cursor: ns-resize; }
+  .th.w { top: calc(50% - 5px); left: -6px; cursor: ew-resize; }
+  .th.e { top: calc(50% - 5px); right: -6px; cursor: ew-resize; }
   .pop { width: 320px; }
   .pop .orig { font-size: 12px; color: var(--muted); margin-bottom: 6px; overflow-wrap: anywhere; }
   .empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; }
