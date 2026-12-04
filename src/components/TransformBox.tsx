@@ -133,7 +133,8 @@ export function TransformBox({
       {...rest}
       onPointerDown={(e) => { onPointerDown?.(e); if (!edges) start(e, 'move'); }}
       onKeyDown={onKeyDown ?? nudge}
-      // a drag is not a click
+      // a drag is not a click; a touch drag fires none, so each new press starts clean
+      onPointerDownCapture={() => { dragged.current = false; }}
       onClickCapture={(e) => { if (dragged.current) { dragged.current = false; e.stopPropagation(); e.preventDefault(); } else onClickCapture?.(e); }}
       style={{ ...style, transform: rot ? `rotate(${rot}deg)` : undefined }}
       className={`absolute ${edges ? '' : 'cursor-move touch-none'} ${selected ? 'z-10 outline-1 outline-accent' : ''} ${className}`}
