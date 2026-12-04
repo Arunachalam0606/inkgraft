@@ -110,12 +110,11 @@ export async function readMeta(bytes: Uint8Array): Promise<Meta & { created?: st
 }
 export async function writeMeta(bytes: Uint8Array, m: Meta, scrub = false) {
   const d = await PDFDocument.load(bytes, { updateMetadata: false });
-  if (scrub) scrubMetadata(d); // drops XMP; the fields below are then the user's own values
+  if (scrub) scrubMetadata(d); // drops the old Info and XMP; the fields below are then the user's own values
   d.setTitle(m.title); d.setAuthor(m.author); d.setSubject(m.subject);
   d.setKeywords(m.keywords.split(',').map((k) => k.trim()).filter(Boolean));
   d.setCreator(m.creator); d.setProducer(m.producer);
-  if (scrub) { d.setCreationDate(new Date(0)); d.setModificationDate(new Date(0)); }
-  else d.setModificationDate(new Date());
+  if (!scrub) d.setModificationDate(new Date());
   return d.save();
 }
 
