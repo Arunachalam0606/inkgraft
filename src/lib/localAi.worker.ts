@@ -13,7 +13,7 @@ export type Request =
   | { id: number; type: 'load-chat'; repo: string; dtype: Dtype }
   | { id: number; type: 'generate'; messages: Msg[]; maxTokens: number }
   | { id: number; type: 'load-asr'; repo: string; webgpu: boolean }
-  | { id: number; type: 'transcribe'; audio: Float32Array; language?: string }
+  | { id: number; type: 'transcribe'; audio: Float32Array; language?: string; translate?: boolean }
   | { id: number; type: 'load-embed'; repo: string }
   | { id: number; type: 'embed'; texts: string[] }
   | { id: number; type: 'load-translate'; repo: string }
@@ -78,7 +78,8 @@ async function handle(m: Request): Promise<unknown> {
     case 'transcribe': {
       if (!asr) throw new Error('model not loaded');
       const pipe = await asr.pipe;
-      return pipe(m.audio, { return_timestamps: true, ...(m.language ? { language: m.language, task: 'transcribe' } : {}) });
+      // translate = Whisper's own speech-to-English task; the spoken language may be given or detected
+      return pipe(m.audio, { return_timestamps: true, ...(m.language ? { language: m.language } : {}), ...(m.language || m.translate ? { task: m.translate ? 'translate' : 'transcribe' } : {}) });
     }
     case 'load-embed': {
       if (embedder?.key !== m.repo) {

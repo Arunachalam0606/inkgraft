@@ -51,8 +51,9 @@ export const stopGeneration = () => { if (worker) void call({ type: 'stop' }); }
 export const loadAsrModel = (repo: string, webgpu: boolean, h?: Handlers) => call<void>({ type: 'load-asr', repo, webgpu }, h);
 export interface AsrChunk { timestamp: [number, number | null]; text: string }
 /** Transcribes ≤30 s of 16 kHz mono audio. The buffer is transferred (unusable afterwards). */
-export const transcribe = (audio: Float32Array, language?: string) =>
-  call<{ text: string; chunks?: AsrChunk[] }>({ type: 'transcribe', audio, language }, {}, [audio.buffer]);
+/** `language`: Whisper code of the spoken language (omit to detect). `translate`: write the speech in English instead. */
+export const transcribe = (audio: Float32Array, language?: string, translate = false) =>
+  call<{ text: string; chunks?: AsrChunk[] }>({ type: 'transcribe', audio, language, translate }, {}, [audio.buffer]);
 
 /** Multilingual sentence embeddings (E5): the same space for questions and passages in ~100 languages. */
 export const EMBED_MODEL = { repo: 'Xenova/multilingual-e5-small', label: 'multilingual-e5-small', mb: 118, file: 'onnx/model_quantized.onnx' };
