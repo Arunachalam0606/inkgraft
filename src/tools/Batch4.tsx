@@ -8,7 +8,7 @@ import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, openPdf, readBytes, renderPage } from '../lib/pdf';
 import { buildFrom } from '../lib/ops';
 import { findPii, type PiiKind, type Word } from '../lib/pii';
-import { ocrWorker, ocrWords, rasterize, textWords, type FRect } from '../lib/raster';
+import { mergeOcrWords, ocrWorker, ocrWords, pageNeedsOcr, rasterize, textWords, type FRect } from '../lib/raster';
 import { comparePageText, scanChangedTextPages, type DiffLine, type PageTextDiff } from '../lib/textDiff';
 
 // ---------- Invert colours ----------
@@ -79,9 +79,9 @@ function RedactTool({ auto }: { auto: boolean }) {
     try {
       for (let n = 1; n <= pdf.count; n++) {
         let w = await textWords(pdf.doc, n);
-        const ocr = w.length < 3;
+        const ocr = await pageNeedsOcr(pdf.doc, n, w.length);
         setScan({ n, ocr });
-        if (ocr) { worker ??= await ocrWorker(); w = await ocrWords(pdf.doc, n, worker); }
+        if (ocr) { worker ??= await ocrWorker(); w = mergeOcrWords(w, await ocrWords(pdf.doc, n, worker)); }
         all[n] = w;
       }
     } finally { await worker?.terminate(); setScan(undefined); }

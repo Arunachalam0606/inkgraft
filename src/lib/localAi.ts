@@ -2,6 +2,7 @@
 // the worker chunk (and the model weights) load only when a tool asks for them.
 import type { Request, Response as Reply } from './localAi.worker.ts';
 import type { Dtype, Msg } from './llm.ts';
+import { revisionOf } from './modelRevisions.ts';
 
 type Body = Request extends infer R ? (R extends Request ? Omit<R, 'id'> : never) : never;
 export interface Handlers { onProgress?: (loaded: number, total: number) => void; onToken?: (text: string) => void }
@@ -80,7 +81,7 @@ export async function gpuInfo(): Promise<GpuInfo> {
 
 // transformers.js stores every downloaded file in Cache Storage under its Hub URL.
 const CACHE = 'transformers-cache';
-const prefix = (repo: string) => `https://huggingface.co/${repo}/resolve/`;
+const prefix = (repo: string) => `https://huggingface.co/${repo}/resolve/${revisionOf(repo)}/`;
 
 /** Bytes of `repo` already in Cache Storage (0 = not downloaded). "Cached" means its (largest) weight file is there. */
 export async function cachedSize(repo: string, weightFile?: string): Promise<number> {

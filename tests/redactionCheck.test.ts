@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { findFilledBoxes } from '../src/lib/redactionCheck.ts';
+import { findFilledBoxes, imageCoverage } from '../src/lib/redactionCheck.ts';
 
 async function boxesOf(draw: (p: ReturnType<PDFDocument['addPage']>) => void) {
   const d = await PDFDocument.create(); const f = await d.embedFont(StandardFonts.Helvetica);
@@ -44,4 +44,17 @@ test('two black boxes in one fill path are both reported', async () => {
   });
   assert.equal(b.length, 2); assert.ok(b.every((x) => x.kind === 'dark'));
   assert.ok(b.some(covers) && b.some((x) => x.rect.y > 0.65));
+});
+
+test('imageCoverage: a page-sized scan is ~1, a small logo is small, no image is 0', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const cov = async (w: number, h: number | null) => {
+    const d = await PDFDocument.create(); const p = d.addPage([200, 200]); p.drawText('Header', { x: 10, y: 190, size: 8 });
+    if (h !== null) p.drawImage(await d.embedPng(png), { x: 0, y: 0, width: w, height: h });
+    const page = await (await getDocument({ data: await d.save() }).promise).getPage(1);
+    return imageCoverage(await page.getOperatorList(), OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 }));
+  };
+  assert.ok((await cov(200, 150)) > 0.7);
+  assert.ok((await cov(20, 20)) < 0.25);
+  assert.equal(await cov(0, null), 0);
 });

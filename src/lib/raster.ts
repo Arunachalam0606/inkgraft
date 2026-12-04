@@ -1,7 +1,8 @@
 // Browser-side page rasterising and word positions (pdf.js + canvas + Tesseract).
 import { PDFDocument, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState } from '@cantoo/pdf-lib';
 import { createWorker } from 'tesseract.js';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { OPS, type PDFDocumentProxy } from 'pdfjs-dist';
+import { imageCoverage } from './redactionCheck';
 import { openPdf, readBytes, renderPage, toCanvas } from './pdf';
 import { packBits, type Img } from './filters';
 import type { Word } from './pii';
@@ -65,6 +66,22 @@ export async function textWords(doc: PDFDocumentProxy, n: number): Promise<Word[
     }
   }
   return out;
+}
+
+/** Images covering more than this share of a page may hold text the text layer does not have. */
+const OCR_IMAGE_SHARE = 0.25;
+
+/** True when a page needs OCR before PII checks: almost no text, or a large image (a scanned body under a typed header). */
+export async function pageNeedsOcr(doc: PDFDocumentProxy, n: number, textWordCount: number): Promise<boolean> {
+  if (textWordCount < 3) return true;
+  const page = await doc.getPage(n);
+  return imageCoverage(await page.getOperatorList(), OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 })) > OCR_IMAGE_SHARE;
+}
+
+/** The PDF's own words plus the OCR words that do not sit on one of them (OCR re-reads the typed text too). */
+export function mergeOcrWords(text: Word[], ocr: Word[]): Word[] {
+  const on = (a: Word, b: Word) => Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x) && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y);
+  return [...text, ...ocr.filter((o) => !text.some((t) => on(o, t)))];
 }
 
 /** Words from OCR of the rendered page (for scans), same fraction units. */

@@ -87,3 +87,22 @@ export function findFilledBoxes(opList: OpList, OPS: Record<string, number>, vp:
   });
   return out;
 }
+
+/**
+ * Share of the page (0-1) painted by images, summed over placements (overlaps count twice, then capped at 1).
+ * A scanned body under a typed header shows up here even though the page has some real text.
+ */
+export function imageCoverage(opList: OpList, OPS: Record<string, number>, vp: { width: number; height: number }): number {
+  const paints = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat].filter((o) => o !== undefined));
+  const stack: Matrix6[] = [];
+  let ctm: Matrix6 = [1, 0, 0, 1, 0, 0];
+  let area = 0;
+  opList.fnArray.forEach((fn, i) => {
+    const args = opList.argsArray[i] as unknown[];
+    if (fn === OPS.save) stack.push(ctm);
+    else if (fn === OPS.restore) ctm = stack.pop() ?? ctm;
+    else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) ctm = mul(ctm, args.slice(0, 6) as Matrix6);
+    else if (paints.has(fn)) area += Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]);
+  });
+  return Math.min(1, area / (vp.width * vp.height));
+}
