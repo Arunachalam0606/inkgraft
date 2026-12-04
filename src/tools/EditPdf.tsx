@@ -1,4 +1,5 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
+import { handoff } from '../lib/router';
 
 import { useSinglePdf, type LoadedPdf } from '../components/pages';
 import { useDocumentEditorLogic, type EditorMode } from '../hooks/useEditPdfLogic';
@@ -29,6 +30,12 @@ export function EditPdf() {
     setDone(undefined);
     void open(file);
   };
+
+  useEffect(() => {
+    const file = handoff.file;
+    handoff.file = undefined;
+    if (file) void open(file);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleReset = () => {
     reset();

@@ -1,0 +1,114 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, keepAsPixels, lineSize, planPage, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+
+const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
+const mask = (w: number, h: number, ...ink: Box[]) => {
+  const m = new Uint8Array(w * h);
+  for (const b of ink) for (let y = b.y; y < b.y + b.h; y++) m.fill(1, y * w + b.x, y * w + b.x + b.w);
+  return m;
+};
+const unit = (t: string) => t.length * 0.5;
+
+test('keepAsPixels: low confidence, shaky amounts, missing glyphs and oversized boxes stay pixels', () => {
+  assert.equal(keepAsPixels(word('₹1,250.00', 90), true, 20), true);
+  assert.equal(keepAsPixels(word('₹1,250.00', 95), true, 20), false);
+  assert.equal(keepAsPixels(word('Invoice', 90), true, 20), false);
+  assert.equal(keepAsPixels(word('Invoice', 84), true, 20), true);
+  assert.equal(keepAsPixels(word('Invoice', 99), false, 20), true);
+  assert.equal(keepAsPixels(word('Invoice', 99, 0, 0, 60, 51), true, 20), true);
+});
+
+test('planPage patches unsure words, hides text only from 50 up, and never changes text', () => {
+  const w = 400, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
+  const line = (words: OcrWordPx[]) => ({ words, baseline: { x0: 0, y0: 28, x1: 400, y1: 28 }, rowHeight: 23 });
+  const p = planPage([line([word('Teh', 96, 10), word('blurry', 60, 80), word('qty', 95, 150)]), line([word('??', 20, 10, 60), word('smudge', 49, 80, 60), word('ok', 96, 150, 60)])], m, rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => x.text), ['Teh', 'qty']);
+  assert.equal(p.words[0].baseY, 28);
+  assert.equal(p.patches.length, 2, 'one word, then the whole second line');
+  assert.equal(p.patches[0].hidden, 'blurry');
+  assert.equal(p.patches[1].hidden, 'ok');
+  assert.ok(p.patches[1].w > 190);
+  assert.equal(planPage([line([word('x', 30)])], m, rgba, w, h, () => true, unit).patches[0].hidden, undefined);
+});
+
+test('findRules: finds both directions, bridges small gaps, ignores strokes inside text and thick blocks', () => {
+  const w = 1000, h = 600;
+  const m = mask(w, h, { x: 100, y: 100, w: 200, h: 2 }, { x: 304, y: 100, w: 200, h: 2 }, { x: 800, y: 50, w: 3, h: 300 }, { x: 100, y: 400, w: 100, h: 40 }, { x: 610, y: 210, w: 60, h: 3 });
+  const rules = findRules(m, w, h, [{ x: 600, y: 200, w: 100, h: 30 }]);
+  assert.deepEqual(rules.map((r) => [r.x0, Math.round(r.y0), r.x1, Math.round(r.y1)]), [[100, 101, 504, 101], [801, 50, 801, 350]]);
+});
+
+test('findRules keeps an underline that runs past the text box above it in one piece', () => {
+  const w = 1000, h = 100;
+  const rules = findRules(mask(w, h, { x: 50, y: 40, w: 400, h: 2 }), w, h, [{ x: 100, y: 10, w: 100, h: 35 }]);
+  assert.equal(rules.length, 1);
+  assert.deepEqual([rules[0].x0, rules[0].x1], [50, 450]);
+});
+
+test('findFigures: boxes uncovered ink, skips text, specks and rules', () => {
+  const w = 400, h = 300;
+  const m = mask(w, h, { x: 200, y: 100, w: 60, h: 40 }, { x: 22, y: 22, w: 50, h: 15 }, { x: 350, y: 250, w: 4, h: 4 }, { x: 20, y: 200, w: 300, h: 2 });
+  const figs = findFigures(m, w, h, [{ x: 20, y: 20, w: 60, h: 20 }], [{ x0: 20, y0: 201, x1: 320, y1: 201, t: 2 }]);
+  assert.equal(figs.length, 1);
+  assert.ok(figs[0].x <= 200 && figs[0].y <= 100 && figs[0].x + figs[0].w >= 260 && figs[0].y + figs[0].h >= 140);
+});
+
+test('lineSize takes the smaller of row height and measured width', () => {
+  assert.equal(lineSize(17.6, [word('abcd', 99, 0, 0, 100)], unit), 20);
+  assert.equal(lineSize(17.6, [word('abcd', 99, 0, 0, 20)], unit), 10);
+  assert.equal(lineSize(17.6, [], unit), 20);
+});
+
+test('inkColor, inkMask and whitenPaper', () => {
+  const m = inkMask([0, 159, 160, 255], 4, 1);
+  assert.deepEqual([...m], [1, 1, 0, 0]);
+  const box = { x: 0, y: 0, w: 4, h: 1 };
+  assert.deepEqual(inkColor(new Uint8ClampedArray([60, 55, 50, 255, 60, 55, 50, 255]), m, 4, box), [28, 30, 34]);
+  assert.deepEqual(inkColor(new Uint8ClampedArray([20, 30, 180, 255, 20, 30, 180, 255]), m, 4, box), [20, 30, 180]);
+  const img = { data: new Uint8ClampedArray([230, 228, 220, 255, 100, 100, 100, 255]) };
+  whitenPaper(img);
+  assert.deepEqual([...img.data], [255, 255, 255, 255, 100, 100, 100, 255]);
+});
+
+const solid = (w: number, h: number, c: number[]) => ({ width: w, height: h, data: new Uint8ClampedArray(Array.from({ length: w * h }, () => [...c, 255]).flat()) });
+const paint = (img: ReturnType<typeof solid>, b: Box, c: number[]) => { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) img.data.set([...c, 255], (y * img.width + x) * 4); };
+
+test('findFills keeps flat rectangles in their colour, ignores round shapes; separate makes white-on-dark text a mark', () => {
+  const raw = solid(400, 300, [240, 238, 230]);
+  paint(raw, { x: 40, y: 40, w: 240, h: 56 }, [20, 40, 90]);
+  paint(raw, { x: 80, y: 60, w: 60, h: 6 }, [240, 238, 230]); // light text on it
+  paint(raw, { x: 40, y: 160, w: 200, h: 48 }, [212, 210, 203]); // light grey table header
+  for (let y = 220; y < 290; y++) for (let x = 300; x < 370; x++) if ((x - 335) ** 2 + (y - 255) ** 2 < 35 ** 2) raw.data.set([200, 30, 30, 255], (y * 400 + x) * 4);
+  const fills = findFills(raw);
+  assert.deepEqual(fills.map((f) => [f.x, f.y, f.w, f.h]), [[40, 40, 240, 56], [40, 160, 200, 48]]);
+  assert.ok(fills[0].color[2] > fills[0].color[0] + 50);
+  assert.ok(fills[1].color[0] < 235);
+  const clean = { ...raw, data: raw.data.slice() }, flat = separate(raw, clean, fills);
+  const at = (img: { data: Uint8ClampedArray }, x: number, y: number) => img.data[(y * 400 + x) * 4];
+  assert.equal(at(flat, 60, 50), 255, 'fill background is not a mark');
+  assert.ok(at(flat, 100, 62) < 100, 'white text on dark is a mark');
+  assert.ok(at(clean, 100, 62) > 240);
+});
+
+test('planPage joins same-style neighbours into one run and keeps each colour', () => {
+  const w = 600, h = 100, rgba = new Uint8ClampedArray(w * h * 4), m = mask(w, h);
+  const ink = (b: Box, c: number[]) => { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { m[y * w + x] = 1; rgba.set(c, (y * w + x) * 4); } };
+  const words = [word('abcd', 99, 10, 10, 40), word('ef', 99, 60, 10, 20), word('red', 99, 90, 10, 30), word('white', 99, 130, 10, 50)];
+  ink(words[0].box, [10, 10, 10]); ink(words[1].box, [10, 10, 10]); ink(words[2].box, [200, 20, 20]); ink(words[3].box, [250, 250, 250]);
+  const p = planPage([{ words, baseline: { x0: 0, y0: 28, x1: 600, y1: 28 }, rowHeight: 17.6 }], m, rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => [x.text, x.color]), [['abcd ef', [28, 30, 34]], ['red', [200, 20, 20]], ['white', [255, 255, 255]]]);
+});
+
+test('extendEdges fills the white wedges left by deskewing with the paper beside them', () => {
+  const img = solid(80, 80, [230, 226, 215]);
+  paint(img, { x: 0, y: 0, w: 6, h: 20 }, [255, 255, 255]);
+  extendEdges(img);
+  assert.deepEqual([...img.data.slice(0, 3)], [230, 226, 215]);
+});
+
+test('findRules does not draw a line down the middle of a solid round shape', () => {
+  const m = mask(400, 400);
+  for (let y = 0; y < 400; y++) for (let x = 0; x < 400; x++) if ((x - 200) ** 2 + (y - 200) ** 2 < 45 ** 2) m[y * 400 + x] = 1;
+  assert.deepEqual(findRules(m, 400, 400, []), []);
+});

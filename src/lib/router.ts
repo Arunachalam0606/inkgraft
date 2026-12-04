@@ -17,3 +17,6 @@ export function navigate(to: string) {
 export function usePath() {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => location.pathname);
 }
+
+/** A file made by one tool for the next (Clean Up Scan to Edit PDF). In memory only; the receiver takes it once. */
+export const handoff: { file?: File } = {};

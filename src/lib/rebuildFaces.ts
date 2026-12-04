@@ -1,0 +1,74 @@
+// Which self-hosted face is a scanned page set in, and which words are bold? Each sure word is drawn in the candidate
+// faces and compared with its own ink. Browser only (canvas, FontFace).
+import { fontUrl } from './openFonts.ts';
+import type { OcrLinePx, OcrWordPx } from './rebuild';
+
+export type Family = 'arimo' | 'tinos'; // the metrics of Arial and Times: the two faces most office documents use
+const FAMILIES: Family[] = ['arimo', 'tinos'];
+const file = (f: Family, subset: 'latin' | 'latin-ext', bold: boolean) => fontUrl(`${f}-${subset}-${bold ? 700 : 400}-normal.woff`);
+
+export async function faceBytes(f: Family, subset: 'latin' | 'latin-ext', bold: boolean) {
+  const res = await fetch(file(f, subset, bold));
+  if (!res.ok) throw new Error('A font file is missing');
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+let loaded: Promise<unknown> | undefined;
+const load = () => (loaded ??= Promise.all(FAMILIES.flatMap((f) => [false, true].map(async (bold) => {
+  const face = new FontFace(`ig-${f}`, `url(${file(f, 'latin', bold)})`, { weight: bold ? '700' : '400' });
+  document.fonts.add(await face.load());
+}))));
+
+const W = 96, H = 32;
+/** `ink` squeezed into a fixed grid, so shapes compare whatever their size. */
+function grid(c: CanvasRenderingContext2D, draw: () => void) {
+  c.clearRect(0, 0, W, H); draw();
+  const d = c.getImageData(0, 0, W, H).data, out = new Float32Array(W * H);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] / 255;
+  return out;
+}
+
+const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 1;
+
+/** Sets `bold` on the words of `lines` and returns the page's family. `mask` is the page's ink. */
+export async function matchFaces(lines: OcrLinePx[], mask: Uint8Array, width: number): Promise<Family> {
+  await load();
+  const canvas = (w: number, h: number) => Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true })!;
+  const big = canvas(1200, 160), small = canvas(W, H);
+  const render = (text: string, family: Family, bold: boolean) => {
+    big.clearRect(0, 0, 1200, 160);
+    big.font = `${bold ? 700 : 400} 80px ig-${family}`;
+    big.fillText(text, 10, 110);
+    const m = big.measureText(text);
+    const x = 10 - m.actualBoundingBoxLeft, y = 110 - m.actualBoundingBoxAscent;
+    return grid(small, () => small.drawImage(big.canvas, x, y, Math.min(1190, m.actualBoundingBoxLeft + m.actualBoundingBoxRight), m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, 0, 0, W, H));
+  };
+  const original = (word: OcrWordPx) => {
+    const { x, y, w, h } = word.box;
+    const crop = canvas(Math.max(1, w), Math.max(1, h)), img = crop.createImageData(Math.max(1, w), Math.max(1, h));
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (mask[(y + j) * width + x + i]) {
+      img.data[(j * w + i) * 4 + 3] = 255;
+      x0 = Math.min(x0, i); y0 = Math.min(y0, j); x1 = Math.max(x1, i); y1 = Math.max(y1, j);
+    }
+    crop.putImageData(img, 0, 0);
+    return x1 > x0 && y1 > y0 ? grid(small, () => small.drawImage(crop.canvas, x0, y0, x1 - x0 + 1, y1 - y0 + 1, 0, 0, W, H)) : undefined;
+  };
+  const total = (a: Float32Array) => a.reduce((n, v) => n + v, 0);
+  const overlap = (a: Float32Array, b: Float32Array) => { let both = 0, any = 0; for (let i = 0; i < a.length; i++) { both += Math.min(a[i], b[i]); any += Math.max(a[i], b[i]); } return both / (any || 1); };
+
+  // shortcut: Latin letters only; other scripts are drawn in Noto Sans and never marked bold
+  const sample = lines.flatMap((l) => l.words).filter((w) => w.conf >= 60 && /^[\x20-\x7e]{2,}$/.test(w.text) && /[A-Za-z0-9]{2}/.test(w.text));
+  const seen = sample.flatMap((word) => { const ink = original(word); return ink ? [{ word, ink }] : []; });
+  const scores = FAMILIES.map((f) => seen.slice(0, 60).reduce((n, { word, ink }) => n + Math.max(overlap(ink, render(word.text, f, false)), overlap(ink, render(word.text, f, true))), 0));
+  const family = scores[1] > scores[0] ? 'tinos' : 'arimo';
+  // bold: more ink than the regular face would leave, allowing for how heavy this particular scan prints
+  const rated = seen.map(({ word, ink }) => {
+    const regular = render(word.text, family, false), bold = render(word.text, family, true);
+    return { word, over: total(ink) / (total(regular) || 1), step: total(bold) / (total(regular) || 1), shape: overlap(ink, bold) - overlap(ink, regular) };
+  });
+  const usual = median(rated.map((r) => r.over));
+  // large letters have enough pixels for their shape to decide; small ones are judged by weight alone
+  for (const r of rated) r.word.bold = r.word.box.h >= 44 ? r.shape > 0 : r.over > usual * (1 + 0.45 * (r.step - 1));
+  return family;
+}

@@ -1,0 +1,189 @@
+// Rebuild scanned pages as a clean PDF: OCR every page, then draw fills, pictures, ruled lines and typed words on
+// white (planning is in rebuild.ts). Browser only.
+import { LineCapStyle, PDFDocument, TextRenderingMode, popGraphicsState, pushGraphicsState, rgb, setCharacterSqueeze, setLineWidth, setStrokingColor, setTextRenderingMode, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
+import { siteFonts } from './compose.ts';
+import { hasKana, loadBank, splitFaces } from './composeFonts.ts';
+import { detectPage } from './edges.ts';
+import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
+import { pixels, toCanvas } from './pdf';
+import { ocrWorker, type SrcPage } from './raster';
+import { extendEdges, findFills, findRules, inkMask, planPage, separate, whitenPaper, type Box, type Fill, type OcrLinePx, type PagePlan, type Rgb } from './rebuild';
+import { faceBytes, matchFaces, type Family } from './rebuildFaces';
+import { warp, type Pt } from './warp.ts';
+import { woffToSfnt } from './woff.ts';
+
+const DPI = 200;
+const MAX_SIDE = 2600; // px; upscaling a large page only blurs it for the reader
+export type CleanPlan = PagePlan & { w: number; h: number; fills: Fill[] };
+type Bbox = { x0: number; y0: number; x1: number; y1: number };
+interface TLine { baseline: Bbox; bbox: Bbox; rowAttributes?: { row_height?: number; rowHeight?: number }; words: { text: string; confidence: number; bbox: Bbox }[] }
+
+/** A photo of a page: find its edges and flatten it. The page keeps its width in points and takes the new shape. */
+function flatten(src: Img): Img {
+  const { corners: c, found } = detectPage(src);
+  if (!found) return src;
+  const side = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const W = Math.round(Math.max(side(c[0], c[1]), side(c[3], c[2]))), H = Math.round(Math.max(side(c[0], c[3]), side(c[1], c[2])));
+  return { data: warp(src, c, W, H), width: W, height: H };
+}
+
+const toBlob = (c: HTMLCanvasElement, type: string, quality?: number) => new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Out of memory'))), type, quality));
+/** Decode Tesseract's data: URL without fetch (the CSP blocks data: connections). */
+const decode = (url: string) => createImageBitmap(new Blob([Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (ch) => ch.charCodeAt(0))], { type: 'image/png' }));
+
+function draw(bmp: ImageBitmap) {
+  const c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  c.getContext('2d')!.drawImage(bmp, 0, 0);
+  bmp.close();
+  return c;
+}
+
+export async function rebuildPdf(pages: SrcPage[], langs: string[], o: { photo?: boolean; onStatus?: (s: string) => void } = {}) {
+  const status = o.onStatus ?? (() => undefined);
+  status('Loading the text engine');
+  const fonts = await siteFonts();
+  const worker = await ocrWorker(undefined, langs);
+  // pass 1: clean and read every page. The cleaned page is kept as a PNG so long documents don't hold raw pixels.
+  const read: { png: Blob; flat: Blob; w: number; h: number; lines: OcrLinePx[]; fills: Fill[]; family: Family }[] = [];
+  try {
+    for (let i = 0; i < pages.length; i++) {
+      status(`Reading page ${i + 1} of ${pages.length}`);
+      const p = pages[i], rendered = await p.render(Math.min(DPI, (MAX_SIDE * 72) / Math.max(p.w, p.h)));
+      let img: Img = pixels(rendered);
+      rendered.width = rendered.height = 0;
+      if (o.photo) img = flatten(img);
+      const input = toCanvas(img);
+      // first only deskew (rotateAuto); the deskewed image comes back as imageColor
+      const turned = await worker.recognize(input, { rotateAuto: true }, { imageColor: true, text: false, blocks: false, hocr: false, tsv: false });
+      input.width = input.height = 0;
+      const canvas = draw(await decode(turned.data.imageColor!)), raw = pixels(canvas);
+      if (turned.data.rotateRadians) extendEdges(raw);
+      const fills = findFills(raw), clean = applyFilter(raw, { ...ORIGINAL, shadows: 1 });
+      whitenPaper(clean);
+      const flat = separate(raw, clean, fills);
+      canvas.getContext('2d')!.putImageData(new ImageData(clean.data as Uint8ClampedArray<ArrayBuffer>, clean.width, clean.height), 0, 0);
+      // then read the marks only, with ruled lines erased: Tesseract skips text in ruled tables
+      const bare = toCanvas(flat), erase = bare.getContext('2d')!;
+      erase.fillStyle = '#fff';
+      for (const r of findRules(inkMask(lumaPlane(flat), flat.width, flat.height), flat.width, flat.height, [])) {
+        const pad = r.t / 2 + 2;
+        erase.fillRect(r.x0 - (r.x0 === r.x1 ? pad : 0), r.y0 - (r.y0 === r.y1 ? pad : 0), r.x1 - r.x0 || 2 * pad, r.y1 - r.y0 || 2 * pad);
+      }
+      const { data } = await worker.recognize(bare, {}, { blocks: true });
+      bare.width = bare.height = 0;
+      const lines = ((data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((pa) => pa.lines)) as unknown as TLine[]).map((l) => ({
+        baseline: l.baseline,
+        rowHeight: l.rowAttributes?.row_height ?? l.rowAttributes?.rowHeight ?? l.bbox.y1 - l.bbox.y0,
+        words: l.words.map((w) => ({ text: w.text, conf: w.confidence, box: { x: w.bbox.x0, y: w.bbox.y0, w: w.bbox.x1 - w.bbox.x0, h: w.bbox.y1 - w.bbox.y0 } })),
+      }));
+      const family = await matchFaces(lines, inkMask(lumaPlane(flat), flat.width, flat.height), flat.width);
+      const marks = toCanvas(flat);
+      // the page width in points is kept (a flattened photo changes shape, so the height follows the pixels)
+      read.push({ png: await toBlob(canvas, 'image/png'), flat: await toBlob(marks, 'image/png'), w: p.w, h: (p.w * canvas.height) / canvas.width, lines, fills: fills.map(({ x, y, w, h, color }) => ({ x, y, w, h, color })), family });
+      canvas.width = canvas.height = marks.width = marks.height = 0;
+    }
+  } finally { await worker.terminate(); }
+
+  // pass 2: embed the fonts once, then plan and draw each page
+  const doc = await PDFDocument.create();
+  const words = read.flatMap((p) => p.lines.flatMap((l) => l.words.map((w) => ({ ...w, family: p.family }))));
+  const all = words.map((w) => w.text).join(' ');
+  const bank = await loadBank(doc, all, fonts.manifest, fonts.load); // also registers fontkit
+  const ja = hasKana(all);
+  // Arimo / Tinos are embedded whole, so any Latin letter typed later in Edit PDF is already there
+  const fontkit = (await import('@cantoo/fontkit')).default as unknown as { create(b: Uint8Array): { hasGlyphForCodePoint(c: number): boolean } };
+  const faces = new Map<string, { font: PDFFont; has: (c: number) => boolean }[]>();
+  for (const w of words) {
+    const key = `${w.family}-${w.bold ? 700 : 400}`;
+    if (faces.has(key)) continue;
+    const list: { font: PDFFont; has: (c: number) => boolean }[] = [];
+    for (const subset of ['latin', 'latin-ext'] as const) {
+      const bytes = await woffToSfnt(await faceBytes(w.family, subset, !!w.bold)), probe = fontkit.create(bytes);
+      const has = (c: number) => probe.hasGlyphForCodePoint(c);
+      const own = words.filter((o) => o.family === w.family && !!o.bold === !!w.bold).flatMap((o) => [...o.text].map((ch) => ch.codePointAt(0)!));
+      if (subset === 'latin' || own.some((c) => has(c) && !list[0].has(c))) list.push({ font: await doc.embedFont(bytes), has });
+    }
+    faces.set(key, list);
+  }
+
+  type Piece = { text: string; font: PDFFont; fallback: boolean };
+  /** Pieces of `text`, each in one font: the page's face where it has the letter, else the Noto bank. */
+  const split = (text: string, family: Family, bold: boolean) => {
+    const list = faces.get(`${family}-${bold ? 700 : 400}`) ?? faces.get(`${family}-400`) ?? [], out: Piece[] = [];
+    for (const ch of text) {
+      const face = list.find((f) => f.has(ch.codePointAt(0)!));
+      const font = face?.font ?? bank.split(ch)[0].font, last = out[out.length - 1];
+      if (last && last.font === font) last.text += ch; else out.push({ text: ch, font, fallback: !face });
+    }
+    return out;
+  };
+  const width = (parts: Piece[], size: number) => parts.reduce((n, p) => n + p.font.widthOfTextAtSize(p.text, size), 0);
+  const color = ([r, g, b]: Rgb) => rgb(r / 255, g / 255, b / 255);
+
+  /** `text` from x (points) with its baseline at y, fitted towards `boxW` wide (never past 80–120%). */
+  const type = (page: PDFPage, parts: Piece[], x: number, y: number, size: number, boxW: number, ink: Rgb, o: { bold?: boolean; hidden?: boolean } = {}) => {
+    let squeeze = Math.min(1.2, Math.max(0.8, boxW / width(parts, size) || 1));
+    if (Math.abs(squeeze - 1) < 0.008) squeeze = 1; // equal scaling lets the editor join neighbouring runs
+    page.pushOperators(pushGraphicsState(), setCharacterSqueeze(squeeze * 100));
+    if (o.hidden) page.pushOperators(setTextRenderingMode(TextRenderingMode.Invisible));
+    for (const part of parts) {
+      // only the Noto fallback has no bold face
+      const fake = o.bold && part.fallback;
+      if (fake) page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.FillAndOutline), setStrokingColor(color(ink)), setLineWidth(size * 0.028));
+      page.drawText(part.text, { x, y, size, font: part.font, color: color(ink) });
+      if (fake) page.pushOperators(popGraphicsState());
+      x += part.font.widthOfTextAtSize(part.text, size) * squeeze;
+    }
+    page.pushOperators(popGraphicsState());
+  };
+
+  const plans: CleanPlan[] = [];
+  for (let i = 0; i < read.length; i++) {
+    status(`Rebuilding page ${i + 1} of ${read.length}`);
+    await new Promise((r) => setTimeout(r)); // let the progress paint
+    const src = read[i], canvas = draw(await createImageBitmap(src.png)), img = pixels(canvas);
+    const marks = draw(await createImageBitmap(src.flat)), luma = lumaPlane(pixels(marks)), mask = inkMask(luma, img.width, img.height);
+    marks.width = marks.height = 0;
+    const hasGlyphs = (t: string) => splitFaces(fonts.manifest, t, ja).every((p) => p.file);
+    const unitWidth = (t: string, bold?: boolean) => (hasGlyphs(t) ? width(split(t, src.family, !!bold), 100) / 100 : 0);
+    const plan = planPage(src.lines, mask, img.data, img.width, img.height, hasGlyphs, unitWidth, inkMask(luma, img.width, img.height, 205));
+    plans.push({ ...plan, fills: src.fills, w: img.width, h: img.height });
+    const page = doc.addPage([src.w, src.h]), k = src.w / img.width;
+    for (const f of src.fills) page.drawRectangle({ x: f.x * k, y: src.h - (f.y + f.h) * k, width: f.w * k, height: f.h * k, color: color(f.color) });
+
+    const crop = async (from: HTMLCanvasElement, b: Box, filter = 'none') => {
+      const c = document.createElement('canvas');
+      c.width = b.w; c.height = b.h;
+      const cx = c.getContext('2d')!;
+      cx.filter = filter; cx.drawImage(from, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+      const jpg = await doc.embedJpg(new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.9)).arrayBuffer()));
+      c.width = c.height = 0;
+      page.drawImage(jpg, { x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k });
+    };
+    if (plan.figures.length) {
+      // words that will be typed are blanked out of the pictures, or they would show twice
+      const blank = document.createElement('canvas');
+      blank.width = img.width; blank.height = img.height;
+      const x = blank.getContext('2d')!;
+      x.drawImage(canvas, 0, 0);
+      for (const { box } of plan.words) {
+        // blank with the colour behind the word: the smallest fill holding its centre, else paper
+        const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+        const under = src.fills.findLast((f) => cx >= f.x && cx < f.x + f.w && cy >= f.y && cy < f.y + f.h);
+        x.fillStyle = under ? `rgb(${under.color})` : '#fff';
+        x.fillRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
+      }
+      for (const f of plan.figures) await crop(blank, f);
+      blank.width = blank.height = 0;
+    }
+    for (const p of plan.patches) await crop(canvas, p, 'brightness(0.92) contrast(1.6)'); // faint originals sit better beside typed text
+    canvas.width = canvas.height = 0;
+    for (const r of plan.rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt });
+    for (const w of plan.words) type(page, split(w.text, src.family, w.bold), w.box.x * k, src.h - w.baseY * k, w.size * k, w.box.w * k, w.color, { bold: w.bold });
+    // invisible (render mode 3), so Edit PDF leaves it alone but search and copy find it
+    for (const p of plan.patches) if (p.hidden) type(page, split(p.hidden, src.family, false), p.x * k, src.h - (p.y + p.h * 0.8) * k, p.h * 0.75 * k, p.w * k, [0, 0, 0], { hidden: true });
+  }
+  const sum = (f: (p: CleanPlan) => number) => plans.reduce((n, p) => n + f(p), 0);
+  return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => p.patches.length), figures: sum((p) => p.figures.length) } };
+}
