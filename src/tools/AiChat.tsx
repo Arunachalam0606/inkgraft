@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { Button, Dropzone, ErrorNote, FileChip, Thumb, inputCls } from '../components/ui';
 import { ScanLamp } from '../components/ScanLamp';
 import { useSinglePdf } from '../components/pages';
-import { buildIndex, buildPrompt, chunkPages, CITATION, extractCitations, highlight, hybridSearch, isGeneralQuestion, search, selectContext, SYSTEM_PROMPT, type Hit } from '../lib/aiRetrieve';
+import { buildIndex, buildPrompt, chunkPages, CITATION, extractCitations, highlight, hybridSearch, isGeneralQuestion, isOffTopic, search, selectContext, SYSTEM_PROMPT, type Hit } from '../lib/aiRetrieve';
 import { summarizeExtractive } from '../lib/aiSummarize';
 import { checkOutput, createChatModel, getLanguageModel, languageModelAvailability, type Availability, type LanguageModelSession } from '../lib/aiBrowser';
 import { BUDGET, chatMessages, chunkChars, mapReduceSummary } from '../lib/llm';
@@ -83,6 +83,7 @@ export default function AiChat() {
     const prev = turns.at(-1)?.question;
     // Meaning-based search: loads the embedding model on first use and embeds each passage once per PDF. Any failure falls back to BM25.
     let hits: Hit[] | undefined;
+    let offTopic = false;
     if (semantic) {
       try {
         setBusy(`Loading the meaning-based search model (one time, ~${EMBED_MODEL.mb} MB)`);
@@ -96,11 +97,12 @@ export default function AiChat() {
           vectors.current = { index, vecs };
         }
         const [qv] = await embed([prev && question.length < 25 ? `${prev} ${question}` : question], 'query');
-        hits = hybridSearch(index, question, qv, vectors.current.vecs, 4);
+        offTopic = isOffTopic(index, question, qv, vectors.current.vecs);
+        hits = offTopic ? [] : hybridSearch(index, question, qv, vectors.current.vecs, 4);
       } catch { /* BM25 below */ } finally { setBusy(undefined); }
     }
     hits ??= search(index, question, 4);
-    if (!hits.length && prev) hits = search(index, `${prev} ${question}`, 4);
+    if (!hits.length && prev && !offTopic) hits = search(index, `${prev} ${question}`, 4);
     const turn: Turn = { id: Date.now(), question, hits, engine: 'extractive', cited: [] };
     const finish = (t: Turn) => { setTurns((all) => [...all, t]); const pg = t.cited[0] ?? t.hits[0]?.passage.page; if (pg) setPreview(pg); };
     const withAnswer = (answer: string, e: Engine): Turn => {
@@ -111,7 +113,7 @@ export default function AiChat() {
     if (engine === 'extractive') {
       if (hits.length && !general) { finish(turn); return; }
       const key = summarizeExtractive(docText, 'short').sentences;
-      finish({ ...turn, hits: [], keySentences: key, note: general ? undefined : 'No passage uses those words, so here is what the document is about instead. A generative engine can answer questions phrased in other words.' });
+      finish({ ...turn, hits: [], keySentences: key, note: general ? undefined : offTopic ? 'Nothing in this PDF closely matches that question, so here is what the document is about instead.' : 'No passage uses those words, so here is what the document is about instead. Turn on meaning-based search or use a generative engine for questions phrased in other words.' });
       return;
     }
     const ctx = selectContext(index, question, hits, WHOLE_DOC_CHARS);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildIndex, buildPrompt, chunkPages, extractCitations, highlight, hybridSearch, search } from '../src/lib/aiRetrieve.ts';
+import { buildIndex, buildPrompt, chunkPages, extractCitations, highlight, hybridSearch, isOffTopic, search } from '../src/lib/aiRetrieve.ts';
 
 const pages = [
   { page: 1, text: 'Quarterly report. Revenue grew by twelve percent compared with last year. The growth came mostly from subscriptions.' },
@@ -84,4 +84,15 @@ test('hybridSearch fuses BM25 with embedding similarity and finds passages shari
   // a lexical hit and a semantic hit both survive; a far-off passage is cut by the similarity band
   const both = hybridSearch(idx, 'engineers', q, vecs, 4).map((h) => h.passage.page).sort();
   assert.deepEqual(both, [2, 3]);
+});
+
+test('isOffTopic needs no shared words and a low best similarity, and spares cross-script questions', () => {
+  const idx = buildIndex(chunkPages([{ page: 1, text: 'Revenue grew twelve percent.' }]));
+  const vecs = [[1, 0]];
+  const near = [0.9, Math.sqrt(1 - 0.81)];
+  const far = [0.8, 0.6];
+  assert.equal(isOffTopic(idx, 'price per sqft', far, vecs), true);
+  assert.equal(isOffTopic(idx, 'price per sqft', near, vecs), false);
+  assert.equal(isOffTopic(idx, 'revenue price', far, vecs), false); // shares a word
+  assert.equal(isOffTopic(idx, 'வருவாய் எவ்வளவு', far, vecs), false); // other script: scores run lower
 });
