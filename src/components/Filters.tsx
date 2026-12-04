@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { FILTERS, ORIGINAL, applyFilter, type FilterSet, type Img } from '../lib/filters';
 import { pixels, toCanvas } from '../lib/pdf';
+import { Checkbox, Slider } from './ui';
 import { loadPages, type SrcPage } from '../lib/raster';
 
 const THUMB = 132; // px width of a filter thumbnail
@@ -85,10 +86,10 @@ export function FilterPanel({ page, filters, cur, onChange }: { page?: Img; filt
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2.5" role="radiogroup" aria-label="Filter">
+      <div className="flex flex-wrap gap-2.5 p-0.5" role="radiogroup" aria-label="Filter">
         {FILTERS.map(({ id, label }, i) => (
           <button key={id} role="radio" aria-checked={f.id === id} onClick={() => set({ ...f, id })}
-            className={`w-[76px] shrink-0 overflow-hidden rounded-lg border-2 text-left transition-colors ${f.id === id ? 'border-accent' : 'border-transparent hover:border-line-strong'}`}>
+            className={`w-[76px] shrink-0 overflow-hidden rounded-lg border-2 text-left transition-colors ${f.id === id ? 'border-mint' : 'border-transparent hover:border-line-strong'}`}>
             <span className="grid aspect-[3/4] place-items-center overflow-hidden bg-surface-2">
               {thumbs ? <img src={thumbs[i]} alt="" className="size-full object-cover object-top" /> : <span className="size-3 animate-pulse rounded-full bg-line-strong" />}
             </span>
@@ -98,18 +99,12 @@ export function FilterPanel({ page, filters, cur, onChange }: { page?: Img; filt
       </div>
       <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
         {SLIDERS.map(({ key, label, min }) => (
-          <label key={key} className="block text-[13px] text-muted">
-            {label} · {Math.round(f[key] * 100)}
-            <input type="range" min={min} max={1} step={0.05} value={f[key]} onChange={(e) => set({ ...f, [key]: +e.target.value })} className="mt-1 w-full" />
-          </label>
+          <Slider key={key} label={label} value={f[key]} min={min} max={1} step={0.05} format={(v) => String(Math.round(v * 100))} onChange={(v) => set({ ...f, [key]: v })} />
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-4 text-[13px] text-muted">
         {filters.length > 1 && (
-          <label className="inline-flex items-center gap-2">
-            <input type="checkbox" checked={same} onChange={(e) => { setSame(e.target.checked); if (e.target.checked) onChange(filters.map(() => f)); }} />
-            Same filter on every page
-          </label>
+          <Checkbox checked={same} onChange={(v) => { setSame(v); if (v) onChange(filters.map(() => f)); }}>Same filter on every page</Checkbox>
         )}
         <button onClick={() => set({ ...ORIGINAL, id: f.id })} className="underline-offset-2 hover:text-fg hover:underline">Reset sliders</button>
       </div>

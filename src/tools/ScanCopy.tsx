@@ -1,7 +1,8 @@
 import { Dices } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { Button, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, inputCls } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, Field, FileChip, Group, Segmented, Slider, inputCls } from '../components/ui';
+import { ScanLamp } from '../components/ScanLamp';
 import { BeforeAfter, FilterPanel, useFilterPages } from '../components/Filters';
 import { applyFilter } from '../lib/filters';
 import { PRESETS, scanLook, type PresetId, type ScanLook } from '../lib/scanLook';
@@ -94,7 +95,7 @@ export function ScanCopy() {
       <FileChip file={files[0]} extra={`${files.length > 1 ? ` · +${files.length - 1} more` : ''} · ${pages.length} page${pages.length > 1 ? 's' : ''}`} onRemove={again} />
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
         <div className="space-y-5">
-          <BeforeAfter before={before} after={after} cur={cur} count={pages.length} onPage={setCur} />
+          {busy && status ? <ScanLamp after={after} look="scan" status={status} /> : <BeforeAfter before={before} after={after} cur={cur} count={pages.length} onPage={setCur} />}
           <section className="space-y-3 rounded-2xl border border-line bg-surface p-5">
             <h2 className="text-[14px] font-medium">Document filter</h2>
             <FilterPanel page={before} filters={filters} cur={cur} onChange={setFilters} />
@@ -109,26 +110,17 @@ export function ScanCopy() {
           </div>
           <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
             {EFFECTS.map(({ key, label, max = 1, unit }) => (
-              <label key={key} className="block text-[13px] text-muted">
-                {label} · {unit ? `${look[key].toFixed(1)}${unit}` : Math.round(look[key] * 100)}
-                <input type="range" min={0} max={max} step={max / 20} value={look[key]} onChange={(e) => tweak({ [key]: +e.target.value })} className="mt-1 w-full" />
-              </label>
+              <Slider key={key} label={label} value={look[key]} min={0} max={max} step={max / 20} format={(v) => (unit ? `${v.toFixed(1)}${unit}` : String(Math.round(v * 100)))} onChange={(v) => tweak({ [key]: v })} />
             ))}
-            <label className={`block text-[13px] text-muted ${look.mode === 'bw' ? 'opacity-40' : ''}`}>
-              JPEG quality · {Math.round(quality * 100)}
-              <input type="range" min={0.4} max={0.95} step={0.05} value={quality} disabled={look.mode === 'bw'} onChange={(e) => { setQuality(+e.target.value); setPreset('custom'); }} className="mt-1 w-full" />
-            </label>
+            <Slider label="JPEG quality" value={quality} min={0.4} max={0.95} step={0.05} format={(v) => String(Math.round(v * 100))} disabled={look.mode === 'bw'} onChange={(v) => { setQuality(v); setPreset('custom'); }} />
           </div>
           <div className="flex items-end gap-2">
             <div className="w-32"><Field label="Seed"><input type="number" min={0} value={seed} onChange={(e) => setSeed(Math.max(0, Math.floor(+e.target.value) || 0))} className={inputCls} /></Field></div>
             <Button variant="ghost" onClick={() => setSeed(Math.floor(Math.random() * 1e6))}><Dices className="size-4" />Shuffle</Button>
           </div>
           <p className="rounded-xl bg-surface-2 p-3 text-[12.5px] text-muted">The copy is image-only, like a real scan: its text can’t be selected or searched. Tick below to add an invisible text layer (OCR, English, slower).</p>
-          <label className="flex items-center gap-2 text-[13px]">
-            <input type="checkbox" checked={ocr} onChange={(e) => setOcr(e.target.checked)} />Keep searchable text
-          </label>
+          <Checkbox checked={ocr} onChange={setOcr}>Keep searchable text</Checkbox>
           <Button busy={busy} onClick={run} className="w-full">Make scanned copy · {pages.length} page{pages.length > 1 ? 's' : ''}</Button>
-          {status && <p aria-live="polite" className="text-[12px] text-muted">{status}</p>}
           <ErrorNote error={error} />
         </div>
       </div>
