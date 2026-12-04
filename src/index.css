@@ -133,7 +133,7 @@
   --warning: #f2c46b;
   --danger: #ff8a80;
   --t-pdf: #2a1513;
-  --t-doc: #121c2e;
+  --t-doc: #14211f;
   --t-xls: #10241a;
   --t-ppt: #2a1a10;
   --soft: 0 1px 2px #0000004d, 0 24px 48px -24px #000000aa;
@@ -243,3 +243,7 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:focus-visible { 
   .ig-reveal { clip-path: none; }
   .ig-lamp { display: none; }
 }
+
+/* full-screen editor: no app header or tab bar, and no entrance transform that would trap position: fixed */
+[data-editor-full] header.sticky, [data-editor-full] nav[aria-label='Primary'], [data-editor-full] main > footer { display: none; }
+[data-editor-full] .ig-enter { animation: none; }

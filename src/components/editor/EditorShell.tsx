@@ -1,5 +1,5 @@
-import { ArrowDown, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { ArrowDown, Maximize2, Minimize2, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../ui';
 import { Sheet, useCompact, type Detent } from '../Sheet';
 
@@ -23,8 +23,21 @@ export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, expo
   const compact = useCompact();
   const [own, setOwn] = useState<Detent>('peek');
   const detent = controlled ?? own, setDetent = onDetent ?? setOwn;
+  // phones start full screen. The CSS overlay works everywhere; the browser's own full screen needs a tap and iOS lacks it.
+  const [full, setFull] = useState(() => matchMedia('(max-width: 767px)').matches);
+  const toggleFull = () => {
+    if (!full) void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    else if (document.fullscreenElement) void document.exitFullscreen();
+    setFull(!full);
+  };
+  useEffect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); }, []);
+  // index.css hides the app's own bars while the editor fills the screen
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-editor-full', full);
+    return () => document.documentElement.removeAttribute('data-editor-full');
+  }, [full]);
   return (
-    <div className="flex h-[calc(100dvh-var(--chrome,0px))] min-h-[520px] flex-col overflow-hidden max-md:h-auto max-md:min-h-0 max-md:flex-1 rounded-[20px] bg-surface">
+    <div className={`flex flex-col overflow-hidden bg-surface ${full ? 'fixed inset-0 z-40 pt-[var(--safe-t)] pb-[var(--safe-b)]' : 'h-[calc(100dvh-var(--chrome,0px))] min-h-[520px] rounded-[20px] max-md:h-auto max-md:min-h-0 max-md:flex-1'}`}>
       <div className="flex h-12 shrink-0 items-center gap-2 px-3 shadow-[0_1px_0_var(--line)]">
         <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 gap-1 overflow-x-auto no-scrollbar">
           {tabs.map((t) => (
@@ -35,6 +48,10 @@ export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, expo
           ))}
         </div>
         {status && <span className="hidden font-mono text-[12px] text-muted sm:inline">{status}</span>}
+        <button type="button" onClick={toggleFull} aria-pressed={full} aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen' : 'Full screen'}
+          className="grid size-9 shrink-0 place-items-center rounded-full text-muted active:bg-surface-2 hover:text-fg pointer-coarse:size-11">
+          {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+        </button>
         <Button size="sm" busy={exportBusy} disabled={exportDisabled} onClick={onExport} icon={<ArrowDown />}>{exportLabel}</Button>
       </div>
       <div className="flex min-h-0 flex-1">

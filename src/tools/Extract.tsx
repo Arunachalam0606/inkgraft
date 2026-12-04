@@ -7,6 +7,7 @@ import { Button, Dropzone, ErrorNote, FileChip, Group, Segmented, Select } from 
 import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, readBytes } from '../lib/pdf';
 import { md5 } from '../lib/md5';
+import { toLogical } from '../lib/script';
 
 /** Page text in reading order: pdf.js items joined, with line breaks where the baseline moves. */
 export async function pageText(doc: PDFDocumentProxy, n: number) {
@@ -18,7 +19,7 @@ export async function pageText(doc: PDFDocumentProxy, n: number) {
     out += it.str + (it.hasEOL ? '\n' : '');
     lastY = y;
   }
-  return out.replace(/[ \t]+\n/g, '\n').trim();
+  return toLogical(out.replace(/[ \t]+\n/g, '\n').trim());
 }
 
 // ---------- Extract text ----------

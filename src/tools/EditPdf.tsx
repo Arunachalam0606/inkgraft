@@ -59,9 +59,9 @@ export function EditPdf() {
     <section className={mode === 'in-place' ? 'max-md:flex max-md:h-full max-md:flex-col' : undefined}>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={handleReset} />
 
-      <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 md:flex-row md:items-center md:justify-between">
+      <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-2 md:p-4 md:flex-row md:items-center md:justify-between">
         <div className="space-y-1">
-          <span className="block text-[12px] font-medium tracking-wide text-muted uppercase">Editing Mode</span>
+          <span className="block text-[12px] font-medium tracking-wide text-muted uppercase max-md:sr-only">Editing Mode</span>
 
           <p className={`max-w-[660px] text-[13px] leading-relaxed text-muted ${mode === 'in-place' ? 'max-md:hidden' : ''}`}>{modeDescription}</p>
         </div>

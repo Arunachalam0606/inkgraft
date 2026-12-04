@@ -3,8 +3,9 @@ import { useMemo, useState } from 'react';
 import { CATEGORIES, TOOLS, toolById, type CategoryId, type Tool } from '../lib/registry';
 import { FAMILY_TINT } from '../lib/families';
 import { openTool } from '../components/CommandPalette';
-import { Button, FileIcon, type FileKind } from '../components/ui';
+import { FileIcon, type FileKind } from '../components/ui';
 import { ToolRow } from '../components/ToolRow';
+import GraftFigure from '../figure/GraftFigure';
 
 interface TileSpec { title: string; desc: string; ids: string[]; cat?: CategoryId; tone?: 'pine' | 'mint'; wide?: boolean; flow?: [FileKind[], FileKind[]] }
 
@@ -20,26 +21,46 @@ const TILES: TileSpec[] = [
   { title: 'Security', desc: 'Protect, unlock, auto-redact and check redactions.', cat: 'security', ids: ['encrypt', 'unlock', 'auto-redact', 'fingerprint'] },
 ];
 
+// the three things other PDF sites don't do on your own device
+const FEATURES = [
+  { id: 'edit-pdf', title: 'Edit the real text', body: 'Click a line and type, in the document’s own font.' },
+  { id: 'scan-editor', title: 'Edit a scanned page', body: 'New letters are cut from the scan itself.' },
+  { id: 'ai-chat', title: 'Ask your PDF', body: 'Answers, summaries and translation from an on-device model.' },
+];
+
 function Hero() {
   const ready = TOOLS.filter((t) => t.ready).length;
-  const edit = toolById('edit-pdf');
   return (
-    <section className="rounded-b-[28px] bg-pine px-6 pt-12 pb-14 text-on-pine sm:px-10 lg:pt-20 lg:pb-20">
-      <div className="mx-auto grid max-w-[1200px] gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)] lg:items-end lg:gap-14">
-        <h1 data-large-title className="text-[clamp(2.4rem,5.6vw,4.6rem)] leading-[1.02] font-medium tracking-[-0.045em]">PDF tools that never upload your files.</h1>
-        <div>
-          <p className="max-w-[46ch] text-[17px] leading-relaxed text-on-pine-muted">
-            Edit the real text of a PDF in its own font, convert to Word, Excel or PowerPoint, scan, sign and redact. Every tool runs inside your browser.
-          </p>
-          <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12.5px] text-on-pine-muted">
-            {['0 bytes uploaded', `${ready} tools`, 'Works offline'].map((f) => (
-              <li key={f} className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-mint" />{f}</li>
-            ))}
-          </ul>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Button variant="mint" icon={<ArrowUpRight className="size-3.5" />} onClick={() => edit && openTool(edit)}>Open a PDF</Button>
-            <a href="#tools" className="inline-flex h-11 items-center rounded-full px-5 text-[15px] font-medium text-on-pine shadow-[inset_0_0_0_1px_#ffffff33] transition-colors hover:bg-white/10 active:scale-[0.97] active:bg-white/10">See all tools</a>
+    <section className="rounded-b-[28px] bg-pine px-6 pt-10 pb-10 text-on-pine sm:px-10 lg:pt-16">
+      <div className="mx-auto max-w-[1200px]">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-8 lg:grid-cols-2 lg:gap-12">
+          <div>
+            <h1 data-large-title className="text-[clamp(2.3rem,4.6vw,4rem)] leading-[1.03] font-medium tracking-[-0.045em]">Edit PDFs and scans. Nothing is uploaded.</h1>
+            <p className="mt-5 max-w-[46ch] text-[17px] leading-relaxed text-on-pine-muted">
+              Change real text, fix a scanned page in its own typeface, and ask a model on your device. Plus convert, sign and redact.
+            </p>
+            <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12.5px] text-on-pine-muted">
+              {['0 bytes uploaded', `${ready} tools`, 'Works offline'].map((f) => (
+                <li key={f} className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-mint" />{f}</li>
+              ))}
+            </ul>
+            <a href="#tools" className="mt-7 inline-flex h-11 items-center rounded-full px-5 text-[15px] font-medium shadow-[inset_0_0_0_1px_#ffffff33] transition-colors hover:bg-white/10 active:scale-[0.97] active:bg-white/10">See all tools</a>
           </div>
+          <GraftFigure />
+        </div>
+        <div className="mt-8 grid gap-3 md:grid-cols-3">
+          {FEATURES.map((f) => {
+            const tool = toolById(f.id);
+            return tool && (
+              <button key={f.id} onClick={() => openTool(tool)} className="flex items-start justify-between gap-3 rounded-[20px] bg-white/[0.07] p-5 text-left transition-[background-color,transform] duration-150 hover:bg-white/[0.12] active:scale-[0.98]">
+                <span>
+                  <span className="block text-[19px] font-medium tracking-[-0.02em]">{f.title}</span>
+                  <span className="mt-1 block text-[14px] leading-snug text-on-pine-muted">{f.body}</span>
+                </span>
+                <ArrowUpRight className="mt-1 size-4 shrink-0 text-mint" />
+              </button>
+            );
+          })}
         </div>
       </div>
     </section>

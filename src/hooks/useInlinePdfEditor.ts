@@ -294,7 +294,8 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
         width: item.width * k, size: item.size * k, ascent: item.ascent * k, descent: item.descent * k,
         color: edit?.color ?? item.color, opacity: edit?.opacity ?? item.opacity, letterSpacing: edit?.letterSpacing ?? item.charSpacing,
         bold: !!edit?.bold || item.bold, italic: !!edit?.italic || item.italic,
-        cssFamily: loaded ? `"${loaded}", ${generic}` : generic,
+        // pdf.js's converted subset has no reliable Unicode cmap beyond Latin: type those scripts in a real font
+        cssFamily: /[^\u0000-\u024F\u2000-\u22FF]/.test(text) ? `system-ui, 'Noto Sans', ${generic}` : loaded ? `"${loaded}", ${generic}` : generic,
         selected: selection.runs.includes(item.id),
         missing: text !== item.text ? missingGlyphs(analysis, item.id, text) : [],
         tier: tiers[item.id]?.tier, tierLabel: tiers[item.id]?.label,

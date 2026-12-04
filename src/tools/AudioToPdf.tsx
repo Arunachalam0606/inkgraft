@@ -107,7 +107,7 @@ export default function AudioToPdf() {
 
   if (!file) return (
     <>
-      <Dropzone onFiles={([f]) => void open(f)} accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm,.flac" label="Drop an audio file here or click to choose" hint="MP3, M4A, WAV, OGG, WebM — anything this browser can play. Stays on this device." />
+      <Dropzone onFiles={([f]) => void open(f)} accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm,.flac" hint="MP3, M4A, WAV, OGG, WebM — anything this browser can play. Stays on this device." />
       <ErrorNote error={error} />
     </>
   );

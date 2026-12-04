@@ -1,0 +1,23 @@
+/* Retint the anatomy kit to inkgraft's cool palette (dark only); light theme keeps the kit's own paper tones. */
+.graft.iso { margin: 0; --graft-paper: #ffffff; --graft-paper-side: #e2e1dc; --graft-print: #6d717a; }
+.graft.iso {
+  --anatomy-paper: #0f3a2a; --anatomy-face: #14452f; --anatomy-top: #164a35;
+  --anatomy-shade-0: #072418; --anatomy-shade-1: #092a1d; --anatomy-shade-2: #0c3123; --anatomy-shade-3: #103b2a;
+  --anatomy-lit-top: #1f5c43; --anatomy-lit-shade: #184a36;
+  --anatomy-hi: #eef6f1; --anatomy-mid: #8fb3a1; --anatomy-lo: #4f7a67; --anatomy-faint: #2f5847; --anatomy-lit: #a1ffcb;
+  --anatomy-halo: #03130c; --anatomy-dot: #eef6f1;
+}
+/* the scanned page is the subject: real paper, dark print */
+.graft-paper > .iso-top, .graft-paper > .iso-fill { fill: var(--graft-paper); }
+.graft-paper > .iso-shade { fill: var(--graft-paper-side); }
+.graft-print .iso-line { stroke: var(--graft-print); }
+.graft-print .iso-face-text { fill: var(--graft-print); }
+.graft-stage { cursor: pointer; border-radius: 20px; outline-offset: 4px; }
+.graft-stage svg { overflow: visible; }
+.graft-wipe { fill: var(--graft-paper); }
+.graft-bar {
+  display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding: 0 6px;
+  font: 500 11.5px/1.4 var(--anatomy-mono); color: #ffffff80; white-space: nowrap;
+}
+.graft-readout { color: #ffffffb3; text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.graft { min-width: 0; }
