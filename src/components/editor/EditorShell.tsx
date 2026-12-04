@@ -11,15 +11,18 @@ export interface EditorTab { id: string; name: string }
  * a bottom Sheet that rests at a peek showing `inspectorTitle`. Everything is passed in, so the editing logic
  * stays with the caller.
  */
-export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, exportLabel = 'Export PDF', exportBusy, status, rail, canvas, toolbar, inspector, inspectorTitle = 'Properties' }: {
+export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, exportLabel = 'Export PDF', exportBusy, exportDisabled, status, rail, canvas, toolbar, inspector, inspectorTitle = 'Properties', detent: controlled, onDetent }: {
   tabs: EditorTab[]; activeTab: string; onTab: (id: string) => void; onCloseTab?: (id: string) => void;
-  onExport: () => void; exportLabel?: string; exportBusy?: boolean;
+  onExport: () => void; exportLabel?: string; exportBusy?: boolean; exportDisabled?: boolean;
   /** Mono note on the right of the top bar, e.g. "Edited · not uploaded". */
   status?: ReactNode;
   rail?: ReactNode; canvas: ReactNode; toolbar?: ReactNode; inspector?: ReactNode; inspectorTitle?: string;
+  /** Controlled sheet position on phones; without it the shell keeps its own. */
+  detent?: Detent; onDetent?: (d: Detent) => void;
 }) {
   const compact = useCompact();
-  const [detent, setDetent] = useState<Detent>('peek');
+  const [own, setOwn] = useState<Detent>('peek');
+  const detent = controlled ?? own, setDetent = onDetent ?? setOwn;
   return (
     <div className="flex h-[calc(100dvh-var(--chrome,0px))] min-h-[520px] flex-col overflow-hidden rounded-[20px] bg-surface">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3 shadow-[0_1px_0_var(--line)]">
@@ -32,7 +35,7 @@ export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, expo
           ))}
         </div>
         {status && <span className="hidden font-mono text-[12px] text-muted sm:inline">{status}</span>}
-        <Button size="sm" busy={exportBusy} onClick={onExport} icon={<ArrowDown />}>{exportLabel}</Button>
+        <Button size="sm" busy={exportBusy} disabled={exportDisabled} onClick={onExport} icon={<ArrowDown />}>{exportLabel}</Button>
       </div>
       <div className="flex min-h-0 flex-1">
         {rail && !compact && <aside aria-label="Pages" className="w-[132px] shrink-0 overflow-y-auto p-3 shadow-[1px_0_0_var(--line)] no-scrollbar">{rail}</aside>}
