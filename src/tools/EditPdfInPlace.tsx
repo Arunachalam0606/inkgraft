@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent
 import { motion } from 'motion/react';
 import {
   AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, DownloadIcon, EraserIcon, HighlighterIcon, ImagePlusIcon,
-  ItalicIcon, MousePointer2Icon, Redo2Icon, RotateCcwIcon, SignatureIcon, StrikethroughIcon, Trash2Icon, TypeIcon,
+  ItalicIcon, MousePointer2Icon, ScanTextIcon, Redo2Icon, RotateCcwIcon, SignatureIcon, StrikethroughIcon, Trash2Icon, TypeIcon,
   UnderlineIcon, Undo2Icon,
 } from 'lucide-react';
 
@@ -41,6 +41,20 @@ const pillCls = (on: boolean) =>
     on ? 'border-accent bg-accent/15 text-fg' : 'border-line text-muted hover:text-fg'
   }`;
 
+
+// ---------- Scan Editor hand-off ----------
+
+/** For text that isn't real text (scans, Type3/bitmap glyphs): open the Scan Editor, which clones glyphs from the rendered page. */
+function openInScanEditor(pdf: LoadedPdf) {
+  const w = window.open('/editor/?from=edit-pdf');
+  if (!w) return;
+  const onMessage = (e: MessageEvent) => {
+    if (e.origin !== location.origin || e.source !== w || e.data?.type !== 'inkgraft:ready') return;
+    window.removeEventListener('message', onMessage);
+    w.postMessage({ type: 'inkgraft:file', name: pdf.file.name, bytes: pdf.bytes }, location.origin);
+  };
+  window.addEventListener('message', onMessage);
+}
 
 // ---------- Editor ----------
 
@@ -86,6 +100,9 @@ export function InPlaceEditor({
         <button type="button" onClick={() => ed.setSigOpen(true)} className={pillCls(false)}>
           <SignatureIcon className="size-3.5" /> Signature
         </button>
+        <button type="button" onClick={() => openInScanEditor(pdf)} title="For scanned or picture-only text: opens this PDF in the Scan Editor" className={pillCls(false)}>
+          <ScanTextIcon className="size-3.5" /> Open in Scan Editor
+        </button>
 
         <span className="ml-auto flex items-center gap-1.5">
           <button type="button" aria-label="Undo" disabled={!ed.canUndo} onClick={ed.undo} className={pillCls(false)}><Undo2Icon className="size-3.5" /></button>
@@ -99,7 +116,7 @@ export function InPlaceEditor({
 
       {ed.runs.length === 0 && !ed.loadingPage && (
         <p className="mt-3 text-[13px] text-amber-400">
-          No editable text was found on page {ed.page} (it may be a scan or drawn as pictures). You can still add text, signatures, images, covers and highlights.
+          No editable text was found on page {ed.page} (it may be a scan or drawn as pictures). You can still add text, signatures, images, covers and highlights, or use Open in Scan Editor to rewrite it from the picture.
         </p>
       )}
       {ed.unsupportedOverlay.length > 0 && (
