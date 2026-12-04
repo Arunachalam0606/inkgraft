@@ -12,12 +12,14 @@ import { EditorShell } from '../components/editor/EditorShell';
 import { InspectorInput, InspectorNote, InspectorRow, InspectorSection } from '../components/editor/Inspector';
 import { PageRail } from '../components/editor/PageRail';
 import { ToolBar, type EditorTool } from '../components/editor/ToolBar';
+import { TransformBox } from '../components/TransformBox';
 import { useEditorShortcuts } from '../components/editor/useEditorShortcuts';
 import type { LoadedPdf } from '../components/pages';
 import { Button, Checkbox, Segmented } from '../components/ui';
 import { useInlinePdfEditor, type InlinePdfEditor, type InspectorPatch, type OverlayElement, type RunView } from '../hooks/useInlinePdfEditor';
 import type { FontFamilyKind } from '../lib/pdfEdit';
 import { svgPath } from '../lib/glyphEngine';
+import { rotate } from '../lib/transform';
 import { OPEN_FONTS, fontFileNames, fontUrl, type OpenFont } from '../lib/openFonts';
 import { OverlayItemBox } from './OverlayItemBox';
 import { SignatureModal } from './SignatureModal';
@@ -230,7 +232,6 @@ export function InPlaceEditor({
                     overlay={o}
                     scalePxPerPt={ed.scale}
                     selected={ed.selection.overlays.includes(o.id)}
-                    containerRef={ed.boxRef}
                     onDragStart={ed.remember}
                     onSelect={() => ed.selectOverlay(o.id)}
                     onChange={(p) => ed.updateOverlay(o.id, p)}
@@ -250,37 +251,37 @@ export function InPlaceEditor({
 
 // ---------- Canvas ----------
 
-const runStyle = (ed: InlinePdfEditor, run: RunView) => ({
-  left: run.x * ed.scale,
-  top: (run.y - run.ascent) * ed.scale,
-  width: run.width * ed.scale,
-  height: (run.ascent - run.descent) * ed.scale,
-  transform: `rotate(${run.angle}deg)`,
-  transformOrigin: `0 ${run.ascent * ed.scale}px`,
-});
+/** A selected run's box about its centre: the PDF can move and scale a line, not rotate or stretch it. */
+function runFrame(ed: InlinePdfEditor, run: RunView) {
+  const width = run.width * ed.scale, height = (run.ascent - run.descent) * ed.scale;
+  const c = rotate(width / 2, (-(run.ascent + run.descent) / 2) * ed.scale, run.angle);
+  return { left: run.x * ed.scale + c.x - width / 2, top: run.y * ed.scale + c.y - height / 2, width, height };
+}
 
 function RunBox({ ed, run }: { ed: InlinePdfEditor; run: RunView }) {
+  const drag = useRef<ReturnType<InlinePdfEditor['startRunTransform']>>(undefined);
   const badge = run.tier && run.tier !== 'native' ? run.tierLabel ?? run.tier : undefined;
   return (
-    <div
+    <TransformBox
+      selected={run.selected}
+      rot={run.angle}
+      uniform
+      edges
       role="button"
+      tabIndex={undefined}
+      onKeyDown={() => undefined}
       data-run={run.id}
       aria-label={`Text: ${run.text}`}
       onPointerDown={(e) => e.button === 0 && ed.runPointerDown(e, run.id)}
-      style={{ ...runStyle(ed, run), touchAction: run.selected ? 'none' : undefined }}
-      className={`absolute cursor-text ${run.selected ? 'outline-1 outline-accent' : 'hover:outline-1 hover:outline-accent/50'}`}
+      onStart={() => { drag.current = ed.startRunTransform(run.id); }}
+      onChange={(box, info) => drag.current?.(box, info)}
+      style={{ ...runFrame(ed, run), touchAction: run.selected ? 'none' : undefined }}
+      className={`cursor-text ${run.selected ? '' : 'hover:outline-1 hover:outline-accent/50'}`}
     >
       {badge && (
         <span className="pointer-events-none absolute -top-4 left-0 rounded bg-mint px-1 text-[10px] whitespace-nowrap text-mint-ink">{badge}</span>
       )}
-      {run.selected && (
-        <span
-          aria-hidden
-          onPointerDown={(e) => ed.handlePointerDown(e, run.id)}
-          className="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-sm border-2 border-white bg-mint"
-        />
-      )}
-    </div>
+    </TransformBox>
   );
 }
 
@@ -475,8 +476,8 @@ function OverlayInspector(props: {
     <button type="button" aria-label={label} title={label} aria-pressed={!!overlay[key]} onClick={() => onUpdate({ [key]: !overlay[key] })} className={`${rowBtn(!!overlay[key])} flex-1`}>{icon}</button>
   );
   const imageHint = overlay.isSignature
-    ? 'Signature. Drag to place, corner handle to resize.'
-    : 'Image. Drag to place, corner handle to resize.';
+    ? 'Signature. Drag to place, handles to stretch (Shift keeps the proportions), knob to rotate.'
+    : 'Image. Drag to place, handles to stretch (Shift keeps the proportions), knob to rotate.';
 
   return (
     <>

@@ -6,6 +6,7 @@ import { inline, type Style } from './compose.ts';
 import { load, unsupportedChars } from './ops.ts';
 import { applyEditsWithFonts, type FallbackOptions } from './fontFallback.ts';
 import { applyTextEdits, type EditOutcome, type ItemEdit } from './pdfTextEdit.ts';
+import { pdfPlacement, rotate } from './transform.ts';
 
 export type FontFamilyKind = 'sans-serif' | 'serif' | 'monospace';
 
@@ -41,6 +42,8 @@ export interface InPlaceOverlay {
   fy: number;
   fw: number;
   fh: number;
+  /** degrees clockwise on screen, about the box centre */
+  rot?: number;
   text?: string;
   size?: number;
   color?: [number, number, number];
@@ -383,36 +386,22 @@ export async function applyInPlaceEdits(
     if (!targetPage) return;
 
     const vp = await getViewport(overlay.page);
-    const [ax, ay] = vp.convertToPdfPoint(overlay.fx * vp.width, overlay.fy * vp.height);
-    const [bx, by] = vp.convertToPdfPoint((overlay.fx + overlay.fw) * vp.width, (overlay.fy + overlay.fh) * vp.height);
-    const rectX = Math.min(ax, bx);
-    const rectY = Math.min(ay, by);
-    const rectW = Math.abs(bx - ax);
-    const rectH = Math.abs(by - ay);
+    const w = overlay.fw * vp.width;
+    const h = overlay.fh * vp.height;
+    const box = { cx: overlay.fx * vp.width + w / 2, cy: overlay.fy * vp.height + h / 2, w, h, rot: overlay.rot ?? 0 };
+    const at = pdfPlacement(vp, box);
+    const place = { x: at.x, y: at.y, width: at.w, height: at.h, rotate: degrees(at.rot) };
     const colorTuple = overlay.color ?? [0.08, 0.09, 0.11];
     const color = rgb(colorTuple[0], colorTuple[1], colorTuple[2]);
 
     if (overlay.kind === 'rect') {
-      targetPage.drawRectangle({
-        x: rectX,
-        y: rectY,
-        width: rectW,
-        height: rectH,
-        color,
-        opacity: overlay.opacity ?? 1,
-      });
+      targetPage.drawRectangle({ ...place, color, opacity: overlay.opacity ?? 1 });
       return;
     }
 
     if (overlay.kind === 'image' && overlay.png) {
       const embedded = await doc.embedPng(overlay.png);
-      targetPage.drawImage(embedded, {
-        x: rectX,
-        y: rectY,
-        width: rectW,
-        height: rectH,
-        opacity: overlay.opacity ?? 1,
-      });
+      targetPage.drawImage(embedded, { ...place, opacity: overlay.opacity ?? 1 });
       return;
     }
 
@@ -420,23 +409,14 @@ export async function applyInPlaceEdits(
       const size = overlay.size ?? 14;
       const font = await resolveFont(overlay.fontFamily ?? 'sans-serif', Boolean(overlay.bold), Boolean(overlay.italic));
       const lineHeight = size * 1.2;
-      const startVx = overlay.fx * vp.width;
-      const startVyBase = overlay.fy * vp.height + size * 0.9;
-      const rotation = vp.rotation ? degrees(vp.rotation) : undefined;
-
       sanitizeWinAnsi(overlay.text)
         .split('\n')
         .forEach((line, lineIndex) => {
           if (!line) return;
-          const [px, py] = vp.convertToPdfPoint(startVx, startVyBase + lineIndex * lineHeight);
-          targetPage.drawText(line, {
-            x: px,
-            y: py,
-            size,
-            font,
-            color,
-            rotate: rotation,
-          });
+          // the baseline's left end relative to the box centre, turned with the box
+          const p = rotate(-box.w / 2, -box.h / 2 + size * 0.9 + lineIndex * lineHeight, box.rot);
+          const [px, py] = vp.convertToPdfPoint(box.cx + p.x, box.cy + p.y);
+          targetPage.drawText(line, { x: px, y: py, size, font, color, rotate: degrees(at.rot) });
         });
     }
   }, Promise.resolve());
