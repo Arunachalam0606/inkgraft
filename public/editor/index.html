@@ -9,47 +9,50 @@
 <script src="/vendor/jspdf/jspdf.umd.min.js"></script>
 <script src="textops.js"></script>
 <style>
+  @font-face { font-family: 'Host Grotesk'; src: url(/vendor/fonts/host-grotesk-latin.woff2) format('woff2'); font-weight: 300 800; font-display: swap; }
+  /* same tokens as src/index.css */
   :root {
-    --bg: #e3e6eb; --panel: #f7f8fa; --line: #d5dae1; --ink: #1b1e24; --muted: #5d6573;
-    --accent: #2c55d6; --accent-ink: #fff; --hit: rgba(255, 196, 0, .38); --sel: rgba(44, 85, 214, .22);
-    --radius: 10px; --surface: #fff; --drop: rgba(255,255,255,.55);
+    --bg: #ececec; --panel: #ffffff; --line: #e0e9e4; --line-2: #c9d6cf; --ink: #0d1f17; --muted: #55665e;
+    --accent: #0b8a55; --action: #0d1f17; --action-ink: #ffffff; --hit: rgba(255, 196, 0, .38); --sel: rgba(11, 138, 85, .2);
+    --wash: rgba(11, 138, 85, .38); --surface: #ffffff; --drop: #ffffff;
   }
   /* follows the theme chosen on the inkgraft dashboard (set by app.js from localStorage) */
   :root[data-theme='dark'] {
     color-scheme: dark;
-    --bg: #07080a; --panel: #0d0f13; --line: rgba(255,255,255,.1); --ink: #eef1f6; --muted: #8f97a6;
-    --accent: #7c93ff; --accent-ink: #07080a; --sel: rgba(124,147,255,.25); --surface: #14171d; --drop: rgba(255,255,255,.03);
+    --bg: #08110d; --panel: #101c17; --line: #1f3029; --line-2: #2c4138; --ink: #eef6f1; --muted: #93a69c;
+    --accent: #a1ffcb; --action: #a1ffcb; --action-ink: #0d1f17; --sel: rgba(161, 255, 203, .24); --surface: #16241e; --drop: #101c17;
   }
-  :root[data-theme='dark'] .brand i { border-color: var(--ink); }
-  :root[data-theme='dark'] .status { color: #07080a; }
+  :root[data-theme='dark'] .status { color: #0d1f17; }
   a.brand { color: inherit; text-decoration: none; }
   a.brand:hover .back { opacity: 1; }
+  .brand svg { height: 20px; width: auto; }
   .back { opacity: .55; font-weight: 400; transition: opacity .2s; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
-  body { background: var(--bg); color: var(--ink); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.45 'Host Grotesk', system-ui, sans-serif; }
   button, input, select { font: inherit; color: inherit; }
   .app { display: grid; grid-template-rows: 56px 1fr; grid-template-columns: 330px 1fr; height: 100vh; }
   header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; letter-spacing: -.01em; margin-right: auto; }
-  .brand i { width: 22px; height: 26px; border: 2px solid var(--ink); border-radius: 3px; position: relative; }
-  .brand i::after { content: ""; position: absolute; left: 3px; right: 3px; top: 9px; height: 2px; background: var(--accent); box-shadow: 0 5px 0 var(--ink); }
-  .btn { border: 1px solid var(--line); background: var(--surface); padding: 7px 13px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
-  .btn:hover:not(:disabled) { border-color: #bdb7a9; }
+  .btn { border: 1px solid var(--line); background: var(--surface); padding: 7px 16px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { border-color: var(--line-2); }
   .btn:disabled { opacity: .45; cursor: default; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary { background: var(--action); border-color: var(--action); color: var(--action-ink); }
+  .btn:active:not(:disabled) { transform: scale(.97); }
+  input[type="checkbox"] { accent-color: var(--accent); }
+  @media (pointer: coarse) { .btn { min-height: 44px; } }
   .btn.small { padding: 4px 9px; font-size: 12.5px; }
   .zoom { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12.5px; }
   aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 22px; }
   h3 { margin: 0 0 9px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
-  .field { display: block; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin-bottom: 8px; }
+  .field { display: block; width: 100%; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); margin-bottom: 8px; }
   .field:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
   .row { display: flex; gap: 8px; align-items: center; }
   .check { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; margin-right: auto; }
   .count { color: var(--muted); font-size: 12.5px; margin: 6px 0 4px; }
   .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .list li { display: flex; gap: 8px; align-items: center; padding: 7px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); font-size: 12.5px; cursor: pointer; }
-  .list li:hover { border-color: #bdb7a9; }
+  .list li:hover { border-color: var(--line-2); }
   .list .ctx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .list mark { background: var(--hit); color: inherit; border-radius: 2px; }
   .list .pg { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -63,13 +66,13 @@
   .word:hover { outline: 1.5px solid var(--accent); outline-offset: 1px; }
   .word.hit { background: var(--hit); }
   .word.sel { background: var(--sel); outline: 1.5px solid var(--accent); outline-offset: 1px; }
-  .word.edited:not(.hit):not(.sel) { box-shadow: inset 0 -2px 0 rgba(44,85,214,.35); }
+  .word.edited:not(.hit):not(.sel) { box-shadow: inset 0 -2px 0 var(--wash); }
   .word.flash { animation: flash 1.2s ease-out; }
-  @keyframes flash { 0%, 40% { background: rgba(44,85,214,.45); } 100% { background: transparent; } }
+  @keyframes flash { 0%, 40% { background: var(--wash); } 100% { background: transparent; } }
   .pop { position: absolute; z-index: 5; width: 320px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0,0,0,.16); padding: 12px; }
   .inline { position: absolute; z-index: 4; margin: 0; padding: 0; border: 0; background: transparent; color: transparent; caret-color: var(--accent);
     outline: 1.5px dashed var(--accent); outline-offset: 3px; border-radius: 2px; min-width: 24px; }
-  .inline::selection { background: rgba(44,85,214,.25); color: transparent; }
+  .inline::selection { background: var(--sel); color: transparent; }
   .page.editing .word.sel { background: none; outline: none; }
   .tframe { position: absolute; z-index: 3; pointer-events: none; }
   .th { position: absolute; width: 18px; height: 18px; padding: 0; border: 1.5px solid var(--accent); background: #fff; border-radius: 4px; pointer-events: auto; touch-action: none; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
@@ -85,8 +88,8 @@
   .pop .orig { font-size: 12px; color: var(--muted); margin-bottom: 6px; overflow-wrap: anywhere; }
   .empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; }
   .empty[hidden] { display: none; } /* display:grid would otherwise beat the hidden attribute */
-  .drop { width: min(560px, 100%); border: 2px dashed #c9c3b5; border-radius: 16px; padding: 48px 28px; text-align: center; background: var(--drop); }
-  .drop.over { border-color: var(--accent); background: rgba(44,85,214,.06); }
+  .drop { width: min(560px, 100%); border: 1px solid var(--line); border-radius: 20px; padding: 48px 28px; text-align: center; background: var(--drop); }
+  .drop.over { border-color: var(--accent); background: var(--sel); }
   .drop h2 { margin: 0 0 6px; font-size: 21px; letter-spacing: -.01em; }
   .drop p { color: var(--muted); margin: 0 0 18px; }
   .status { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.2); z-index: 20; }
@@ -105,7 +108,7 @@
 <body>
 <div class="app">
   <header>
-    <a class="brand" href="/" title="All inkgraft tools"><span class="back">←</span><i></i>inkgraft</a>
+    <a class="brand" href="/" title="All inkgraft tools"><span class="back">←</span><svg viewBox="112 96 560 162" role="img" aria-label="inkgraft" fill="currentColor"><rect x="116" y="105" width="32" height="11" rx="2" style="fill:var(--accent)"/><rect x="124" y="132" width="16" height="88"/><path d="M 162 220 L 162 132 L 177 132 L 177 145 C 182 135 191 130 203 130 C 219 130 228 141 228 160 L 228 220 L 212 220 L 212 162 C 212 150 206 144 196 144 C 185 144 178 151 178 163 L 178 220 ZM 248 100 L 264 100 L 264 169 L 295 132 L 314 132 L 284 167 L 316 220 L 297 220 L 273 179 L 264 189 L 264 220 L 248 220 Z"/><rect x="335" y="114" width="6" height="122" rx="2" style="fill:var(--accent)"/><path fill-rule="evenodd" d="M 426 132 L 426 224 C 426 244 413 254 392 254 C 376 254 365 247 362 236 L 377 232 C 380 238 385 241 393 241 C 404 241 410 235 410 223 L 410 208 C 405 215 397 219 388 219 C 371 219 360 202 360 175 C 360 148 371 130 389 130 C 398 130 405 134 410 141 L 410 132 Z M 393 144 C 382 144 376 156 376 175 C 376 194 382 205 393 205 C 404 205 410 194 410 175 C 410 156 404 144 393 144 Z"/><path fill-rule="evenodd" d="M 446 220 L 446 132 L 461 132 L 461 146 C 465 136 473 130 484 130 C 487 130 489 130.5 491 131 L 491 146 C 488 145.5 485 145 482 145 C 469 145 462 153 462 167 L 462 220 ZM 505 154 C 508 138 520 130 536 130 C 554 130 564 140 564 159 L 564 220 L 549 220 L 549 208 C 544 216 535 221 524 221 C 510 221 501 212 501 198 C 501 182 513 173 534 170 L 548 168 L 548 160 C 548 149 543 143 534 143 C 525 143 520 148 519 156 Z M 548 180 L 535 182 C 522 184 516 189 516 197 C 516 204 521 209 529 209 C 540 209 548 201 548 190 ZM 588 220 L 588 145 L 576 145 L 576 132 L 588 132 L 588 121 C 588 106 597 98 612 98 C 615 98 618 98.5 620 99 L 620 112 C 618 111.5 616 111 614 111 C 607 111 604 115 604 122 L 604 132 L 619 132 L 619 145 L 604 145 L 604 220 ZM 636 108 L 652 108 L 652 132 L 665 132 L 665 145 L 652 145 L 652 198 C 652 205 655 208 662 208 C 664 208 666 207.5 668 207 L 668 220 C 665 220.5 662 221 659 221 C 644 221 636 213 636 198 L 636 145 L 625 145 L 625 132 L 636 132 Z"/></svg></a>
     <div class="zoom"><button class="btn small" id="zoomOut" aria-label="Zoom out">−</button><span id="zoomLbl">100%</span><button class="btn small" id="zoomIn" aria-label="Zoom in">+</button></div>
     <button class="btn" id="undoBtn" disabled title="Undo (⌘Z)">Undo</button>
     <button class="btn" id="openBtn">Open…</button>

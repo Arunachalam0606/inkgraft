@@ -20,6 +20,7 @@ for (const code of readdirSync('node_modules/@tesseract.js-data')) {
 writeFileSync(`${out}/tesseract/lang/manifest.json`, JSON.stringify(ocrSizes));
 copy('node_modules/jspdf/dist/jspdf.umd.min.js', `${out}/jspdf/jspdf.umd.min.js`);
 // open-licence fonts for Edit PDF (picker, metric-compatible substitutes, look-alike donors): src/lib/openFonts.ts
+copy('node_modules/@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2', `${out}/fonts/host-grotesk-latin.woff2`);
 const FONT_PKGS = ['arimo', 'tinos', 'cousine', 'carlito', 'caladea', 'noto-sans', 'noto-serif', 'roboto', 'open-sans', 'lato', 'inter',
   'montserrat', 'source-serif-4', 'merriweather', 'eb-garamond', 'pt-serif', 'fira-mono', 'jetbrains-mono', 'caveat', 'noto-sans-tamil'];
 for (const pkg of FONT_PKGS) {
