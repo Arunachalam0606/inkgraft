@@ -37,7 +37,6 @@ Nothing is sent to an AI service. The AI tools run models in your browser. Some 
 |---|---|---|---|
 | multilingual-e5-small | Meaning-based search in Chat, across languages | about 118 MB | MIT |
 | Qwen3 0.6B (Standard) | Chat and summaries | about 570 MB (919 MB on GPUs without half-precision shaders) | Apache-2.0 |
-| Qwen2.5 0.5B Instruct (Lite) | Chat and summaries | about 794 MB | Apache-2.0 |
 | M2M-100 418M | Translate PDF, answers in another language, transcript translation | about 632 MB | MIT |
 | Whisper base (multilingual) | Audio to PDF | about 80 MB (wasm), about 209 MB (WebGPU) | MIT |
 
@@ -105,7 +104,7 @@ inkgraft is a static site. Serve `dist/` from any static host with the headers f
 |---|---|
 | `src/pages/` | Dashboard, tool page frame, recent and starred lists |
 | `src/tools/` | One lazily loaded component per tool |
-| `src/components/` | Sidebar, command palette, drop zone, walkthrough, UI primitives; `editor/` holds the editor shell |
+| `src/components/` | Sidebar, command palette, drop zone, UI primitives; `editor/` holds the editor shell |
 | `src/lib/` | Pure logic: page operations, stamping, encryption, composing text into PDFs, the text-editing engine, language data, retrieval, translation, the local AI client |
 | `src/lib/registry.ts` | Every tool and its category |
 | `src/hooks/` | `useInlinePdfEditor` |
