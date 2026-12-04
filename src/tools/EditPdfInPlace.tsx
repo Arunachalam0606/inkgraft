@@ -188,7 +188,7 @@ export function InPlaceEditor({
   );
 
   return (
-    <div className="mt-4">
+    <div className="mt-4 [--chrome:52px] md:[--chrome:0px]">
       <EditorShell
         tabs={[{ id: 'file', name: pdf.file.name }]} activeTab="file" onTab={() => undefined}
         onExport={() => void ed.save()} exportBusy={ed.busy} exportDisabled={!ed.totalChanges}
