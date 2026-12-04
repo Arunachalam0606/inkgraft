@@ -84,7 +84,7 @@ export default function TranslatePdf() {
             <LangPicker label="Target language" value={target} onChange={(c) => replyLanguage.set(c)} filter={(l) => !!l.m2m} />
           </div>
           <p className="mt-3 text-[13px] text-muted">
-            Detected: {plan.map(([l, v]) => `${name(l)} ${v.n}${v.translate ? '' : l === target ? ' (already there)' : ' (no model)'}`).join(' · ')} sentences. Only the ones that need it are translated; numbers, links and codes are kept.
+            Detected sentences: {plan.map(([l, v]) => `${name(l)} ${v.n}${v.translate ? '' : l === target ? ' (already there)' : ' (no model)'}`).join(' · ')}. Only the ones that need it are translated; numbers, links and codes are kept.
           </p>
           <p className="mt-2 text-[13px] text-muted">
             The M2M-100 translation model (MIT) runs on this device. Only its weights are downloaded, once, from Hugging Face{model.cached ? '' : ` (~${formatMb(model.mb)})`}.

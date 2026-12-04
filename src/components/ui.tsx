@@ -147,8 +147,9 @@ export function Dropzone({ onFiles, accept = 'application/pdf,.pdf', multiple = 
   const words = acceptWords(accept);
   const pdfOnly = words === 'PDF files';
   const images = /image/.test(accept);
-  const kinds: [FileKind, string?][] = pdfOnly ? [['PDF'], ['PDF'], ['PDF']] : words === 'images' ? [['IMG', 'JPG'], ['IMG', 'PNG'], ['IMG', 'HEIC']] : [['DOC'], ['PDF'], ['XLS']];
-  const noun = pdfOnly ? (multiple ? 'PDFs' : 'a PDF') : multiple ? 'files' : 'a file';
+  const audio = /audio/.test(accept);
+  const kinds: [FileKind, string?][] = audio ? [['AUDIO', 'WAV'], ['AUDIO', 'MP3'], ['AUDIO', 'M4A']] : pdfOnly ? [['PDF'], ['PDF'], ['PDF']] : words === 'images' ? [['IMG', 'JPG'], ['IMG', 'PNG'], ['IMG', 'HEIC']] : [['DOC'], ['PDF'], ['XLS']];
+  const noun = audio ? 'an audio file' : pdfOnly ? (multiple ? 'PDFs' : 'a PDF') : multiple ? 'files' : 'a file';
   const title = label ?? `Drop ${noun} anywhere on this page`;
 
   return (
