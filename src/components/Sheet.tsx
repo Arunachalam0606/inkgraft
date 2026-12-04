@@ -20,6 +20,7 @@ export function useCompact(query = '(max-width: 767px)') {
  * Close-on-back for overlays: while `open`, one history entry belongs to the overlay, so the iOS/Android back
  * gesture closes it instead of leaving the page. Closing from the UI consumes that entry.
  */
+let selfPops = 0; // popstates we caused with history.back() on cleanup: not a user gesture
 export function useBackClose(open: boolean, close: () => void) {
   const id = useId();
   const closeRef = useRef(close);
@@ -27,11 +28,11 @@ export function useBackClose(open: boolean, close: () => void) {
   useEffect(() => {
     if (!open) return;
     history.pushState({ ...(history.state ?? {}), overlay: id }, '');
-    const pop = () => closeRef.current();
+    const pop = () => { if (selfPops > 0) selfPops--; else closeRef.current(); };
     window.addEventListener('popstate', pop);
     return () => {
       window.removeEventListener('popstate', pop);
-      if (history.state?.overlay === id) history.back();
+      if (history.state?.overlay === id) { selfPops++; history.back(); }
     };
   }, [open, id]);
 }

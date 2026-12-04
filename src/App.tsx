@@ -9,7 +9,8 @@ import { useBackClose } from './components/Sheet';
 import Dashboard from './pages/Dashboard';
 import ListPage from './pages/ListPage';
 import { navigate, usePath } from './lib/router';
-import { recent, starred } from './lib/prefs';
+import { recent, starred, toured } from './lib/prefs';
+import { Walkthrough } from './components/Walkthrough';
 import { toolById } from './lib/registry';
 
 const ToolPage = lazy(() => import('./pages/ToolPage'));
@@ -47,6 +48,7 @@ export default function App() {
   const path = usePath();
   const [palette, setPalette] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [tour, setTour] = useState(() => !toured.get());
   const title = useLargeTitle(path);
   useBackClose(drawer, () => setDrawer(false));
 
@@ -71,7 +73,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div className="min-h-dvh lg:grid lg:grid-cols-[280px_1fr]">
         <aside className="sticky top-0 hidden h-dvh border-r border-line bg-bg lg:block">
-          <Sidebar onSearch={() => setPalette(true)} />
+          <Sidebar onSearch={() => setPalette(true)} onTour={() => setTour(true)} />
         </aside>
 
         {/* compact top bar: the page's large title fades in once it scrolls out */}
@@ -88,7 +90,7 @@ export default function App() {
               <motion.aside className="absolute inset-y-0 left-0 w-full border-r border-line bg-bg pt-[var(--safe-t)] pb-[var(--safe-b)] md:w-[300px]"
                 initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ duration: 0.32, ease: [0.32, 0.72, 0, 1] }}>
                 <button onClick={() => setDrawer(false)} className="absolute top-[calc(14px+var(--safe-t))] right-3 grid size-10 place-items-center rounded-full text-muted active:bg-surface-2" aria-label="Close menu"><X className="size-5" /></button>
-                <Sidebar onSearch={() => { setDrawer(false); setPalette(true); }} onNavigate={() => setDrawer(false)} />
+                <Sidebar onSearch={() => { setDrawer(false); setPalette(true); }} onNavigate={() => setDrawer(false)} onTour={() => { setDrawer(false); setTour(true); }} />
               </motion.aside>
             </motion.div>
           )}
@@ -113,6 +115,7 @@ export default function App() {
           {tab('Starred', Star, path === '/starred', () => navigate('/starred'))}
         </nav>
 
+        <Walkthrough open={tour} onClose={() => setTour(false)} />
         <CommandPalette open={palette} onClose={() => setPalette(false)} />
       </div>
     </MotionConfig>
