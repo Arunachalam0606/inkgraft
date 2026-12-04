@@ -15,6 +15,8 @@ const PREVIEW_DPI = 100;
 const ACCEPT = 'application/pdf,.pdf,image/jpeg,image/png,image/webp';
 
 export function CleanScan() {
+  // a hand-off left over from an abandoned click must not open later
+  useEffect(() => { handoff.file = undefined; }, []);
   const { files, pages, cur, setCur, before, error, setError, loading, open, reset } = useFilterPages(PREVIEW_DPI);
   const [manifest, setManifest] = useState<OcrManifest>();
   const [langs, setLangs] = useState<string[]>(['en']);
@@ -99,7 +101,7 @@ export function CleanScan() {
                   <p className="text-[12.5px] leading-snug text-muted">Opens the result in Edit PDF. Words kept from the original are pictures: to change one, put a Cover over it and add Text.</p>
                 </div>
               )}
-              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of, handwriting, logos and stamps stay as original pixels. Paper tone, shadows and tilt are removed; curved pages are not flattened. Check the result against the original.</p>
+              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of, handwriting, logos and stamps stay as original pixels. Paper tone, shadows and tilt are removed; curved pages are not flattened. A word read with confidence can still be wrong, so check names, amounts and numbers against the original. Words kept as pictures are not searchable.</p>
               <ErrorNote error={error} />
             </div>
           }

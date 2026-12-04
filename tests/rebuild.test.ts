@@ -19,17 +19,15 @@ test('keepAsPixels: low confidence, shaky amounts, missing glyphs and oversized 
   assert.equal(keepAsPixels(word('Invoice', 99, 0, 0, 60, 51), true, 20), true);
 });
 
-test('planPage patches unsure words, hides text only from 50 up, and never changes text', () => {
+test('planPage keeps unsure words as pixels with no text under them, and never changes text', () => {
   const w = 400, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
   const line = (words: OcrWordPx[]) => ({ words, baseline: { x0: 0, y0: 28, x1: 400, y1: 28 }, rowHeight: 23 });
   const p = planPage([line([word('Teh', 96, 10), word('blurry', 60, 80), word('qty', 95, 150)]), line([word('??', 20, 10, 60), word('smudge', 49, 80, 60), word('ok', 96, 150, 60)])], m, rgba, w, h, () => true, unit);
   assert.deepEqual(p.words.map((x) => x.text), ['Teh', 'qty']);
   assert.equal(p.words[0].baseY, 28);
   assert.equal(p.patches.length, 2, 'one word, then the whole second line');
-  assert.equal(p.patches[0].hidden, 'blurry');
-  assert.equal(p.patches[1].hidden, 'ok');
+  assert.ok(p.patches.every((x) => !('hidden' in x)), 'a cover in Edit PDF must leave nothing extractable');
   assert.ok(p.patches[1].w > 190);
-  assert.equal(planPage([line([word('x', 30)])], m, rgba, w, h, () => true, unit).patches[0].hidden, undefined);
 });
 
 test('findRules: finds both directions, bridges small gaps, ignores strokes inside text and thick blocks', () => {

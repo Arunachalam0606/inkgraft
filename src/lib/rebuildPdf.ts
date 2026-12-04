@@ -122,11 +122,10 @@ export async function rebuildPdf(pages: SrcPage[], langs: string[], o: { photo?:
   const color = ([r, g, b]: Rgb) => rgb(r / 255, g / 255, b / 255);
 
   /** `text` from x (points) with its baseline at y, fitted towards `boxW` wide (never past 80–120%). */
-  const type = (page: PDFPage, parts: Piece[], x: number, y: number, size: number, boxW: number, ink: Rgb, o: { bold?: boolean; hidden?: boolean } = {}) => {
+  const type = (page: PDFPage, parts: Piece[], x: number, y: number, size: number, boxW: number, ink: Rgb, o: { bold?: boolean } = {}) => {
     let squeeze = Math.min(1.2, Math.max(0.8, boxW / width(parts, size) || 1));
     if (Math.abs(squeeze - 1) < 0.008) squeeze = 1; // equal scaling lets the editor join neighbouring runs
     page.pushOperators(pushGraphicsState(), setCharacterSqueeze(squeeze * 100));
-    if (o.hidden) page.pushOperators(setTextRenderingMode(TextRenderingMode.Invisible));
     for (const part of parts) {
       // only the Noto fallback has no bold face
       const fake = o.bold && part.fallback;
@@ -181,8 +180,6 @@ export async function rebuildPdf(pages: SrcPage[], langs: string[], o: { photo?:
     canvas.width = canvas.height = 0;
     for (const r of plan.rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt });
     for (const w of plan.words) type(page, split(w.text, src.family, w.bold), w.box.x * k, src.h - w.baseY * k, w.size * k, w.box.w * k, w.color, { bold: w.bold });
-    // invisible (render mode 3), so Edit PDF leaves it alone but search and copy find it
-    for (const p of plan.patches) if (p.hidden) type(page, split(p.hidden, src.family, false), p.x * k, src.h - (p.y + p.h * 0.8) * k, p.h * 0.75 * k, p.w * k, [0, 0, 0], { hidden: true });
   }
   const sum = (f: (p: CleanPlan) => number) => plans.reduce((n, p) => n + f(p), 0);
   return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => p.patches.length), figures: sum((p) => p.figures.length) } };

@@ -8,11 +8,10 @@ export interface RgbaImg { data: Uint8ClampedArray; width: number; height: numbe
 export interface OcrLinePx { words: OcrWordPx[]; baseline: { x0: number; y0: number; x1: number; y1: number }; rowHeight: number }
 export interface Rule { x0: number; y0: number; x1: number; y1: number; t: number; color?: Rgb }
 export interface PlacedWord { text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb }
-export interface PagePlan { words: PlacedWord[]; patches: (Box & { hidden?: string })[]; rules: Rule[]; figures: Box[] }
+export interface PagePlan { words: PlacedWord[]; patches: Box[]; rules: Rule[]; figures: Box[] }
 
 export const MIN_CONF = 85;
 export const MIN_CONF_DIGITS = 93; // a wrong digit or amount is worse than a patch of original pixels
-const HIDDEN_CONF = 50;
 const ROW_TO_SIZE = 0.88; // cap on size from row height; Tesseract's row is 0.92 of the size for Arial, about 1.05 on a scanned Times page
 
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -269,17 +268,15 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     const medianH = median(words.map((o) => o.box.h));
     const kept = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH));
     text.push(...words.map((o) => o.box));
-    const patch = (box: Box, of: OcrWordPx[]) => {
-      const hidden = of.filter((o) => o.conf >= HIDDEN_CONF).map((o) => o.text).join(' ');
-      plan.patches.push({ ...grow(box, 2, w, h), ...(hidden ? { hidden } : {}) });
-    };
-    if (kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box)), words); continue; }
+    // pixels are the only copy of a kept word: text hidden under it would survive a cover in Edit PDF
+    const patch = (box: Box) => { plan.patches.push(grow(box, 2, w, h)); };
+    if (kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box))); continue; }
     const size = lineSize(line.rowHeight, words.filter((_, i) => !kept[i]), unitWidth);
     const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0);
     // neighbouring words of one style become one run, so the result can be edited a phrase at a time
     let run: PlacedWord | undefined;
     words.forEach((o, i) => {
-      if (kept[i]) { patch(o.box, [o]); run = undefined; return; }
+      if (kept[i]) { patch(o.box); run = undefined; return; }
       const color = inkColor(rgba, mask, w, o.box), bold = !!o.bold;
       if (run && run.bold === bold && !RTL.test(run.text + o.text) && color.every((v, c) => Math.abs(v - run!.color[c]) < 60)
         // the next word must start where this run, stretched to its measured width, would put it
