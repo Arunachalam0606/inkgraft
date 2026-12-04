@@ -29,3 +29,8 @@ test('the merged box is the union when OCR and text boxes differ', () => {
   const c = cover(findPiiBoth(t, o, ['Email'])[0].boxes);
   assert.ok(c.x0 <= 0.1 && c.x1 >= 0.45 - 1e-9 && c.y0 <= 0.09 && c.y1 >= 0.14 - 1e-9);
 });
+
+test('a decoy text-layer hit does not relabel or absorb the OCR hit under it', () => {
+  const hits = findPiiBoth(row(['decoy@example.com']), row([email]), ['Email']);
+  assert.deepEqual(hits.map((h) => h.text).sort(), ['decoy@example.com', email]);
+});
