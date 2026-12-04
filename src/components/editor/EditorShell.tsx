@@ -24,7 +24,7 @@ export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, expo
   const [own, setOwn] = useState<Detent>('peek');
   const detent = controlled ?? own, setDetent = onDetent ?? setOwn;
   return (
-    <div className="flex h-[calc(100dvh-var(--chrome,0px))] min-h-[520px] flex-col overflow-hidden rounded-[20px] bg-surface">
+    <div className="flex h-[calc(100dvh-var(--chrome,0px))] min-h-[520px] flex-col overflow-hidden max-md:h-auto max-md:min-h-0 max-md:flex-1 rounded-[20px] bg-surface">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3 shadow-[0_1px_0_var(--line)]">
         <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 gap-1 overflow-x-auto no-scrollbar">
           {tabs.map((t) => (

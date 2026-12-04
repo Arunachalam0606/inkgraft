@@ -188,7 +188,7 @@ export function InPlaceEditor({
   );
 
   return (
-    <div className="mt-4 [--chrome:52px] md:[--chrome:0px]">
+    <div data-phone-editor className="mt-4 max-md:mt-3 max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col max-md:px-2">
       <EditorShell
         tabs={[{ id: 'file', name: pdf.file.name }]} activeTab="file" onTab={() => undefined}
         onExport={() => void ed.save()} exportBusy={ed.busy} exportDisabled={!ed.totalChanges}
