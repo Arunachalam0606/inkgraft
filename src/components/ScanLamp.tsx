@@ -39,7 +39,7 @@ export function ScanLamp({ src, after, doc, page = 1, status, detail, look = 'pl
 
   return (
     <motion.div role="status" aria-live="polite" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}
-      className={`relative grid place-items-center overflow-hidden rounded-[20px] bg-pine px-6 pt-8 pb-16 ${children ? '' : 'min-h-[420px] sm:min-h-[520px]'} ${className}`}>
+      className={`relative isolate grid transform-gpu place-items-center overflow-hidden rounded-[20px] bg-pine px-6 pt-8 pb-16 ${children ? '' : 'min-h-[420px] sm:min-h-[520px]'} ${className}`}>
       <span aria-hidden className="pointer-events-none absolute inset-3.5 rounded-[12px] bg-[linear-gradient(115deg,#ffffff0d,transparent_35%)] shadow-[inset_0_0_0_1px_#ffffff14]" />
       <div ref={sheet} style={{ '--h': `${h}px` } as CSSProperties}
         className={`relative overflow-hidden rounded-[2px] bg-paper shadow-[0_30px_60px_-20px_#000] ${children ? (wide ? 'w-full p-5 text-paper-ink' : 'w-fit max-w-full') : 'aspect-[1/1.414] w-[min(100%,330px)]'}`}>
