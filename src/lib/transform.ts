@@ -78,5 +78,8 @@ export const toFractions = (b: Box, stage: Size) => ({
 export function pdfPlacement(vp: { rotation: number; convertToPdfPoint(x: number, y: number): number[] }, b: Box) {
   const o = handlePoint(b, 'sw');
   const [x, y] = vp.convertToPdfPoint(o.x, o.y);
-  return { x, y, w: b.w, h: b.h, rot: normalizeAngle(vp.rotation - b.rot) };
+  // PDF units per viewport pixel: not 1 on pages that set /UserUnit
+  const [x0, y0] = vp.convertToPdfPoint(0, 0), [x1, y1] = vp.convertToPdfPoint(1, 0);
+  const k = Math.hypot(x1 - x0, y1 - y0);
+  return { x, y, w: b.w * k, h: b.h * k, rot: normalizeAngle(vp.rotation - b.rot) };
 }
