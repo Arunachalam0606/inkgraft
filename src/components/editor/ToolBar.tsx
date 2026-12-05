@@ -10,7 +10,7 @@ const btn = 'grid size-10 place-items-center rounded-full transition-[background
 /** The text-editing shortcuts (Type, Bold, A-, A+, Underline, More) in the phone sheet's header. */
 export function PhoneActions({ actions }: { actions: PhoneAction[] }) {
   return (
-    <div role="toolbar" aria-label="Text formatting" className="mt-2 flex justify-between">
+    <div role="toolbar" aria-label="Selection actions" className="mt-2 flex justify-between">
       {actions.map(({ id, label, icon: Icon, on, onClick }) => (
         <button key={id} type="button" aria-label={label} aria-pressed={on} onClick={onClick} className={`${btn} flex-1 ${on ? 'bg-fg text-bg' : 'text-muted active:bg-surface-2'}`}><Icon className="size-[18px]" /></button>
       ))}

@@ -15,12 +15,14 @@ import { applyInPlaceEdits, hexToRgbTuple, type FontFamilyKind, type InPlaceOver
 import {
   analyzePageText, editChanges, matchPdfjsFonts, missingGlyphs,
   type FontProbes, type ItemEdit, type PageTextAnalysis, type TextRunItem,
+  type Mat,
 } from '../lib/pdfTextEdit';
 import {
   applyEditsWithFonts, planFont, programProbe, rankOpenFonts,
   type FontChoice, type FontPlan, type FontSource, type ProgramData, type RankedFont, type Tier,
 } from '../lib/fontFallback';
 import { fontUrl } from '../lib/openFonts';
+import { analyzePageImages, applyImageEdits, imageBox, matrixForBox, type ImageEdit, type PageImage } from '../lib/pdfImageEdit';
 import { planRoom, strayInk, type Rect } from '../lib/makeRoom';
 import { handleSigns, rotate, type Box } from '../lib/transform';
 import type { TransformInfo } from '../components/TransformBox';
@@ -134,10 +136,13 @@ export interface InspectorPatch {
   family?: string | null;
 }
 
-interface Snapshot { edits: Record<string, ItemEdit>; overlays: OverlayElement[] }
-export interface Selection { runs: string[]; overlays: number[] }
+/** A picture of the PDF as the canvas shows it: its box in viewport points. */
+export interface ImageView { id: string; box: Box; selected: boolean; edited: boolean }
 
-const EMPTY: Selection = { runs: [], overlays: [] };
+interface Snapshot { edits: Record<string, ItemEdit>; overlays: OverlayElement[]; imageEdits: Record<string, ImageEdit> }
+export interface Selection { runs: string[]; overlays: number[]; images: string[] }
+
+const EMPTY: Selection = { runs: [], overlays: [], images: [] };
 const LONG_PRESS_MS = 450;
 const DRAG_SLOP_PX = 4;
 let nextOverlayId = 1;
@@ -182,6 +187,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   const programsRef = useRef(new Map<string, ProgramData>());
   const familiesRef = useRef(new Map<string, string>());
   const probesRef = useRef<FontProbes>(new Map());
+  const imagesRef = useRef(new Map<number, PageImage[]>());
   const originalUrlsRef = useRef(new Map<number, string>());
   const previewDocRef = useRef<PDFDocumentProxy | undefined>(undefined);
   /** pixels of each original page render, to spot things that can't be moved */
@@ -196,6 +202,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   const [rendering, setRendering] = useState(false);
   const [edits, setEdits] = useState<Record<string, ItemEdit>>({});
   const [overlays, setOverlays] = useState<OverlayElement[]>([]);
+  const [imageEdits, setImageEdits] = useState<Record<string, ImageEdit>>({});
   const [past, setPast] = useState<Snapshot[]>([]);
   const [future, setFuture] = useState<Snapshot[]>([]);
   const [selection, setSelection] = useState<Selection>(EMPTY);
@@ -212,8 +219,8 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   const trackUrl = useCallback((url: string) => { objectUrlsRef.current.push(url); return url; }, []);
 
   // ---------- history ----------
-  const stateRef = useRef<Snapshot>({ edits, overlays });
-  stateRef.current = { edits, overlays };
+  const stateRef = useRef<Snapshot>({ edits, overlays, imageEdits });
+  stateRef.current = { edits, overlays, imageEdits };
   const remember = useCallback(() => { setPast((p) => [...p.slice(-199), stateRef.current]); setFuture([]); }, []);
   const undo = useCallback(() => {
     setEditing(undefined);
@@ -222,6 +229,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
       setFuture((f) => [stateRef.current, ...f]);
       setEdits(p[p.length - 1].edits);
       setOverlays(p[p.length - 1].overlays);
+      setImageEdits(p[p.length - 1].imageEdits);
       return p.slice(0, -1);
     });
   }, []);
@@ -232,6 +240,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
       setPast((p) => [...p, stateRef.current]);
       setEdits(f[0].edits);
       setOverlays(f[0].overlays);
+      setImageEdits(f[0].imageEdits);
       return f.slice(1);
     });
   }, []);
@@ -240,11 +249,12 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   useEffect(() => {
     fontDocRef.current = openPdf(pdf.bytes, undefined, { fontExtraProperties: true });
     libDocRef.current = PDFDocument.load(pdf.bytes);
-    for (const m of [analysesRef, viewportsRef, programsRef, familiesRef, probesRef, originalUrlsRef, inkRef]) m.current.clear();
+    for (const m of [analysesRef, viewportsRef, programsRef, familiesRef, probesRef, originalUrlsRef, inkRef, imagesRef]) m.current.clear();
     setPageState(1);
     setPageUrl(undefined);
     setEdits({});
     setOverlays([]);
+    setImageEdits({});
     setPast([]);
     setFuture([]);
     setSelection(EMPTY);
@@ -282,6 +292,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     }
     // re-read with the program probes: "is this glyph really there?" is answered by the embedded font itself
     analysesRef.current.set(n, analyzePageText(libDoc, n - 1, new Map(), probesRef.current));
+    imagesRef.current.set(n, analyzePageImages(libDoc, n - 1).images);
     setRunsVersion((v) => v + 1);
   }, []);
 
@@ -392,6 +403,22 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   const runById = useCallback((id: string) => runs.find((r) => r.id === id), [runs]);
   const pageEdits = useMemo(() => Object.entries(effectiveEdits).filter(([id]) => pageOf(id) === page), [effectiveEdits, page]);
 
+  // ---------- the PDF's own pictures on the current page ----------
+  const images: ImageView[] = useMemo(() => {
+    void runsVersion;
+    const vp = viewportsRef.current.get(page);
+    if (!vp) return [];
+    return (imagesRef.current.get(page) ?? []).flatMap((img) => {
+      const edit = imageEdits[img.id];
+      if (!img.movable || edit?.deleted) return [];
+      const box = imageBox(edit?.m ?? img.m, vp.transform as Mat);
+      // page-sized pictures (backgrounds, scans) would take every tap
+      if (!edit && box.w * box.h > 0.85 * vp.width * vp.height) return [];
+      return [{ id: img.id, box, selected: selection.images.includes(img.id), edited: !!edit }];
+    });
+  }, [page, imageEdits, runsVersion, selection]);
+  const pageImageEdits = useMemo(() => Object.entries(imageEdits).filter(([id]) => pageOf(id) === page), [imageEdits, page]);
+
   // ---------- live preview: render the page from the actually edited PDF ----------
   useEffect(() => {
     const original = originalUrlsRef.current.get(page);
@@ -401,7 +428,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     const active = analysis
       ? [...effective].filter(([id, e]) => { const it = analysis.items.find((i) => i.id === id); return it && editChanges(it, e); })
       : [];
-    if (!active.length) {
+    if (!active.length && !pageImageEdits.length) {
       if (original) setPageUrl(original);
       return;
     }
@@ -412,6 +439,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
         try {
           const doc = await PDFDocument.load(pdf.bytes);
           const outcomes = await applyEditsWithFonts(doc, new Map(active), { src, choices: fontChoices, probes: probesRef.current });
+          applyImageEdits(doc, new Map(pageImageEdits));
           const preview = await openPdf(await doc.save());
           const canvas = await renderPage(preview, page, { width: 1200 });
           if (!alive) { void preview.loadingTask.destroy(); return; }
@@ -430,23 +458,24 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
       })();
     }, 120);
     return () => { alive = false; clearTimeout(timer); };
-  }, [pdf, page, pageEdits, editing, effectiveEdits, fontChoices, src, onError]);
+  }, [pdf, page, pageEdits, pageImageEdits, editing, effectiveEdits, fontChoices, src, onError]);
 
   // ---------- selection ----------
   const selectRun = useCallback((id: string, additive = false) => {
     setSelection((s) => (additive
-      ? { runs: s.runs.includes(id) ? s.runs.filter((r) => r !== id) : [...s.runs, id], overlays: s.overlays }
-      : { runs: [id], overlays: [] }));
+      ? { ...s, runs: s.runs.includes(id) ? s.runs.filter((r) => r !== id) : [...s.runs, id] }
+      : { ...EMPTY, runs: [id] }));
   }, []);
   const selectOverlay = useCallback((id: number, additive = false) => {
     setSelection((s) => (additive
-      ? { runs: s.runs, overlays: s.overlays.includes(id) ? s.overlays.filter((o) => o !== id) : [...s.overlays, id] }
-      : { runs: [], overlays: [id] }));
+      ? { ...s, overlays: s.overlays.includes(id) ? s.overlays.filter((o) => o !== id) : [...s.overlays, id] }
+      : { ...EMPTY, overlays: [id] }));
   }, []);
+  const selectImage = useCallback((id: string) => setSelection((s) => (s.images.length === 1 && s.images[0] === id ? s : { ...EMPTY, images: [id] })), []);
   const clearSelection = useCallback(() => setSelection(EMPTY), []);
   const selectAll = useCallback(
-    () => setSelection({ runs: runs.map((r) => r.id), overlays: overlays.filter((o) => o.page === page).map((o) => o.id) }),
-    [runs, overlays, page],
+    () => setSelection({ runs: runs.map((r) => r.id), overlays: overlays.filter((o) => o.page === page).map((o) => o.id), images: images.map((i) => i.id) }),
+    [runs, overlays, images, page],
   );
 
   // ---------- edits ----------
@@ -478,21 +507,41 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
       : o)));
   }, [pageSize]);
 
+  /** Put a picture at `box` (viewport points). History is the caller's: TransformBox's onStart calls `remember`. */
+  const setImageBox = useCallback((id: string, box: Box) => {
+    const vp = viewportsRef.current.get(page);
+    const img = imagesRef.current.get(page)?.find((i) => i.id === id);
+    if (vp && img) setImageEdits((prev) => ({ ...prev, [id]: { m: matrixForBox(img.m, vp.transform as Mat, box) } }));
+  }, [page]);
+  const resetImages = useCallback((ids: string[]) => {
+    remember();
+    setImageEdits((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !ids.includes(k))));
+  }, [remember]);
+
   /** Arrow-key nudge of the whole selection, in points. */
   const nudge = useCallback((dxv: number, dyv: number) => {
     remember();
     moveRuns(selection.runs, dxv, dyv, undefined, false);
     moveOverlays(selection.overlays, dxv, dyv);
-  }, [remember, moveRuns, moveOverlays, selection]);
+    for (const i of images) if (i.selected) setImageBox(i.id, { ...i.box, cx: i.box.cx + dxv, cy: i.box.cy + dyv });
+  }, [remember, moveRuns, moveOverlays, selection, images, setImageBox]);
 
   const deleteSelection = useCallback(() => {
-    if (!selection.runs.length && !selection.overlays.length) return;
+    if (!selection.runs.length && !selection.overlays.length && !selection.images.length) return;
     remember();
+    setImageEdits((prev) => ({ ...prev, ...Object.fromEntries(selection.images.map((id) => [id, { deleted: true }])) }));
     setEdits((prev) => ({ ...prev, ...Object.fromEntries(selection.runs.map((id) => [id, { ...(prev[id] ?? {}), text: '' }])) }));
     setOverlays((prev) => prev.filter((o) => !selection.overlays.includes(o.id)));
     setSelection(EMPTY);
     setEditing(undefined);
   }, [remember, selection]);
+
+  /** Take pictures out of the page. */
+  const deleteImages = useCallback((ids: string[]) => {
+    remember();
+    setImageEdits((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, { deleted: true }])) }));
+    setSelection(EMPTY);
+  }, [remember]);
 
   /** Forget every change to these runs (they show the original again). */
   const resetRuns = useCallback((ids: string[]) => {
@@ -504,7 +553,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   const beginEdit = useCallback((id: string, caret?: { x: number; y: number }) => {
     const run = runById(id);
     if (!run) return;
-    setSelection({ runs: [id], overlays: [] });
+    setSelection({ ...EMPTY, runs: [id] });
     setEditing({ id, draft: run.text, caret });
   }, [runById]);
   const setDraft = useCallback((draft: string) => setEditing((e) => (e ? { ...e, draft } : e)), []);
@@ -608,7 +657,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
       ...extra,
     };
     setOverlays((prev) => [...prev, next]);
-    setSelection({ runs: [], overlays: [next.id] });
+    setSelection({ ...EMPTY, overlays: [next.id] });
   }, [page, remember]);
   const updateOverlay = useCallback((id: number, patch: Partial<OverlayElement>) => {
     setOverlays((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
@@ -775,7 +824,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     else if (k === 'delete' || k === 'backspace') deleteSelection();
     else if (k === 'escape') { clearSelection(); setTool('select'); }
     else if (k === 'enter' && selection.runs.length === 1) beginEdit(selection.runs[0]);
-    else if (k.startsWith('arrow') && (selection.runs.length || selection.overlays.length)) {
+    else if (k.startsWith('arrow') && (selection.runs.length || selection.overlays.length || selection.images.length)) {
       const step = e.shiftKey ? 10 : 1;
       nudge(k === 'arrowleft' ? -step : k === 'arrowright' ? step : 0, k === 'arrowup' ? -step : k === 'arrowdown' ? step : 0);
     } else return false;
@@ -792,7 +841,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     }
     return out;
   }, [effectiveEdits]);
-  const totalChanges = activeEdits.size + overlays.length;
+  const totalChanges = activeEdits.size + overlays.length + Object.keys(imageEdits).length;
 
   const save = async () => {
     setBusy(true);
@@ -806,7 +855,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
       }));
       const { bytes, outcomes } = await applyInPlaceEdits(pdf.bytes, pdf.doc, activeEdits, overlayInputs, {
         src, choices: fontChoices, probes: probesRef.current,
-      });
+      }, new Map(Object.entries(imageEdits)));
       const blocked = outcomes.filter((o) => o.result === 'unavailable');
       if (blocked.length) {
         throw new Error(`No font could draw ${[...new Set(blocked.flatMap((o) => o.missing))].join(' ')}; ${blocked.length} line(s) were not changed.`);
@@ -843,8 +892,8 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   }, [pdf.count]);
 
   const editedPages = useMemo(
-    () => new Set([...activeEdits.keys()].map(pageOf).concat(overlays.map((o) => o.page))),
-    [activeEdits, overlays],
+    () => new Set([...activeEdits.keys(), ...Object.keys(imageEdits)].map(pageOf).concat(overlays.map((o) => o.page))),
+    [activeEdits, imageEdits, overlays],
   );
 
   return {
@@ -852,6 +901,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     boxRef, fileInputRef, page, setPage, pageCount: pdf.count, editedPages, pageUrl, pageSize, scale, loadingPage, rendering,
     // content
     runs, overlays: overlays.filter((o) => o.page === page),
+    images, selectImage, setImageBox, resetImages, deleteImages,
     // selection & tools
     selection, selectRun, selectOverlay, clearSelection, selectAll, tool, setTool,
     // inline typing
