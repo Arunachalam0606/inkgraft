@@ -89,3 +89,17 @@ test('same layout: characters that XML or the layout cannot carry stay in the pi
   for (const ch of ['\uFFFE', '\uFFFF', '\uD800', '\uDFFF', '\u{10800}', '\u{10FFF}']) assert.ok(KEEP_AS_PICTURE.test(`a${ch}`), ch.codePointAt(0)!.toString(16));
   for (const text of ['plain text', 'தமிழ்', '𝐀 😀']) assert.ok(!KEEP_AS_PICTURE.test(text), text);
 });
+
+test('same layout: text typed over other text keeps both in the picture', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([600, 400]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const dingbats = await doc.embedFont(StandardFonts.ZapfDingbats);
+  page.drawText('SECRETWORD', { x: 50, y: 300, size: 20, font });
+  page.drawText('■■■■■■■■■■', { x: 50, y: 300, size: 20, font: dingbats });
+  page.drawText('Plain line', { x: 50, y: 276, size: 20, font });
+  const docx = await pdfToWord(await doc.save(), { renderArt: async () => [{ type: 'png', data: PNG }] });
+  const xml = await (await JSZip.loadAsync(docx)).file('word/document.xml')!.async('string');
+  assert.doesNotMatch(xml, /SECRETWORD/);
+  assert.match(xml, /Plain line/);
+});
