@@ -24,6 +24,7 @@ The name is **ink** plus **graft**. When you edit a scanned or printed PDF, the 
 ### Highlights
 
 - **Edit PDF in the original font.** Click a word and type. The editor reuses the font embedded in the file. When that isn't possible it says so and asks before substituting a look-alike or a metric-compatible open font.
+- **Move the pictures already in a PDF.** Drag, resize, rotate or delete them. The paint operator in the page is rewritten, so no copy stays at the old place. The editor also works on phones: one finger scrolls, two fingers zoom, a tap selects.
 - **Scan Editor.** On scanned pages, new letters are cut from the scan itself and matched to the ink of the word they replace.
 - **Redaction that really removes data.** Pages are rebuilt with the boxes burned in, so nothing remains under them. The redaction checker looks for text still hiding under black boxes in any PDF.
 - **Live previews.** Watermarks, page numbers, headers, flips, crops, conversions and invoices show the real output while you change options.
@@ -70,6 +71,7 @@ Nothing is sent to an AI service. The AI tools run models in your browser. Some 
 - **Translate PDF keeps the text, not the layout.** The output is a clean, re-flowed PDF (plus text and Word files), not a copy of the original page design.
 - **Composed non-Latin PDFs use the regular weight only.** Bold and italic aren't applied to non-Latin text, and some Indic pre-base vowels can copy out imperfectly from PDFs composed this way.
 - **Edit PDF substitutes fonts when it must.** If the original font lacks a glyph you choose between a look-alike, an open font and glyph cloning. Text in Type 3 fonts is handed off page by page, not per run.
+- **Not every picture can be moved (Edit PDF).** Skewed pictures, pictures covering most of the page (scans, backgrounds), drawings made of vector lines, and pictures inside forms that hold other content are left alone. A moved picture that had a clipping path is drawn on top of the page's other content.
 - **Make room (Edit PDF, added images) moves text only.** Only editable, horizontal text moves down. Vector lines, table borders, filled boxes, other images, backgrounds, non-editable text, form fields, links, annotations and your own added items never move; the editor warns when it sees ink that stays, but does not fix it. The column is judged from what sits above and below the image sideways. Text doesn't wrap beside the image, paragraphs aren't re-flowed and nothing spills onto the next page: too little space means no text moves at all. Rotated pages aren't supported. While it is on, dragging the first moved line has no visible effect on its height, because the gap under the image is kept.
 - **Insert image below (convert to editable)** sets the block order. The export is typeset, not a pixel copy of the page: the order and content match.
 - **Watermark and page numbers cover the characters of the font they use.** Characters it can't draw are refused with a message rather than printed as "?".
