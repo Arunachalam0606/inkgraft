@@ -28,7 +28,7 @@ export interface PageImage {
   clips: Clip[];
   /** graphics-state and fill-colour operators in force (needed when the paint is lifted out of place) */
   replay: Uint8Array[];
-  /** false when the picture is skewed or degenerate */
+  /** false when the picture is skewed or degenerate, or its clip can't travel with it (text or flattened clip) */
   movable: boolean;
 }
 
@@ -98,7 +98,9 @@ export function analyzePageImages(doc: PDFDocument, pageIndex: number): PageImag
   const ops = parseContent(content);
   const resources = page.node.Resources();
   const images: PageImage[] = [];
-  let state = { ctm: IDENTITY, clips: [] as Clip[], replay: [] as Uint8Array[] };
+  let state = { ctm: IDENTITY, clips: [] as Clip[], replay: [] as Uint8Array[], tr: 0, textClip: false };
+  /** glyphs shown in a clipping render mode (4–7): they become the clip at ET */
+  let clipText = false;
   const stack: (typeof state)[] = [];
   let path: Uint8Array[] = [];
   let clip: 'W' | 'W*' | undefined;
@@ -108,6 +110,9 @@ export function analyzePageImages(doc: PDFDocument, pageIndex: number): PageImag
     if (op === 'q') stack.push(state);
     else if (op === 'Q') state = stack.pop() ?? state;
     else if (op === 'cm') state = { ...state, ctm: mul(args as Mat, state.ctm) };
+    else if (op === 'Tr') state = { ...state, tr: args[0] as number };
+    else if (op !== 'sh' && SHOW.has(op)) clipText ||= state.tr >= 4;
+    else if (op === 'ET') { if (clipText) state = { ...state, textClip: true }; clipText = false; }
     else if (PATH.has(op)) path.push(bytes());
     else if (op === 'W' || op === 'W*') clip = op;
     else if (PAINT.has(op)) {
@@ -130,7 +135,10 @@ export function analyzePageImages(doc: PDFDocument, pageIndex: number): PageImag
         }
       }
       const m = mul(inner, state.ctm);
-      images.push({ id: `p${pageIndex + 1}-img${images.length}`, page: pageIndex + 1, index, kind, name, ctm: state.ctm, inner, m, clips: state.clips, replay: state.replay, movable: squareToEdges(m) });
+      images.push({ id: `p${pageIndex + 1}-img${images.length}`, page: pageIndex + 1, index, kind, name, ctm: state.ctm, inner, m, clips: state.clips, replay: state.replay,
+        // a text clip can't be repeated elsewhere, and a flattened clip matrix can't be inverted
+        movable: squareToEdges(m) && !state.textClip && state.clips.every((c) => Math.abs(c.ctm[0] * c.ctm[3] - c.ctm[1] * c.ctm[2]) > 1e-8),
+      });
     }
   });
   return { page: pageIndex + 1, content, ops, images };
@@ -213,16 +221,32 @@ export function rewritePageImages(doc: PDFDocument, a: PageImageAnalysis, edits:
   return replaced.size;
 }
 
-/** Collect every indirect object reachable from `o`, itself included. */
-function reach(ctx: PDFContext, o: PDFObject | undefined, into: PDFRef[], seen = new Set<PDFRef>()) {
-  if (o instanceof PDFRef) {
-    if (seen.has(o)) return;
+/** Collect every indirect object reachable from `start`, itself included. A stack: object chains can be very deep. */
+function reach(ctx: PDFContext, start: PDFObject | undefined, into: PDFRef[]) {
+  const stack = [start];
+  const seen = new Set<PDFObject>();
+  while (stack.length) {
+    const o = stack.pop();
+    if (!o || seen.has(o)) continue;
     seen.add(o);
-    into.push(o);
-    reach(ctx, ctx.lookup(o), into, seen);
-  } else if (o instanceof PDFArray) o.asArray().forEach((x) => reach(ctx, x, into, seen));
-  else if (o instanceof PDFDict) o.values().forEach((x) => reach(ctx, x, into, seen));
-  else if (o instanceof PDFStream) reach(ctx, o.dict, into, seen);
+    if (o instanceof PDFRef) {
+      into.push(o);
+      stack.push(ctx.lookup(o));
+    } else if (o instanceof PDFArray) for (const x of o.asArray()) stack.push(x);
+    else if (o instanceof PDFDict) for (const x of o.values()) stack.push(x);
+    else if (o instanceof PDFStream) stack.push(o.dict);
+  }
+}
+
+/** Names drawn by forms that have no /Resources of their own, and so look them up in the page's. */
+function borrowedNames(ctx: PDFContext, xo: PDFDict): Set<string> {
+  const names = new Set<string>();
+  for (const value of xo.values()) {
+    const form = get(ctx, value);
+    if (!(form instanceof PDFStream) || subtype(form) !== '/Form' || form.dict.get(PDFName.of('Resources'))) continue;
+    for (const { op, args } of parseContent(streamBytes(form) ?? new Uint8Array())) if (op === 'Do') names.add(nameArg(args[0]) ?? '');
+  }
+  return names;
 }
 
 /** Take deleted pictures out of this page's resources (copy-on-write: other pages may share the dictionaries). */
@@ -237,6 +261,9 @@ function removeUnused(doc: PDFDocument, a: PageImageAnalysis, deleted: PageImage
   const note = (o: PDFObject | undefined) => { if (o instanceof PDFRef) refs.push(o); };
   const xo = get(ctx, res.get(PDFName.of('XObject')));
   if (!(xo instanceof PDFDict)) return [];
+  // still drawn through such a form: the picture is in use, so it stays
+  for (const name of borrowedNames(ctx, xo)) names.delete(name);
+  if (!names.size) return [];
   note(node.get(PDFName.of('Resources')));
   note(res.get(PDFName.of('XObject')));
   const ownRes = res.clone(ctx), ownXo = xo.clone(ctx);
