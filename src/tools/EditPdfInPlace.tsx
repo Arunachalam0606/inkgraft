@@ -1,22 +1,23 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
-  AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, EraserIcon, HighlighterIcon, ImagePlusIcon, ItalicIcon,
+  AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, ChevronLeftIcon, ChevronRightIcon, EraserIcon, HighlighterIcon, ImagePlusIcon, ItalicIcon,
   KeyboardIcon, MinusIcon, MoreHorizontalIcon, MousePointer2Icon, PlusIcon, Redo2Icon, RotateCcwIcon, ScanTextIcon,
   SignatureIcon, StrikethroughIcon, Trash2Icon, TypeIcon, UnderlineIcon, Undo2Icon,
 } from 'lucide-react';
 
-import { CanvasViewport } from '../components/editor/CanvasViewport';
+import { CanvasViewport, clampZoom } from '../components/editor/CanvasViewport';
 import { ContextMenu, type MenuItem } from '../components/editor/ContextMenu';
 import { EditorShell } from '../components/editor/EditorShell';
 import { InspectorInput, InspectorNote, InspectorRow, InspectorSection } from '../components/editor/Inspector';
 import { PageRail } from '../components/editor/PageRail';
-import { ToolBar, type EditorTool } from '../components/editor/ToolBar';
+import { PhoneActions, ToolBar, type EditorTool } from '../components/editor/ToolBar';
 import { TransformBox } from '../components/TransformBox';
 import { useEditorShortcuts } from '../components/editor/useEditorShortcuts';
 import type { LoadedPdf } from '../components/pages';
-import { Button, Checkbox, Segmented, Switch } from '../components/ui';
-import { useInlinePdfEditor, type InlinePdfEditor, type InspectorPatch, type OverlayElement, type RoomStatus, type RunView } from '../hooks/useInlinePdfEditor';
+import { Button, Checkbox, IconButton, Segmented, Switch } from '../components/ui';
+import { useCompact, type Detent } from '../components/Sheet';
+import { useInlinePdfEditor, type InlinePdfEditor, type ImageView, type InspectorPatch, type OverlayElement, type RoomStatus, type RunView } from '../hooks/useInlinePdfEditor';
 import type { FontFamilyKind } from '../lib/pdfEdit';
 import { svgPath } from '../lib/glyphEngine';
 import { rotate } from '../lib/transform';
@@ -43,7 +44,7 @@ const FONT_FAMILIES: { label: string; value: FontFamilyKind }[] = [
   { label: 'Mono', value: 'monospace' },
 ];
 
-/** Layout width of the page in CSS px; the viewport's zoom is a transform on top, so the hook's scale never changes with zoom. */
+/** Layout width of the page in CSS px (phones use the width they have, so 100% fits); the viewport's zoom is a transform on top, so the hook's scale never changes with zoom. */
 const PAGE_W = 820;
 
 const fieldCls = 'h-9 w-full rounded-[10px] bg-surface-2 px-3 text-[13.5px] text-fg outline-none placeholder:text-faint pointer-coarse:h-11';
@@ -51,12 +52,12 @@ const rowBtn = (on: boolean) =>
   `inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-3 text-[13px] transition-colors pointer-coarse:h-11 ${on ? 'bg-fg text-bg' : 'bg-surface-2 text-muted hover:text-fg'}`;
 
 const TOOLS: EditorTool[] = [
-  { id: 'select', label: 'Select', icon: MousePointer2Icon, shortcut: 'V' },
-  { id: 'text', label: 'Text', icon: TypeIcon, shortcut: 'T' },
-  { id: 'cover', label: 'Cover (hides, does not remove)', icon: EraserIcon, shortcut: 'R' },
-  { id: 'highlight', label: 'Highlight', icon: HighlighterIcon },
-  { id: 'image', label: 'Image', icon: ImagePlusIcon },
-  { id: 'signature', label: 'Signature', icon: SignatureIcon },
+  { id: 'select', label: 'Select', icon: MousePointer2Icon, shortcut: 'V', short: 'Select' },
+  { id: 'text', label: 'Text', icon: TypeIcon, shortcut: 'T', short: 'Text' },
+  { id: 'cover', label: 'Cover (hides, does not remove)', icon: EraserIcon, shortcut: 'R', short: 'Cover' },
+  { id: 'highlight', label: 'Highlight', icon: HighlighterIcon, short: 'Highlight' },
+  { id: 'image', label: 'Image', icon: ImagePlusIcon, short: 'Image' },
+  { id: 'signature', label: 'Signature', icon: SignatureIcon, short: 'Sign' },
   { id: 'undo', label: 'Undo', icon: Undo2Icon, shortcut: '⌘Z' },
   { id: 'redo', label: 'Redo', icon: Redo2Icon, shortcut: '⇧⌘Z' },
 ];
@@ -94,8 +95,24 @@ export function InPlaceEditor({
 }) {
   const ed = useInlinePdfEditor(pdf, onDone, onError);
   const { handleKey, consent, sigOpen } = ed;
-  const [detent, setDetent] = useState<'peek' | 'half'>('peek');
+  const compact = useCompact();
+  const [detent, setDetent] = useState<Detent>('closed');
   const [pending, setPending] = useState<Pending>();
+  const [zoom, setZoom] = useState(1);
+  const host = useRef<HTMLDivElement>(null);
+  const [hostW, setHostW] = useState(0);
+  useLayoutEffect(() => {
+    const el = host.current!;
+    setHostW(el.clientWidth);
+    const ro = new ResizeObserver(() => setHostW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const pageW = compact && hostW ? hostW : PAGE_W;
+
+  // the phone sheet is there only while something is selected
+  const selKey = [...ed.selection.runs, ...ed.selection.overlays, ...ed.selection.images].join();
+  useEffect(() => setDetent(selKey ? 'peek' : 'closed'), [selKey]);
 
   // Keys the shell hook doesn't own (select all, Enter to type, Esc) stay with the engine's handler; the rest
   // come from useEditorShortcuts, so nothing is bound twice. Neither fires while typing or while a dialog is open.
@@ -138,7 +155,11 @@ export function InPlaceEditor({
 
   const v = ed.inspector;
   const bump = (d: number) => v?.size !== undefined && ed.setInspector({ size: Math.max(1, v.size + d) });
-  const phoneActions = v && ed.selection.runs.length ? [
+  const pic = ed.selection.images[0];
+  const phoneActions = pic ? [
+    { id: 'delete-picture', label: 'Delete picture', icon: Trash2Icon, onClick: () => ed.deleteImages([pic]) },
+    { id: 'reset-picture', label: 'Reset picture', icon: RotateCcwIcon, onClick: () => ed.resetImages([pic]) },
+  ] : v && ed.selection.runs.length ? [
     { id: 'keyboard', label: 'Type', icon: KeyboardIcon, onClick: () => ed.beginEdit(ed.selection.runs[0]) },
     { id: 'bold', label: 'Bold', icon: BoldIcon, on: !!v.bold, onClick: () => ed.setInspector({ bold: !v.bold }) },
     { id: 'smaller', label: 'Smaller', icon: MinusIcon, onClick: () => bump(-1) },
@@ -147,9 +168,41 @@ export function InPlaceEditor({
     { id: 'more', label: 'More', icon: MoreHorizontalIcon, onClick: () => setDetent('half') },
   ] : undefined;
 
+  const iconAction = (id: string) => ({ disabled: !(id === 'undo' ? ed.canUndo : ed.canRedo), onClick: () => act(id) });
+  const controls = (
+    <div className="mt-1 flex items-center gap-1 pt-1 shadow-[0_-1px_0_var(--line)]">
+      <IconButton label="Undo" {...iconAction('undo')}><Undo2Icon /></IconButton>
+      <IconButton label="Redo" {...iconAction('redo')}><Redo2Icon /></IconButton>
+      <span className="flex-1" />
+      <IconButton label="Zoom out" onClick={() => setZoom(clampZoom(zoom / 1.2))}><MinusIcon /></IconButton>
+      <span className="w-12 text-center font-mono text-[12px] text-muted tabular-nums" aria-live="polite">{Math.round(zoom * 100)}%</span>
+      <IconButton label="Zoom in" onClick={() => setZoom(clampZoom(zoom * 1.2))}><PlusIcon /></IconButton>
+    </div>
+  );
+  const pageRail = <PageRail doc={pdf.doc} count={ed.pageCount} current={ed.page} onSelect={ed.setPage} edited={ed.editedPages} horizontal={compact} />;
+  const rail = compact ? (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+      <div className="flex items-center justify-center gap-2">
+        <IconButton label="Previous page" disabled={ed.page <= 1} onClick={() => ed.setPage(ed.page - 1)}><ChevronLeftIcon /></IconButton>
+        <span className="min-w-16 text-center font-mono text-[12px] text-muted tabular-nums" aria-live="polite">{ed.page} / {ed.pageCount}</span>
+        <IconButton label="Next page" disabled={ed.page >= ed.pageCount} onClick={() => ed.setPage(ed.page + 1)}><ChevronRightIcon /></IconButton>
+      </div>
+      {ed.pageCount > 1 && pageRail}
+    </div>
+  ) : pageRail;
+
   const menuFor = (e: React.MouseEvent): MenuItem[] => {
     if ((e.nativeEvent as PointerEvent).pointerType === 'touch') return [];
-    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-run],[data-overlay]');
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-run],[data-overlay],[data-image]');
+    if (el?.dataset.image) {
+      const id = el.dataset.image;
+      ed.selectImage(id);
+      return [
+        { id: 'reset', label: 'Reset', onSelect: () => ed.resetImages([id]) },
+        // not deleteSelection: the new selection has not rendered yet
+        { id: 'delete', label: 'Delete', hint: '⌫', danger: true, onSelect: () => ed.deleteImages([id]) },
+      ];
+    }
     if (el?.dataset.run) {
       const id = el.dataset.run;
       ed.selectRun(id);
@@ -169,17 +222,8 @@ export function InPlaceEditor({
   };
 
   const ovl = ed.selectedOverlay;
-  const inspector = (
+  const extras = (
     <>
-      {ovl ? (
-        <OverlayInspector overlay={ovl} room={ed.roomStatus(ovl.id)} rotated={ed.pageRotated} onRemember={ed.remember} onUpdate={(p) => ed.updateOverlay(ovl.id, p)} onRemove={() => ed.removeOverlay(ovl.id)} />
-      ) : v ? (
-        <TextInspector ed={ed} />
-      ) : (
-        <InspectorSection>
-          <p className="text-[13px] leading-relaxed text-muted">Click any text on the page to rewrite it, or drag it to move it. Enter saves a line, Esc cancels.</p>
-        </InspectorSection>
-      )}
       {ed.runs.length === 0 && !ed.loadingPage && (
         <InspectorNote tone="warn">No editable text on page {ed.page}. It may be a scan or drawn as pictures. You can still add text, images, covers and highlights.</InspectorNote>
       )}
@@ -192,31 +236,58 @@ export function InPlaceEditor({
       </InspectorSection>
     </>
   );
+  const inspector = (
+    <>
+      {pic ? (
+        <>
+          <InspectorNote>Picture in the PDF. Drag to move, corners to resize, knob to rotate. It is moved in the file, not copied.</InspectorNote>
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={() => ed.deleteImages([pic])} icon={<Trash2Icon />}>Delete picture</Button>
+            <Button variant="secondary" size="sm" onClick={() => ed.resetImages([pic])} icon={<RotateCcwIcon />}>Reset</Button>
+          </div>
+        </>
+      ) : ovl ? (
+        <OverlayInspector overlay={ovl} room={ed.roomStatus(ovl.id)} rotated={ed.pageRotated} onRemember={ed.remember} onUpdate={(p) => ed.updateOverlay(ovl.id, p)} onRemove={() => ed.removeOverlay(ovl.id)} />
+      ) : v ? (
+        <TextInspector ed={ed} />
+      ) : (
+        <InspectorSection>
+          <p className="text-[13px] leading-relaxed text-muted">Click any text on the page to rewrite it, or drag it to move it. Click a picture to move, resize or rotate it. Enter saves a line, Esc cancels.</p>
+        </InspectorSection>
+      )}
+      {extras}
+    </>
+  );
 
   return (
-    <div data-phone-editor className="mt-4 max-md:mt-3 max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col max-md:px-2">
+    <div ref={host} className="mt-4 max-md:mt-3">
       <EditorShell
         tabs={[{ id: 'file', name: pdf.file.name }]} activeTab="file" onTab={() => undefined}
         onExport={() => void ed.save()} exportBusy={ed.busy} exportDisabled={!ed.totalChanges}
         exportLabel={ed.totalChanges > 0 ? `Save PDF · ${ed.totalChanges}` : 'Save PDF'}
-        status={ed.totalChanges > 0 ? 'Edited · not uploaded' : 'Nothing changed yet'}
-        rail={<PageRail doc={pdf.doc} count={ed.pageCount} current={ed.page} onSelect={ed.setPage} edited={ed.editedPages} />}
-        inspector={<div className="grid content-start gap-4">{inspector}</div>} inspectorTitle={v ? 'Text' : ovl ? 'Object' : 'Properties'} detent={detent} onDetent={(d) => setDetent(d === 'full' ? 'half' : d === 'closed' ? 'peek' : d)}
-        toolbar={<ToolBar tools={tools} active={ed.tool} onSelect={act} phoneActions={phoneActions} />}
+        status={compact ? `${ed.totalChanges} edit${ed.totalChanges === 1 ? '' : 's'} · not uploaded` : ed.totalChanges > 0 ? 'Edited · not uploaded' : 'Nothing changed yet'}
+        rail={rail}
+        inspector={<div className="grid content-start gap-4">{inspector}</div>} inspectorTitle={pic ? 'Picture' : v ? 'Text' : ovl ? 'Object' : 'Properties'} detent={detent} onDetent={(d) => { setDetent(d === 'full' ? 'half' : d); if (d === 'closed') ed.clearSelection(); }}
+        below={selKey ? undefined : <div className="grid gap-4">{extras}</div>}
+        sheetHeader={phoneActions && <PhoneActions actions={phoneActions} />}
+        toolbar={<ToolBar tools={compact ? tools.slice(0, 6) : tools} active={ed.tool} onSelect={act} controls={controls} />}
         canvas={(
-          <CanvasViewport contentWidth={PAGE_W}>
+          <CanvasViewport contentWidth={pageW} flow={compact} zoom={compact ? zoom : undefined} onZoom={compact ? setZoom : undefined}>
             <ContextMenu items={menuFor} className="w-fit">
               <div
                 ref={ed.boxRef}
-                onPointerDown={ed.canvasPointerDown}
-                style={{ width: PAGE_W }}
+                onPointerDownCapture={ed.canvasPointerDown}
+                onClick={ed.canvasClick}
+                style={{ width: pageW }}
                 className={`relative overflow-hidden rounded-[4px] bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)] select-none ${ed.tool === 'text' ? 'cursor-text' : ''}`}
               >
                 {ed.pageUrl ? (
-                  <img src={ed.pageUrl} data-page="1" alt={`Page ${ed.page}`} className="block w-full" draggable={false} />
+                  <img src={ed.pageUrl} data-page="1" alt={`Page ${ed.page}`} className="block w-full [-webkit-touch-callout:none]" draggable={false} />
                 ) : (
                   <div className="aspect-[3/4]" />
                 )}
+
+                {ed.images.map((img) => <ImageBox key={img.id} ed={ed} image={img} />)}
 
                 {ed.runs.map((run) =>
                   ed.editing?.id === run.id ? (
@@ -256,6 +327,29 @@ function runFrame(ed: InlinePdfEditor, run: RunView) {
   const width = run.width * ed.scale, height = (run.ascent - run.descent) * ed.scale;
   const c = rotate(width / 2, (-(run.ascent + run.descent) / 2) * ed.scale, run.angle);
   return { left: run.x * ed.scale + c.x - width / 2, top: run.y * ed.scale + c.y - height / 2, width, height };
+}
+
+/** A picture already in the page. Aspect is kept: a finger on a corner must not squash a photo. */
+function ImageBox({ ed, image }: { ed: InlinePdfEditor; image: ImageView }) {
+  const { box } = image, k = ed.scale;
+  return (
+    <TransformBox
+      selected={image.selected}
+      rot={box.rot}
+      rotatable
+      uniform
+      data-image={image.id}
+      role="button"
+      aria-label="Picture in the PDF"
+      // touch selects on tap (click), so a swipe that starts here only scrolls
+      onPointerDown={(e) => e.pointerType !== 'touch' && ed.selectImage(image.id)}
+      onClick={() => ed.selectImage(image.id)}
+      onStart={ed.remember}
+      onChange={(b) => ed.setImageBox(image.id, { cx: b.cx / k, cy: b.cy / k, w: b.w / k, h: b.h / k, rot: b.rot })}
+      style={{ left: (box.cx - box.w / 2) * k, top: (box.cy - box.h / 2) * k, width: box.w * k, height: box.h * k }}
+      className={image.selected ? '' : 'hover:outline-1 hover:outline-accent/50'}
+    />
+  );
 }
 
 function RunBox({ ed, run }: { ed: InlinePdfEditor; run: RunView }) {

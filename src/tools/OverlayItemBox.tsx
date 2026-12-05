@@ -60,7 +60,9 @@ export function OverlayItemBox(props: {
       uniform={overlay.kind === 'text'}
       data-overlay={overlay.id}
       aria-label={`${overlay.kind} overlay`}
-      onPointerDown={onSelect}
+      // touch selects on tap (click), so a swipe that starts here only scrolls
+      onPointerDown={(e) => e.pointerType !== 'touch' && onSelect()}
+      onClick={onSelect}
       onKeyDown={handleKeyDown}
       onStart={() => { from.current = { size: overlay.size ?? 14, fw: overlay.fw }; onDragStart(); }}
       onChange={(box, { kind, stage }) => onChange({
