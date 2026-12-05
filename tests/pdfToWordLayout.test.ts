@@ -29,18 +29,18 @@ test('same layout: lines keep position and style, and only emitted text leaves t
   });
   const zip = await JSZip.loadAsync(out);
   const xml = await zip.file('word/document.xml')!.async('string');
-  const paragraphs = xml.match(/<w:p>.*?<\/w:p>/gs)!;
-  const find = (text: string) => paragraphs.find((p) => p.includes(`>${text}<`))!;
-  const attr = (p: string, name: string) => Number(new RegExp(`<w:framePr[^>]*w:${name}="(\\d+)"`).exec(p)![1]);
+  const boxes = xml.match(/<wp:anchor.*?<\/wp:anchor>/gs)!;
+  const find = (text: string) => boxes.find((p) => p.includes(`>${text}<`))!;
+  const offset = (box: string, axis: 'H' | 'V') => Number(new RegExp(`<wp:position${axis}[^>]*><wp:posOffset>(-?\\d+)<`).exec(box)![1]);
 
   const name = find('Jane Doe');
-  assert.equal(attr(name, 'x'), 1440);
-  assert.ok(Math.abs(attr(name, 'y') - 1080) <= 40);
+  assert.equal(offset(name, 'H'), 72 * 12700);
+  assert.ok(Math.abs(offset(name, 'V') - 54 * 12700) <= 2 * 12700);
   assert.match(name, /w:ascii="Times New Roman"/);
   assert.match(name, /<w:b\/>/);
   assert.match(name, /<w:sz w:val="40"\/>/);
   assert.match(name, /w:color w:val="1a4d99"/i);
-  assert.equal(attr(find('Senior engineer'), 'x'), 4000, 'a column gap starts a new frame');
+  assert.equal(offset(find('Senior engineer'), 'H'), 200 * 12700, 'a column gap starts a new box');
   assert.ok(find('2019 - 2021'));
   assert.ok(find('Turned page'));
   assert.ok(!xml.includes('SIDE'));

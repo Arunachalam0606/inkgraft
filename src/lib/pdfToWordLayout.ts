@@ -1,11 +1,12 @@
-// "Same layout" PDF → Word: every line of text becomes a page-anchored frame, over a picture of everything else
+// "Same layout" PDF → Word: every line of text becomes a page-anchored DrawingML text box, over a picture of everything else
 // (rules, fills, photos). The text that is made editable is exactly the text hidden from that picture.
 // Pure (pdf-lib + docx): the browser supplies the page renderer.
 import { PDFDocument, PDFName, StandardFonts, type PDFPage } from '@cantoo/pdf-lib';
 import {
-  Document, FrameAnchorType, FrameWrap, HeightRule, HorizontalPositionRelativeFrom, ImageRun, Packer,
-  PageOrientation, Paragraph, SectionType, TextRun, TextWrappingType, VerticalPositionRelativeFrom,
+  Document, HorizontalPositionRelativeFrom, ImageRun, Packer, PageOrientation, Paragraph, SectionType, TextRun,
+  TextWrappingType, VerticalPositionRelativeFrom,
 } from 'docx';
+import { ShapeRun } from 'docx/shapes';
 
 import { latin1 } from './pdfContent.ts';
 import { analyzePageText, type PageTextAnalysis, type TextRunItem } from './pdfTextEdit.ts';
@@ -91,7 +92,7 @@ function hide(doc: PDFDocument, a: PageTextAnalysis, ids: Set<string>) {
 }
 
 /** Rows by baseline, then split at wide gaps so columns become separate frames. */
-function group(items: TextRunItem[], v: View): { words: Word[]; nextX: number }[] {
+function group(items: TextRunItem[], v: View): { words: Word[] }[] {
   const placed = items.map((item) => {
     const [x, y] = v.at(...item.origin);
     return { item, x, y, space: false };
@@ -113,7 +114,7 @@ function group(items: TextRunItem[], v: View): { words: Word[]; nextX: number }[
       w.space = gap > 0.15 * w.item.size && !/\s$/.test(prev.item.text) && !/^\s/.test(w.item.text);
       line.push(w);
     }
-    return lines.map((words, i) => ({ words, nextX: lines[i + 1]?.[0].x ?? v.W }));
+    return lines.map((words) => ({ words }));
   });
 }
 
@@ -146,61 +147,60 @@ function spacing(item: TextRunItem, fam: string, measure: Measure): number {
   return twips(Math.max(-0.2 * item.size, Math.min(0.2 * item.size, extra)));
 }
 
-function lineParagraph({ words, nextX }: { words: Word[]; nextX: number }, measure: Measure): Paragraph {
+/** Pinned to a point on the page, in points from its top left corner. */
+const floating = (x: number, y: number, behindDocument: boolean) => ({
+  horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: Math.round(x * 12700) },
+  verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: Math.round(y * 12700) },
+  behindDocument,
+  allowOverlap: true,
+  lockAnchor: true,
+  wrap: { type: TextWrappingType.NONE },
+});
+const px = (pt: number) => Math.round((pt * 4) / 3);
+
+/** One line as a borderless text box. Text boxes, not paragraph frames: Quick Look and phone previews ignore frames. */
+function lineBox({ words }: { words: Word[] }, measure: Measure): ShapeRun {
   const first = words[0];
   const last = words[words.length - 1];
   const size = Math.max(...words.map((w) => w.item.size));
-  // never narrower than the line itself plus slack, or a wider substitute font would wrap it
-  const width = Math.max(nextX - first.x - 1, (last.x + last.item.width - first.x) * 1.15 + 2);
-  return new Paragraph({
+  const runs = words.map(({ item, space }) => {
+    const font = family(item);
+    const points = Math.round(item.size * 2);
+    const scale = Math.round(item.hScale * 100);
+    return new TextRun({
+      text: (space ? ' ' : '') + item.text,
+      font: { ascii: font, hAnsi: font, cs: font, eastAsia: font },
+      size: points,
+      sizeComplexScript: points,
+      bold: item.bold,
+      boldComplexScript: item.bold,
+      italics: item.italic,
+      color: item.color === '#000000' ? undefined : item.color.slice(1),
+      scale: scale === 100 ? undefined : scale,
+      characterSpacing: spacing(item, font, measure) || undefined,
+    });
+  });
+  return new ShapeRun({
+    type: 'rectangle',
+    // slack so a wider substitute font does not clip
+    transformation: { width: px((last.x + last.item.width - first.x) * 1.15 + 2), height: px(size * 1.4) },
     // shortcut: assumes the stand-in font's ascent is 0.9 em (baseline error about 1 pt); read real metrics if that shows
-    frame: {
-      type: 'absolute',
-      position: { x: twips(first.x), y: Math.max(0, twips(first.y - 0.9 * size)) },
-      width: twips(width),
-      anchor: { horizontal: FrameAnchorType.PAGE, vertical: FrameAnchorType.PAGE },
-      wrap: FrameWrap.AROUND,
-      rule: HeightRule.AUTO,
-    },
-    spacing: { before: 0, after: 0, line: 240 },
-    children: words.map(({ item, space }) => {
-      const font = family(item);
-      const points = Math.round(item.size * 2);
-      const scale = Math.round(item.hScale * 100);
-      return new TextRun({
-        text: (space ? ' ' : '') + item.text,
-        font: { ascii: font, hAnsi: font, cs: font, eastAsia: font },
-        size: points,
-        sizeComplexScript: points,
-        bold: item.bold,
-        boldComplexScript: item.bold,
-        italics: item.italic,
-        color: item.color === '#000000' ? undefined : item.color.slice(1),
-        scale: scale === 100 ? undefined : scale,
-        characterSpacing: spacing(item, font, measure) || undefined,
-      });
-    }),
+    floating: floating(first.x, first.y - 0.9 * size, false),
+    line: 'none',
+    textOptions: { margins: { top: 0, right: 0, bottom: 0, left: 0 }, wrap: false, verticalAlignment: 'top' },
+    children: [new Paragraph({ spacing: { before: 0, after: 0, line: 240 }, children: runs })],
   });
 }
 
-/** The page picture, floating behind the text at the page's top left corner. */
-function artParagraph(art: PageArt | undefined, v: View): Paragraph {
-  return new Paragraph({
-    run: { size: 2 },
-    children: art ? [new ImageRun({
-      type: art.type,
-      data: art.data,
-      transformation: { width: (v.W * 4) / 3, height: (v.H * 4) / 3 },
-      floating: {
-        horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: 0 },
-        verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: 0 },
-        behindDocument: true,
-        allowOverlap: true,
-        lockAnchor: true,
-        wrap: { type: TextWrappingType.NONE },
-      },
-    })] : [],
-  });
+/** One paragraph holds everything on the page: the page picture behind, then the lines in reading order. */
+function pageParagraph(art: PageArt | undefined, v: View, lines: { words: Word[] }[], measure: Measure): Paragraph {
+  const picture = art ? [new ImageRun({
+    type: art.type,
+    data: art.data,
+    transformation: { width: (v.W * 4) / 3, height: (v.H * 4) / 3 },
+    floating: floating(0, 0, true),
+  })] : [];
+  return new Paragraph({ run: { size: 2 }, children: [...picture, ...lines.map((line) => lineBox(line, measure))] });
 }
 
 export async function pdfToWordLayout(bytes: Uint8Array, renderArt?: RenderArt): Promise<Uint8Array> {
@@ -237,7 +237,7 @@ export async function pdfToWordLayout(bytes: Uint8Array, renderArt?: RenderArt):
           margin: { top: 0, right: 0, bottom: 0, left: 0, header: 0, footer: 0, gutter: 0 },
         },
       },
-      children: [artParagraph(art[index], v), ...lines.map((line) => lineParagraph(line, measure))],
+      children: [pageParagraph(art[index], v, lines, measure)],
     })),
   }), 'uint8array');
 }

@@ -336,7 +336,7 @@ export function PdfToWord() {
         { value: 'breaks', label: 'Text pages' },
         { value: 'flow', label: 'Text flow' },
       ]}
-      note="Same layout puts each line where it was, over a picture of the page's rules, fills and photos. Some text (scans, rotated or right-to-left lines) stays part of the picture; run Clean Up Scan first on scans. For Google Docs, use a text option."
+      note="Same layout puts each line in a text box where it was, over a picture of rules, fills and photos. Scans, rotated and right-to-left lines stay in the picture; run Clean Up Scan first on scans. For Google Docs or Word to PDF, use a text option."
       extension="docx"
       mimeType={DOCX_MIME}
       convert={(bytes, option) => option === 'layout'
