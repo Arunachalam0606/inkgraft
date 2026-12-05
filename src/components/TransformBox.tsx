@@ -137,8 +137,9 @@ export function TransformBox({
       // a drag is not a click; a touch drag fires none, so each new press starts clean
       onPointerDownCapture={() => { dragged.current = false; }}
       onClickCapture={(e) => { if (dragged.current) { dragged.current = false; e.stopPropagation(); e.preventDefault(); } else onClickCapture?.(e); }}
-      style={{ ...style, transform: rot ? `rotate(${rot}deg)` : undefined }}
-      className={`absolute ${edges ? '' : 'cursor-move'} ${selected && !edges ? 'touch-none' : ''} ${selected ? 'z-10 outline-1 outline-accent' : ''} ${className}`}
+      // inline: the global [role=button] touch-action beats a utility class, and the browser would take the drag
+      style={{ ...style, ...(selected && !edges ? { touchAction: 'none' } : null), transform: rot ? `rotate(${rot}deg)` : undefined }}
+      className={`absolute ${edges ? '' : 'cursor-move'} ${selected ? 'z-10 outline-1 outline-accent' : ''} ${className}`}
     >
       {children}
       {selected && (
