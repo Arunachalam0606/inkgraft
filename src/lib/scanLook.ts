@@ -1,5 +1,6 @@
 // "Scanned copy" look: what an office flatbed/ADF scanner does to a page, on RGBA buffers (no DOM). tests/scanLook.test.ts
 import { gauss, lumaPlane, sharpen, threshold, type Img } from './filters.ts';
+import { foldField, foldSpec, type FoldKind } from './scanFold.ts';
 
 export interface ScanLook {
   mode: 'color' | 'gray' | 'bw';
@@ -13,14 +14,20 @@ export interface ScanLook {
   dust: number; // 0–1 toner speckles and dust on the glass
   lid: number; // 0–1 shadow line along the top edge from the lid
   ink: number; // 0–1 ink density: deeper midtones, blacks rich but never pure #000
+  fold: FoldKind; // how the sheet was folded before scanning
+  foldDepth: number; // 0–1 how hard it was creased
+  foldMemory: number; // 0–1 how much of the fold the paper kept
+  foldPages: number[] | 'all'; // 1-based page numbers
 }
+
+const FLAT = { fold: 'none', foldDepth: 0.8, foldMemory: 0.35, foldPages: 'all' } as const;
 
 export type PresetId = 'office' | 'copier' | 'phone';
 /** Presets, with the JPEG quality each implies. */
 export const PRESETS: Record<PresetId, { label: string; quality: number; look: Omit<ScanLook, 'seed'> }> = {
-  office: { label: 'Office scanner (clean)', quality: 0.8, look: { mode: 'color', skew: 0.5, paper: 0.35, grain: 0.25, blur: 0.4, sharpen: 0.5, light: 0.25, dust: 0.05, lid: 0.2, ink: 0.55 } },
-  copier: { label: 'Old photocopier', quality: 0.7, look: { mode: 'gray', skew: 1.2, paper: 0.6, grain: 0.6, blur: 0.6, sharpen: 0.7, light: 0.5, dust: 0.6, lid: 0.7, ink: 0.9 } },
-  phone: { label: 'Phone scan app', quality: 0.68, look: { mode: 'color', skew: 0.3, paper: 0.15, grain: 0.45, blur: 0.5, sharpen: 0.8, light: 0.6, dust: 0, lid: 0, ink: 0.7 } },
+  office: { label: 'Office scanner (clean)', quality: 0.8, look: { mode: 'color', skew: 0.5, paper: 0.35, grain: 0.25, blur: 0.4, sharpen: 0.5, light: 0.25, dust: 0.05, lid: 0.2, ink: 0.55, ...FLAT } },
+  copier: { label: 'Old photocopier', quality: 0.7, look: { mode: 'gray', skew: 1.2, paper: 0.6, grain: 0.6, blur: 0.6, sharpen: 0.7, light: 0.5, dust: 0.6, lid: 0.7, ink: 0.9, ...FLAT } },
+  phone: { label: 'Phone scan app', quality: 0.68, look: { mode: 'color', skew: 0.3, paper: 0.15, grain: 0.45, blur: 0.5, sharpen: 0.8, light: 0.6, dust: 0, lid: 0, ink: 0.7, ...FLAT } },
 };
 
 /** Small seeded PRNG (mulberry32): the same seed always gives the same scan. */
@@ -46,9 +53,10 @@ export function layout(w: number, h: number, o: Pick<ScanLook, 'seed' | 'skew'>)
 
 /**
  * Turn a rendered page into a scanned copy of the same pixel size. `px` = resolution relative to 300 DPI, so blur
- * radii, speck sizes and shadows stay physically the same at any DPI. Returns a new image; `src` is not touched.
+ * radii, speck sizes and shadows stay physically the same at any DPI. `page` is the 0-based page index. Returns a new
+ * image; `src` is not touched.
  */
-export function scanLook(src: Img, o: ScanLook, px = 1): Img {
+export function scanLook(src: Img, o: ScanLook, px = 1, page = 0): Img {
   const { width: w, height: h, data: s } = src, n = w * h;
   const { angle, scale, dx, dy, r } = layout(w, h, o);
   const a = (angle * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), cx = w / 2, cy = h / 2;
@@ -63,12 +71,16 @@ export function scanLook(src: Img, o: ScanLook, px = 1): Img {
   const ga = r() * Math.PI * 2, gx = Math.cos(ga), gy = Math.sin(ga); // direction the lamp falls off towards
   const planes = Array.from({ length: k }, () => new Float32Array(n));
   const sample = new Float32Array(3);
+  const folded = o.fold !== 'none' && o.foldDepth > 0 && (o.foldPages === 'all' || o.foldPages.includes(page + 1));
+  const field = folded ? foldField(foldSpec(o.fold, o.seed, page, w / px, h / px, o.foldDepth, o.foldMemory), w, h, px) : null;
 
   for (let y = 0; y < h; y++) {
     const ny = y / h - 0.5, lidY = y / px;
     const lidF = 1 - o.lid * (0.2 * Math.exp(-(((lidY - 7) / 3) ** 2)) + 0.07 * Math.exp(-lidY / 40));
     for (let x = 0; x < w; x++) {
-      const X = x + 0.5 - cx - dx, Y = y + 0.5 - cy - dy;
+      const p = y * w + x;
+      // a folded sheet: first find the point of the flat page that this pixel looks at
+      const X = x + 0.5 - cx - dx + (field ? field.du[p] : 0), Y = y + 0.5 - cy - dy + (field ? field.dv[p] : 0);
       const u = (ca * X + sa * Y) / scale + cx, v = (-sa * X + ca * Y) / scale + cy;
       const cover = Math.min(1, Math.max(0, Math.min(u, w - u, v, h - v) * scale + 0.5));
       if (cover > 0) {
@@ -84,8 +96,8 @@ export function scanLook(src: Img, o: ScanLook, px = 1): Img {
         shade = 1 - 0.35 * Math.exp(-out / R);
       }
       const nx = x / w - 0.5, light = 1 - o.light * (0.16 * (nx * nx + ny * ny) + 0.06 * (nx * gx + ny * gy + 0.7));
-      const f = light * lidF, p = y * w + x;
-      for (let c = 0; c < k; c++) planes[c][p] = f * (cover * lut[Math.round(sample[c])] * paper[c] + (1 - cover) * bed[c] * shade);
+      const f = light * lidF, facet = field ? field.shade[p] : 1;
+      for (let c = 0; c < k; c++) planes[c][p] = f * (cover * facet * lut[Math.round(sample[c])] * paper[c] + (1 - cover) * bed[c] * shade);
     }
   }
 

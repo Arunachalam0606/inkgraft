@@ -13,7 +13,7 @@ import { baseName, download, formatBytes, pixels, toCanvas } from '../lib/pdf';
 const PREVIEW_DPI = 100;
 const ACCEPT = 'application/pdf,.pdf,image/jpeg,image/png,image/webp,.docx';
 type Look = Omit<ScanLook, 'seed'>;
-const EFFECTS: { key: Exclude<keyof Look, 'mode'>; label: string; max?: number; unit?: string }[] = [
+const EFFECTS: { key: { [K in keyof Look]: Look[K] extends number ? K : never }[keyof Look]; label: string; max?: number; unit?: string }[] = [
   { key: 'skew', label: 'Tilt', max: 1.5, unit: '°' },
   { key: 'paper', label: 'Paper tone' },
   { key: 'grain', label: 'Grain' },
@@ -43,7 +43,7 @@ export function ScanCopy() {
   useEffect(() => {
     if (!before || !filter) { setAfter(undefined); return; }
     const t = setTimeout(() => {
-      const px = PREVIEW_DPI / 300, out = scanLook(applyFilter(before, filter, px), { ...look, seed: seed + cur }, px);
+      const px = PREVIEW_DPI / 300, out = scanLook(applyFilter(before, filter, px), { ...look, seed: seed + cur }, px, cur);
       setAfter(toCanvas(out).toDataURL(look.mode === 'bw' ? 'image/png' : 'image/jpeg', quality));
     }, 120);
     return () => clearTimeout(t);
@@ -63,7 +63,7 @@ export function ScanCopy() {
         await new Promise((r) => setTimeout(r)); // let the progress paint between heavy pages
         const p = pages[i], canvas = await p.render(dpi), src = pixels(canvas);
         canvas.width = canvas.height = 0;
-        const img = scanLook(applyFilter(src, filters[i], px), { ...look, seed: seed + i }, px);
+        const img = scanLook(applyFilter(src, filters[i], px), { ...look, seed: seed + i }, px, i);
         await addImagePage(out, img, p.w, p.h, quality, look.mode === 'bw');
         if (worker) {
           setStatus(`Reading text on page ${i + 1} of ${pages.length}`);
