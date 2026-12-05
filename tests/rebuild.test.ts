@@ -22,7 +22,7 @@ test('keepAsPixels: low confidence, shaky amounts, missing glyphs and oversized 
 test('planPage keeps unsure words as pixels with no text under them, and never changes text', () => {
   const w = 400, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
   const line = (words: OcrWordPx[]) => ({ words, baseline: { x0: 0, y0: 28, x1: 400, y1: 28 }, rowHeight: 23 });
-  const p = planPage([line([word('Teh', 96, 10), word('blurry', 60, 80), word('qty', 95, 150)]), line([word('??', 20, 10, 60), word('smudge', 49, 80, 60), word('ok', 96, 150, 60)])], m, rgba, w, h, () => true, unit);
+  const p = planPage([line([word('Teh', 96, 10), word('blurry', 60, 80), word('qty', 95, 150)]), line([word('??', 20, 10, 60), word('smudge', 49, 80, 60), word('ok', 96, 150, 60)])], m, rgba, w, h, () => true, unit, m, true);
   assert.deepEqual(p.words.map((x) => x.text), ['Teh', 'qty']);
   assert.equal(p.words[0].baseY, 28);
   assert.equal(p.patches.length, 2, 'one word, then the whole second line');
@@ -129,4 +129,29 @@ test('mergeReadings: a lone retry never becomes sure, agreement does', () => {
   assert.deepEqual([lone.text, lone.conf, lone.agreed, lone.alts], ['S-20,', 84, false, ['S-2O,', '5-20']]);
   const two = mergeReadings(first, [{ text: 'S-20,', conf: 96 }, { text: 'S-20,', conf: 90 }]);
   assert.deepEqual([two.conf, two.agreed], [96, true]);
+});
+
+test('planPage types unsure words one by one and flags them; unreadable marks stay pictures', () => {
+  const w = 600, h = 100, rgba = new Uint8ClampedArray(w * h * 4), m = mask(w, h, { x: 5, y: 5, w: 300, h: 30 });
+  const words = [word('Ref', 96, 10, 10, 30), word('A1', 80, 50, 10, 20), word('B2', 80, 80, 10, 20), word('xq', 20, 200, 10, 20), word('~', 40, 240, 10, 10), word('ok', 20, 260, 10, 20)];
+  words[5].agreed = true;
+  words[1].alts = ['AI'];
+  const line = { words, baseline: { x0: 0, y0: 28, x1: 600, y1: 28 }, rowHeight: 17.6 };
+  const p = planPage([line], m, rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => [x.id, x.text, !!x.unsure]), [[0, 'Ref', false], [1, 'A1', true], [2, 'B2', true], [3, 'ok', true]]);
+  assert.deepEqual(p.words[1].alts, ['AI']);
+  assert.equal(p.patches.length, 2);
+  // typed words, unsure ones included, are not also boxed as pictures
+  assert.ok(p.figures.every((f) => f.y + f.h <= 100));
+  const old = planPage([line], m, rgba, w, h, () => true, unit, m, true);
+  assert.deepEqual(old.words.map((x) => x.text), []);
+  assert.equal(old.patches.length, 1, 'more than half unsure: the whole line stays a picture');
+});
+
+test('planPage does not type specks, bars or a signature read as a letter', () => {
+  const w = 600, h = 400, rgba = new Uint8ClampedArray(w * h * 4), m = mask(w, h);
+  const line = (words: OcrWordPx[]) => ({ words, baseline: { x0: 0, y0: 28, x1: 600, y1: 28 }, rowHeight: 17.6 });
+  const p = planPage([line([word('one', 96, 10), word('two', 96, 80), word('see', 96, 150)]), line([word('|', 85, 10, 60, 2, 3), word('re', 70, 40, 60, 16, 9)]), line([word('A', 72, 10, 100, 110, 90)])], m, rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => x.text).join(' '), 'one two see');
+  assert.equal(p.patches.length, 3);
 });

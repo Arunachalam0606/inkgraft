@@ -9,7 +9,8 @@ export type Fill = Box & { color: Rgb };
 export interface RgbaImg { data: Uint8ClampedArray; width: number; height: number }
 export interface OcrLinePx { words: OcrWordPx[]; baseline: { x0: number; y0: number; x1: number; y1: number }; rowHeight: number }
 export interface Rule { x0: number; y0: number; x1: number; y1: number; t: number; color?: Rgb }
-export interface PlacedWord { text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb }
+/** `unsure`: typed, but below the confidence bar, so a person should check it; always a run of its own. */
+export interface PlacedWord { id: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[] }
 export interface PagePlan { words: PlacedWord[]; patches: Box[]; rules: Rule[]; figures: Box[] }
 
 export const MIN_CONF = 85;
@@ -64,9 +65,10 @@ export function stretch(g: Gray): Gray {
 export function mergeReadings(first: OcrWordPx, retries: { text: string; conf: number }[]): OcrWordPx {
   const all = [first, ...retries.map((r) => ({ text: r.text.trim(), conf: r.conf }))].filter((r) => r.text);
   const best = all.reduce((a, b) => (b.conf > a.conf ? b : a), first);
-  const agreed = all.filter((r) => r.text === best.text).length > 1;
+  const confirmed = all.filter((r) => r.text === best.text).length > 1;
   return {
-    ...first, text: best.text, conf: agreed || best.text === first.text ? best.conf : Math.min(best.conf, MIN_CONF - 1), agreed,
+    ...first, text: best.text, conf: confirmed || best.text === first.text ? best.conf : Math.min(best.conf, MIN_CONF - 1),
+    agreed: new Set(all.map((r) => r.text)).size < all.length, // any two alike: there is something to read
     alts: [...new Set(all.map((r) => r.text))].filter((t) => t !== best.text),
   };
 }
@@ -306,35 +308,43 @@ export function findFigures(mask: Uint8Array, w: number, h: number, text: Box[],
 
 const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 
-export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, hasGlyphs: (text: string) => boolean, unitWidth: (text: string, bold?: boolean) => number, faint = mask): PagePlan {
+export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, hasGlyphs: (text: string) => boolean, unitWidth: (text: string, bold?: boolean) => number, faint = mask, keepUnsure = false): PagePlan {
   const plan: PagePlan = { words: [], patches: [], rules: [], figures: [] };
   const text: Box[] = [];
+  const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
   for (const line of lines) {
     // a long "|" or "___" word is a ruled line the OCR read as text: leave it to the rule finder
     const words = line.words.filter((o) => o.text.trim() && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
       .map((o) => ({ ...o, box: grow(o.box, 0, w, h) }));
     if (!words.length) continue;
     const medianH = median(words.map((o) => o.box.h));
-    const kept = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH));
+    const shaky = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH));
+    // pictures either way: no letters in our fonts, far taller than the line, or nothing readable (handwriting, stamps,
+    // stray marks). keepUnsure also keeps everything below the confidence bar.
+    const kept = words.map((o, i) => (keepUnsure ? shaky[i]
+      : !hasGlyphs(o.text) || o.box.h > 2.5 * medianH || (o.conf < 30 && !o.agreed) || (o.conf < 60 && !/[\p{L}\p{N}]/u.test(o.text))
+        // against the page's usual word: a signature read as one big letter, specks and dashes read as words
+        || (shaky[i] && (o.box.h > 2.5 * pageH || /^\|+$/.test(o.text) || (/[\p{L}\p{N}]/u.test(o.text) && o.box.h < 0.6 * pageH)))));
     text.push(...words.map((o) => o.box));
     // pixels are the only copy of a kept word: text hidden under it would survive a cover in Edit PDF
     const patch = (box: Box) => { plan.patches.push(grow(box, 2, w, h)); };
-    if (kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box))); continue; }
-    const size = lineSize(line.rowHeight, words.filter((_, i) => !kept[i]), unitWidth);
+    if (keepUnsure && kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box))); continue; }
+    const sure = words.filter((_, i) => !kept[i] && !shaky[i]);
+    const size = lineSize(line.rowHeight, sure.length ? sure : words.filter((_, i) => !kept[i]), unitWidth);
     const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0);
     // neighbouring words of one style become one run, so the result can be edited a phrase at a time
     let run: PlacedWord | undefined;
     words.forEach((o, i) => {
       if (kept[i]) { patch(o.box); run = undefined; return; }
       const color = inkColor(rgba, mask, w, o.box), bold = !!o.bold;
-      if (run && run.bold === bold && !RTL.test(run.text + o.text) && color.every((v, c) => Math.abs(v - run!.color[c]) < 60)
+      if (run && !shaky[i] && !run.unsure && run.bold === bold && !RTL.test(run.text + o.text) && color.every((v, c) => Math.abs(v - run!.color[c]) < 60)
         // the next word must start where this run, stretched to its measured width, would put it
         && Math.abs(run.box.x + (unitWidth(`${run.text} `, bold) * run.box.w) / unitWidth(run.text, bold) - o.box.x) < 0.4 * size) {
         run.text += ` ${o.text}`;
         run.box = union([run.box, o.box]);
         return;
       }
-      run = { text: o.text, box: o.box, baseY: y0 + slope * (o.box.x + o.box.w / 2 - x0), size, bold, color };
+      run = { id: plan.words.length, text: o.text, box: o.box, baseY: y0 + slope * (o.box.x + o.box.w / 2 - x0), size, bold, color, ...(shaky[i] && { unsure: true, alts: o.alts ?? [] }) };
       plan.words.push(run);
     });
   }
