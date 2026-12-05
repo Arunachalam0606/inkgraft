@@ -1,7 +1,7 @@
 // "Same layout" PDF → Word: every line of text becomes a page-anchored DrawingML text box, over a picture of everything else
 // (rules, fills, photos). The text that is made editable is exactly the text hidden from that picture.
 // Pure (pdf-lib + docx): the browser supplies the page renderer.
-import { PDFDocument, PDFName, StandardFonts, type PDFPage } from '@cantoo/pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFStream, StandardFonts, type PDFPage } from '@cantoo/pdf-lib';
 import {
   Document, HorizontalPositionRelativeFrom, ImageRun, Packer, PageOrientation, Paragraph, SectionType, TextRun,
   TextWrappingType, VerticalPositionRelativeFrom,
@@ -36,11 +36,149 @@ function view(page: PDFPage): View {
 }
 
 // Stays in the picture: RTL (the analysis returns it in drawing order), symbol-font private-use glyphs
-// (a substitute font draws them as boxes) and control characters (invalid in XML).
-const KEEP_AS_PICTURE = /[\u0000-\u001F֐-ࣿ-יִ-﷿ﹰ-﻿�]/;
+// (a substitute font draws them as boxes) and characters that are invalid in XML.
+export const KEEP_AS_PICTURE = /[\u0000-\u001F\u0590-\u08FF\uE000-\uF8FF\uFB1D-\uFDFF\uFE70-\uFEFF\uFFFD-\uFFFF\p{Cs}\u{10800}-\u{10FFF}]/u;
+
+type Box = [number, number, number, number]; // x0, y0, x1, y1 in user space
+type Matrix = number[];
+
+const concat = (m: Matrix, n: Matrix): Matrix => [
+  m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3],
+  m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3],
+  m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5],
+];
+const moved = (m: Matrix, x: number, y: number): [number, number] => [x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]];
+const bounds = (points: [number, number][]): Box => {
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
+const corners = (m: Matrix, [x0, y0, x1, y1]: Box) => bounds([moved(m, x0, y0), moved(m, x1, y0), moved(m, x0, y1), moved(m, x1, y1)]);
+const overlaps = (a: Box, b: Box) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 0.5 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 0.5;
+const contains = (outer: Box, inner: Box) =>
+  outer[0] <= inner[0] + 0.5 && outer[1] <= inner[1] + 0.5 && outer[2] >= inner[2] - 0.5 && outer[3] >= inner[3] - 0.5;
+const EVERYWHERE: Box = [-Infinity, -Infinity, Infinity, Infinity];
+const numbers = (value: unknown, fallback: number[]) =>
+  value instanceof PDFArray ? value.asArray().map((n) => (n instanceof PDFNumber ? n.asNumber() : 0)) : fallback;
+
+/**
+ * Lines the page does not plainly show: painted over later (including by annotations), cut by a clip, in optional
+ * content, or outside the page. A text box would reveal them, so they stay in the picture. Errs on that side.
+ */
+function covered(page: PDFPage, a: PageTextAnalysis): Set<string> {
+  const lines = a.items.map((item) => {
+    const shows = a.runs.get(item.id)!.elements.flatMap((e) => (e.show ? [e.show.index] : []));
+    const [x, y] = item.origin;
+    const at = (along: number, up: number): [number, number] =>
+      [x + item.dir[0] * along + item.up[0] * up, y + item.dir[1] * along + item.up[1] * up];
+    // baseline to about x-height and a bit: underlines and rules next to the line do not count as covering it
+    const box = bounds([at(0.5, 0), at(item.width - 0.5, 0), at(0.5, 0.65 * item.size), at(item.width - 0.5, 0.65 * item.size)]);
+    return { id: item.id, box, ends: [item.origin, at(item.width, 0)], first: Math.min(...shows), shows: new Set(shows) };
+  });
+  const hidden = new Set<string>();
+  const paint = (index: number, area: Box) => {
+    for (const line of lines) if (line.first < index && overlaps(line.box, area)) hidden.add(line.id);
+  };
+
+  const crop = page.getCropBox();
+  const visible: Box = [crop.x, crop.y, crop.x + crop.width, crop.y + crop.height];
+  for (const line of lines) {
+    if (line.ends.some(([x, y]) => !contains(visible, [x, y, x, y]))) hidden.add(line.id);
+  }
+
+  let state = { ctm: [1, 0, 0, 1, 0, 0] as Matrix, clip: EVERYWHERE, odd: false, width: 1 };
+  const stack: (typeof state)[] = [];
+  let paths: [number, number][][] = [];
+  let clipping = false;
+  const optional: boolean[] = [];
+  const xobjects = page.node.Resources()?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+
+  a.ops.forEach(({ op, args }, index) => {
+    const n = args.map((v) => (typeof v === 'number' ? v : 0));
+    const point = (i: number) => moved(state.ctm, n[i], n[i + 1]);
+    const path = paths[paths.length - 1];
+    switch (op) {
+      case 'q': stack.push({ ...state }); break;
+      case 'Q': state = stack.pop() ?? state; break;
+      case 'cm': state.ctm = concat(n, state.ctm); break;
+      case 'w': state.width = n[0]; break;
+      case 'm': paths.push([point(0)]); break;
+      case 'l': path?.push(point(0)); break;
+      case 'c': path?.push(point(0), point(2), point(4)); break;
+      case 'v': case 'y': path?.push(point(0), point(2)); break;
+      case 'h': if (path) path.push(path[0]); break;
+      case 're': {
+        const [x, y, w, h] = n;
+        paths.push([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(([px, py]) => moved(state.ctm, px, py)));
+        break;
+      }
+      case 'W': case 'W*': clipping = true; break;
+      case 'n': case 'f': case 'F': case 'f*': case 'S': case 's': case 'B': case 'B*': case 'b': case 'b*': {
+        if (/^[fFBb]/.test(op)) paths.forEach((p) => paint(index, bounds(p)));
+        if (/^[SsBb]/.test(op)) {
+          // edge by edge, so a table border drawn around text does not count as covering it
+          const half = (state.width * Math.sqrt(Math.abs(state.ctm[0] * state.ctm[3] - state.ctm[1] * state.ctm[2]))) / 2;
+          for (const p of paths) {
+            const closed = /^[sb]/.test(op) ? [...p, p[0]] : p;
+            for (let i = 1; i < closed.length; i++) {
+              const [x0, y0, x1, y1] = bounds([closed[i - 1], closed[i]]);
+              paint(index, [x0 - half, y0 - half, x1 + half, y1 + half]);
+            }
+          }
+        }
+        if (clipping && paths.length) {
+          const area = bounds(paths.flat());
+          // only a single upright rectangle is known to show everything inside its bounds
+          const rect = paths.length === 1 && paths[0].every(([x, y]) =>
+            (Math.abs(x - area[0]) < 0.01 || Math.abs(x - area[2]) < 0.01) && (Math.abs(y - area[1]) < 0.01 || Math.abs(y - area[3]) < 0.01));
+          const c = state.clip;
+          state.clip = [Math.max(c[0], area[0]), Math.max(c[1], area[1]), Math.min(c[2], area[2]), Math.min(c[3], area[3])];
+          state.odd ||= !rect;
+        }
+        clipping = false;
+        paths = [];
+        break;
+      }
+      case 'BI': paint(index, corners(state.ctm, [0, 0, 1, 1])); break;
+      case 'sh': paint(index, state.clip); break;
+      case 'Do': {
+        const object = xobjects?.lookup(PDFName.of((args[0] as { name?: string })?.name ?? ''));
+        const dict = object instanceof PDFStream ? object.dict : undefined;
+        if (dict?.get(PDFName.of('Subtype')) === PDFName.of('Image')) paint(index, corners(state.ctm, [0, 0, 1, 1]));
+        else if (dict) {
+          const matrix = numbers(dict.lookup(PDFName.of('Matrix')), [1, 0, 0, 1, 0, 0]);
+          const box = numbers(dict.lookup(PDFName.of('BBox')), []) as Box;
+          paint(index, box.length === 4 ? corners(concat(matrix, state.ctm), box) : EVERYWHERE);
+        } else paint(index, EVERYWHERE);
+        break;
+      }
+      case 'BMC': optional.push(false); break;
+      case 'BDC': optional.push((args[0] as { name?: string })?.name === 'OC'); break;
+      case 'EMC': optional.pop(); break;
+      case 'Tj': case 'TJ': case "'": case '"':
+        for (const line of lines) {
+          if (!line.shows.has(index)) continue;
+          if (optional.includes(true) || state.odd || !contains(state.clip, line.box)) hidden.add(line.id);
+        }
+        break;
+    }
+  });
+
+  // annotations are drawn over the page (redaction marks, stamps, filled fields)
+  const annots = page.node.Annots();
+  for (let i = 0; i < (annots?.size() ?? 0); i++) {
+    const annot = annots!.lookup(i);
+    if (!(annot instanceof PDFDict)) continue;
+    const subtype = annot.get(PDFName.of('Subtype'));
+    if (subtype === PDFName.of('Link') || subtype === PDFName.of('Popup')) continue;
+    const r = numbers(annot.lookup(PDFName.of('Rect')), []);
+    if (r.length === 4) paint(Infinity, bounds([[r[0], r[1]], [r[2], r[3]]]));
+  }
+  return hidden;
+}
 
 /** Ids of the lines to emit as text. */
-function pick(a: PageTextAnalysis, v: View): Set<string> {
+function pick(page: PDFPage, a: PageTextAnalysis, v: View): Set<string> {
+  const unseen = covered(page, a);
   const ids = new Set<string>();
   const rejected: TextRunItem[] = [];
   for (const item of a.items) {
@@ -51,7 +189,7 @@ function pick(a: PageTextAnalysis, v: View): Set<string> {
     const upright = right[0] - from[0] > 0.98 && up[1] < from[1];
     // render modes 4–7 also clip, which hiding would undo
     const plain = a.runs.get(item.id)!.elements.every((e) => !e.show || e.show.state.render <= 2);
-    if (item.editable && upright && plain && item.opacity > 0 && !KEEP_AS_PICTURE.test(item.text)) ids.add(item.id);
+    if (item.editable && upright && plain && !unseen.has(item.id) && item.opacity > 0 && !KEEP_AS_PICTURE.test(item.text)) ids.add(item.id);
     else rejected.push(item);
   }
   // one operator can draw several lines: if any of them stays in the picture, the whole operator must
@@ -217,7 +355,7 @@ export async function pdfToWordLayout(bytes: Uint8Array, renderArt?: RenderArt):
   const pages = doc.getPages().map((page, index) => {
     const v = view(page);
     const a = analyzePageText(doc, index, fonts);
-    const ids = pick(a, v);
+    const ids = pick(page, a, v);
     hide(doc, a, ids);
     return { v, lines: group(a.items.filter((i) => ids.has(i.id)), v) };
   });
