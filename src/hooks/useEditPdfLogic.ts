@@ -121,6 +121,8 @@ export function useDocumentEditorLogic(
 ) {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
+  /** set by a block's "insert image below" button, used by the next picked image */
+  const insertAfterRef = useRef<{ page: number; index: number } | null>(null);
 
   const defaultKeepBreaks = true;
   const defaultLoading = true;
@@ -186,6 +188,11 @@ export function useDocumentEditorLogic(
     });
   };
 
+  const pickImage = (after: { page: number; index: number } | null = null) => {
+    insertAfterRef.current = after;
+    imageInputRef.current?.click();
+  };
+
   const addTextBlock = (kind: 'heading' | 'paragraph' | 'list', pageNumber = targetPageForAdd) => {
     const block: DocBlock = {
       id: `doc-b-${nextDocBlockId++}`,
@@ -207,7 +214,7 @@ export function useDocumentEditorLogic(
     try {
       const encoded = await readImageAsPng(file);
       objectUrlsRef.current.push(encoded.url);
-      appendBlock(targetPageForAdd, {
+      const block: DocBlock = {
         id: `doc-img-${nextDocBlockId++}`,
         kind: 'image',
         png: encoded.png,
@@ -215,7 +222,13 @@ export function useDocumentEditorLogic(
         width: encoded.width,
         height: encoded.height,
         caption: '',
-      });
+      };
+      const after = insertAfterRef.current;
+      insertAfterRef.current = null;
+      if (!after) appendBlock(targetPageForAdd, block);
+      else setPages((prev) => prev.map((docPage) => (docPage.pageNumber === after.page
+        ? { ...docPage, blocks: docPage.blocks.toSpliced(after.index + 1, 0, block) }
+        : docPage)));
     } catch (err) {
       onError((err as Error).message);
     }
@@ -309,6 +322,7 @@ export function useDocumentEditorLogic(
 
   return {
     imageInputRef,
+    pickImage,
     pages,
     loading,
     keepPageBreaks,

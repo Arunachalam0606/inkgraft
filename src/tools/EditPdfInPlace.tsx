@@ -15,8 +15,8 @@ import { ToolBar, type EditorTool } from '../components/editor/ToolBar';
 import { TransformBox } from '../components/TransformBox';
 import { useEditorShortcuts } from '../components/editor/useEditorShortcuts';
 import type { LoadedPdf } from '../components/pages';
-import { Button, Checkbox, Segmented } from '../components/ui';
-import { useInlinePdfEditor, type InlinePdfEditor, type InspectorPatch, type OverlayElement, type RunView } from '../hooks/useInlinePdfEditor';
+import { Button, Checkbox, Segmented, Switch } from '../components/ui';
+import { useInlinePdfEditor, type InlinePdfEditor, type InspectorPatch, type OverlayElement, type RoomStatus, type RunView } from '../hooks/useInlinePdfEditor';
 import type { FontFamilyKind } from '../lib/pdfEdit';
 import { svgPath } from '../lib/glyphEngine';
 import { rotate } from '../lib/transform';
@@ -172,7 +172,7 @@ export function InPlaceEditor({
   const inspector = (
     <>
       {ovl ? (
-        <OverlayInspector overlay={ovl} onRemember={ed.remember} onUpdate={(p) => ed.updateOverlay(ovl.id, p)} onRemove={() => ed.removeOverlay(ovl.id)} />
+        <OverlayInspector overlay={ovl} room={ed.roomStatus(ovl.id)} rotated={ed.pageRotated} onRemember={ed.remember} onUpdate={(p) => ed.updateOverlay(ovl.id, p)} onRemove={() => ed.removeOverlay(ovl.id)} />
       ) : v ? (
         <TextInspector ed={ed} />
       ) : (
@@ -467,11 +467,13 @@ function TextInspector({ ed }: { ed: InlinePdfEditor }) {
 
 function OverlayInspector(props: {
   overlay: OverlayElement;
+  room?: RoomStatus;
+  rotated: boolean;
   onRemember: () => void;
   onUpdate: (patch: Partial<OverlayElement>) => void;
   onRemove: () => void;
 }) {
-  const { overlay, onRemember, onUpdate, onRemove } = props;
+  const { overlay, room, rotated, onRemember, onUpdate, onRemove } = props;
   const toggle = (key: 'bold' | 'italic', label: string, icon: ReactNode) => (
     <button type="button" aria-label={label} title={label} aria-pressed={!!overlay[key]} onClick={() => onUpdate({ [key]: !overlay[key] })} className={`${rowBtn(!!overlay[key])} flex-1`}>{icon}</button>
   );
@@ -510,7 +512,27 @@ function OverlayInspector(props: {
         </InspectorSection>
       )}
 
-      {overlay.kind === 'image' && <InspectorNote>{imageHint}</InspectorNote>}
+      {overlay.kind === 'image' && (
+        <>
+          <InspectorNote>{imageHint}</InspectorNote>
+          <InspectorSection>
+            <Switch checked={!!overlay.makeRoom} disabled={rotated} onChange={(makeRoom) => { onRemember(); onUpdate({ makeRoom }); }}>Make room</Switch>
+          </InspectorSection>
+          <div aria-live="polite" className="space-y-2 empty:hidden">
+            {rotated && <InspectorNote tone="warn">Make room isn&rsquo;t available on rotated pages.</InspectorNote>}
+            {overlay.makeRoom && room && ('refused' in room ? (
+              <InspectorNote tone="warn">Not enough room below: <span className="font-mono">{room.refused}</span> line{room.refused === 1 ? '' : 's'} would leave the page. Text left as is.</InspectorNote>
+            ) : (
+              <>
+                <InspectorNote>
+                  <span className="font-mono">{room.moved ? `${room.moved} line${room.moved === 1 ? '' : 's'} moved down ${room.pt} pt` : 'No text needed to move'}</span>
+                </InspectorNote>
+                {room.warn && <InspectorNote tone="warn">Lines, borders or pictures below stay where they are. Check the page.</InspectorNote>}
+              </>
+            ))}
+          </div>
+        </>
+      )}
 
       {overlay.kind === 'white' && (
         <InspectorNote tone="warn">Cover box: hides the area in view and print, but the content underneath stays in the file. To really remove text, click it and delete it.</InspectorNote>

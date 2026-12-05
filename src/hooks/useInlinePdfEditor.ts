@@ -20,6 +20,7 @@ import {
   type FontChoice, type FontPlan, type FontSource, type ProgramData, type RankedFont, type Tier,
 } from '../lib/fontFallback';
 import { fontUrl } from '../lib/openFonts';
+import { planRoom, strayInk, type Rect } from '../lib/makeRoom';
 import { handleSigns, rotate, type Box } from '../lib/transform';
 import type { TransformInfo } from '../components/TransformBox';
 import type { PdfFontModel } from '../lib/pdfFonts';
@@ -45,7 +46,11 @@ export interface OverlayElement {
   fontFamily?: FontFamilyKind;
   img?: { url: string; png: Uint8Array };
   isSignature?: boolean;
+  /** images only: push the text below out of the way (computed on render, never stored in the edits) */
+  makeRoom?: boolean;
 }
+
+export type RoomStatus = { moved: number; pt: number; warn?: boolean } | { refused: number };
 
 export type Tool = 'select' | 'text';
 
@@ -142,6 +147,29 @@ const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 const pageOf = (id: string) => Number(/^p(\d+)-/.exec(id)?.[1] ?? 0);
 
+/** A run's baseline origin (after any move), angle on screen and size factor, in viewport points. */
+function placeRun(vp: PageViewport, item: TextRunItem, edit?: ItemEdit) {
+  const mx = item.origin[0] + (edit?.dx ?? 0), my = item.origin[1] + (edit?.dy ?? 0);
+  const [x, y] = vp.convertToViewportPoint(mx, my);
+  const [x2, y2] = vp.convertToViewportPoint(mx + item.dir[0], my + item.dir[1]);
+  return { x, y, angle: (Math.atan2(y2 - y, x2 - x) * 180) / Math.PI, k: (edit?.size ?? item.size) / item.size };
+}
+
+function runRect(vp: PageViewport, item: TextRunItem, edit?: ItemEdit): Rect {
+  const { x, y, k } = placeRun(vp, item, edit);
+  return { x0: x, y0: y - item.ascent * k, x1: x + item.width * k, y1: y - item.descent * k };
+}
+
+/** The upright box around an overlay, rotation included. */
+function overlayRect(o: OverlayElement, w: number, h: number): Rect {
+  const a = ((o.rot ?? 0) * Math.PI) / 180;
+  const bw = o.fw * w, bh = o.fh * h;
+  const hw = (Math.abs(bw * Math.cos(a)) + Math.abs(bh * Math.sin(a))) / 2;
+  const hh = (Math.abs(bw * Math.sin(a)) + Math.abs(bh * Math.cos(a))) / 2;
+  const cx = o.fx * w + bw / 2, cy = o.fy * h + bh / 2;
+  return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
+}
+
 export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => void, onError: (message?: string) => void) {
   const boxRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -155,6 +183,8 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   const probesRef = useRef<FontProbes>(new Map());
   const originalUrlsRef = useRef(new Map<number, string>());
   const previewDocRef = useRef<PDFDocumentProxy | undefined>(undefined);
+  /** pixels of each original page render, to spot things that can't be moved */
+  const inkRef = useRef(new Map<number, ImageData>());
 
   const [page, setPageState] = useState(1);
   const [pageUrl, setPageUrl] = useState<string>();
@@ -209,7 +239,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   useEffect(() => {
     fontDocRef.current = openPdf(pdf.bytes, undefined, { fontExtraProperties: true });
     libDocRef.current = PDFDocument.load(pdf.bytes);
-    for (const m of [analysesRef, viewportsRef, programsRef, familiesRef, probesRef, originalUrlsRef]) m.current.clear();
+    for (const m of [analysesRef, viewportsRef, programsRef, familiesRef, probesRef, originalUrlsRef, inkRef]) m.current.clear();
     setPageState(1);
     setPageUrl(undefined);
     setEdits({});
@@ -266,6 +296,8 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
         if (!originalUrlsRef.current.has(page)) {
           const canvas = await renderPage(await fontDocRef.current!, page, { width: 1200 });
           originalUrlsRef.current.set(page, canvas.toDataURL('image/png'));
+          inkRef.current.set(page, canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height));
+          setRunsVersion((v) => v + 1);
         }
         if (alive) setPageUrl((cur) => cur ?? originalUrlsRef.current.get(page));
       } catch (err) {
@@ -277,6 +309,59 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     return () => { alive = false; };
   }, [page, loadPage, onError]);
 
+  // ---------- make room: text shifts derived from the images' current boxes, so undo/move/delete need no code ----------
+  const room = useMemo(() => {
+    void runsVersion;
+    const shifts: Record<string, { dx: number; dy: number }> = {};
+    const status = new Map<number, RoomStatus>();
+    for (const n of new Set(overlays.filter((o) => o.makeRoom).map((o) => o.page))) {
+      const analysis = analysesRef.current.get(n);
+      const vp = viewportsRef.current.get(n);
+      if (!analysis || !vp || vp.rotation % 360) continue;
+      const items = analysis.items.filter((it) => it.editable && Math.abs(placeRun(vp, it, edits[it.id]).angle) < 0.5);
+      const images = overlays.filter((o) => o.page === n && o.makeRoom);
+      const rects = images.map((o) => overlayRect(o, vp.width, vp.height));
+      const movable = items.filter((it) => edits[it.id]?.text !== '').map((it) => ({ id: it.id, box: runRect(vp, it, edits[it.id]) }));
+      const plan = planRoom(movable, rects, vp.height);
+      const [ax, ay] = vp.convertToPdfPoint(0, 0);
+      for (const [id, s] of plan.shifts) {
+        const [bx, by] = vp.convertToPdfPoint(0, s);
+        shifts[id] = { dx: bx - ax, dy: by - ay };
+      }
+      const ink = inkRef.current.get(n);
+      // where the original render has text, padded for overshoot and antialiasing
+      const holes = analysis.items.filter((it) => it.editable).map((it) => {
+        const r = runRect(vp, it);
+        return { x0: r.x0 - 1.5, y0: r.y0 - 1.5, x1: r.x1 + 1.5, y1: r.y1 + 1.5 };
+      });
+      images.forEach((o, i) => {
+        if (plan.offLines) { status.set(o.id, { refused: plan.offLines }); return; }
+        const region = { ...rects[i] };
+        for (const r of movable) {
+          const s = plan.shifts.get(r.id);
+          if (!s || r.box.y1 + s <= rects[i].y0 || r.box.x0 >= rects[i].x1 || r.box.x1 <= rects[i].x0) continue;
+          region.x0 = Math.min(region.x0, r.box.x0);
+          region.x1 = Math.max(region.x1, r.box.x1);
+          region.y1 = Math.max(region.y1, r.box.y1 + s);
+        }
+        // table rules and borders run past the text, outside the boxes it is drawn in
+        region.x0 -= 12;
+        region.x1 += 12;
+        // a few stray pixels are glyph overshoot; a hairline across a column is hundreds
+        const warn = !!ink && strayInk(ink.data, ink.width, ink.width / vp.width, region, holes, [...ink.data.subarray((ink.width * 2 + 2) * 4, (ink.width * 2 + 2) * 4 + 3)] as [number, number, number]) > 40;
+        status.set(o.id, { moved: plan.images[i].lines, pt: Math.round(plan.images[i].pt), warn });
+      });
+    }
+    return { shifts, status };
+  }, [overlays, edits, runsVersion]);
+
+  /** The user's edits plus the derived shifts: what the canvas, the preview and the export all draw. */
+  const effectiveEdits = useMemo(() => {
+    const out = { ...edits };
+    for (const [id, s] of Object.entries(room.shifts)) out[id] = { ...out[id], dx: (out[id]?.dx ?? 0) + s.dx, dy: (out[id]?.dy ?? 0) + s.dy };
+    return out;
+  }, [edits, room]);
+
   // ---------- runs on the current page ----------
   const runs: RunView[] = useMemo(() => {
     void runsVersion;
@@ -284,17 +369,13 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     const vp = viewportsRef.current.get(page);
     if (!analysis || !vp) return [];
     return analysis.items.filter((it) => it.editable).map((item) => {
-      const edit = edits[item.id];
+      const edit = effectiveEdits[item.id];
       const text = edit?.text ?? item.text;
-      const [ox, oy] = item.origin;
-      const mx = ox + (edit?.dx ?? 0), my = oy + (edit?.dy ?? 0);
-      const [x, y] = vp.convertToViewportPoint(mx, my);
-      const [x2, y2] = vp.convertToViewportPoint(mx + item.dir[0], my + item.dir[1]);
-      const k = (edit?.size ?? item.size) / item.size;
+      const { x, y, angle, k } = placeRun(vp, item, edit);
       const loaded = familiesRef.current.get(item.fontId);
       const generic = item.mono ? 'monospace' : item.serif ? 'serif' : 'sans-serif';
       return {
-        id: item.id, item, edit, text, x, y, angle: (Math.atan2(y2 - y, x2 - x) * 180) / Math.PI,
+        id: item.id, item, edit, text, x, y, angle,
         width: item.width * k, size: item.size * k, ascent: item.ascent * k, descent: item.descent * k,
         color: edit?.color ?? item.color, opacity: edit?.opacity ?? item.opacity, letterSpacing: edit?.letterSpacing ?? item.charSpacing,
         bold: !!edit?.bold || item.bold, italic: !!edit?.italic || item.italic,
@@ -305,16 +386,16 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
         tier: tiers[item.id]?.tier, tierLabel: tiers[item.id]?.label,
       };
     });
-  }, [page, edits, tiers, runsVersion, selection]);
+  }, [page, effectiveEdits, tiers, runsVersion, selection]);
 
   const runById = useCallback((id: string) => runs.find((r) => r.id === id), [runs]);
-  const pageEdits = useMemo(() => Object.entries(edits).filter(([id]) => pageOf(id) === page), [edits, page]);
+  const pageEdits = useMemo(() => Object.entries(effectiveEdits).filter(([id]) => pageOf(id) === page), [effectiveEdits, page]);
 
   // ---------- live preview: render the page from the actually edited PDF ----------
   useEffect(() => {
     const original = originalUrlsRef.current.get(page);
     const effective = new Map(pageEdits);
-    if (editing) effective.set(editing.id, { ...(edits[editing.id] ?? {}), text: '' }); // the caret's text replaces the run
+    if (editing) effective.set(editing.id, { ...(effectiveEdits[editing.id] ?? {}), text: '' }); // the caret's text replaces the run
     const analysis = analysesRef.current.get(page);
     const active = analysis
       ? [...effective].filter(([id, e]) => { const it = analysis.items.find((i) => i.id === id); return it && editChanges(it, e); })
@@ -348,7 +429,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
       })();
     }, 120);
     return () => { alive = false; clearTimeout(timer); };
-  }, [pdf, page, pageEdits, editing, edits, fontChoices, src, onError]);
+  }, [pdf, page, pageEdits, editing, effectiveEdits, fontChoices, src, onError]);
 
   // ---------- selection ----------
   const selectRun = useCallback((id: string, additive = false) => {
@@ -680,12 +761,12 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   // ---------- export ----------
   const activeEdits = useMemo(() => {
     const out = new Map<string, ItemEdit>();
-    for (const [id, e] of Object.entries(edits)) {
+    for (const [id, e] of Object.entries(effectiveEdits)) {
       const item = analysesRef.current.get(pageOf(id))?.items.find((i) => i.id === id);
       if (item && editChanges(item, e)) out.set(id, e);
     }
     return out;
-  }, [edits]);
+  }, [effectiveEdits]);
   const totalChanges = activeEdits.size + overlays.length;
 
   const save = async () => {
@@ -755,6 +836,8 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     // overlays
     addOverlay, updateOverlay, removeOverlay, handleImageUpload, insertSignature, sigOpen, setSigOpen,
     selectedOverlay: selection.overlays.length === 1 ? overlays.find((o) => o.id === selection.overlays[0]) : undefined,
+    // make room
+    roomStatus: (id: number) => room.status.get(id), pageRotated: !!((viewportsRef.current.get(page)?.rotation ?? 0) % 360),
     // history
     undo, redo, canUndo: past.length > 0, canRedo: future.length > 0,
     // fonts

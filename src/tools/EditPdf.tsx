@@ -113,7 +113,7 @@ function DocumentEditor({
   const handleAddParagraph = () => logic.addTextBlock('paragraph');
   const handleAddHeading = () => logic.addTextBlock('heading');
   const handleAddList = () => logic.addTextBlock('list');
-  const handlePickImage = () => logic.imageInputRef.current?.click();
+  const handlePickImage = () => logic.pickImage();
   const handleOpenSig = () => logic.setSigOpen(true);
   const handleCloseSig = () => logic.setSigOpen(false);
   const handleToggleBreaks = (checked: boolean) => logic.setKeepPageBreaks(checked);
@@ -218,6 +218,7 @@ function DocumentEditor({
                       onUpdate={(updater) => logic.updateBlock(docPage.pageNumber, block.id, updater)}
                       onMove={(direction) => logic.moveBlock(docPage.pageNumber, index, direction)}
                       onRemove={() => logic.removeBlock(docPage.pageNumber, block.id)}
+                      onInsertImage={() => logic.pickImage({ page: docPage.pageNumber, index })}
                     />
                   ))}
                 </div>
@@ -239,8 +240,9 @@ function DocBlockCard(props: {
   onUpdate: (updater: (block: DocBlock) => DocBlock) => void;
   onMove: (direction: -1 | 1) => void;
   onRemove: () => void;
+  onInsertImage: () => void;
 }) {
-  const { block, canMoveUp, canMoveDown, onUpdate, onMove, onRemove } = props;
+  const { block, canMoveUp, canMoveDown, onUpdate, onMove, onRemove, onInsertImage } = props;
 
   const handleKindChange = (val: string) => {
     onUpdate((current) => {
@@ -339,6 +341,16 @@ function DocBlockCard(props: {
             className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-30"
           >
             <ArrowDownIcon className="size-3.5" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Insert image below"
+            title="Insert image below"
+            onClick={onInsertImage}
+            className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg"
+          >
+            <ImagePlusIcon className="size-3.5" />
           </button>
 
           <button
