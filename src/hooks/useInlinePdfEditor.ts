@@ -3,7 +3,7 @@
 // (lib/pdfTextEdit.ts), a live preview rendered from the edited bytes, multi-selection, drag/nudge moves with
 // sub-point precision, touch (pointer events: tap selects, long-press types), undo/redo, keyboard shortcuts and
 // the font-consent flow for characters the PDF's own font doesn't have (lib/fontFallback.ts).
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { OPS, type PDFDocumentProxy, type PageViewport } from 'pdfjs-dist';
 
@@ -651,6 +651,25 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   };
 
   /**
+   * A finger on an unselected run: it may be the start of a scroll, so nothing happens yet. A tap selects,
+   * a long-press selects and types; moving or the browser taking over the pan (pointercancel) does neither.
+   */
+  const pressRun = useCallback((id: string, start: { x: number; y: number }) => {
+    const done = () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', done);
+    };
+    const move = (ev: PointerEvent) => { if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= DRAG_SLOP_PX * 2) done(); };
+    const up = () => { done(); selectRun(id); };
+    const timer = setTimeout(() => { done(); beginEdit(id, start); }, LONG_PRESS_MS);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', done);
+  }, [selectRun, beginEdit]);
+
+  /**
    * Press on a run. Mouse: click types (caret where clicked), drag moves. Touch/pen: tap selects; long-press, or
    * tapping an already-selected run, types; drag moves the selection. Shift/⌘/Ctrl toggles multi-selection.
    */
@@ -659,10 +678,11 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     e.stopPropagation();
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     const wasSelected = selection.runs.includes(id);
-    if (!wasSelected || additive) selectRun(id, additive);
-    if (additive) return;
     const touch = e.pointerType !== 'mouse';
     const start = { x: e.clientX, y: e.clientY };
+    if (touch && !wasSelected && !additive) return pressRun(id, start);
+    if (!wasSelected || additive) selectRun(id, additive);
+    if (additive) return;
     const ids = wasSelected ? selection.runs : [id];
     const base = { ...stateRef.current.edits };
     const k = ptPerPx();
@@ -685,7 +705,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
-  }, [editing, selection, selectRun, beginEdit, remember, moveRuns, pageSize]);
+  }, [editing, selection, selectRun, pressRun, beginEdit, remember, moveRuns, pageSize]);
 
   /**
    * A drag on a selected run's transform box. Returns the updater for the boxes it reports: the border moves the
@@ -724,9 +744,13 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     };
   }, [page, runById, runs, selection, scale, remember, patchEdits]);
 
-  /** Press on empty page: the Text tool drops a text box there; otherwise the selection clears. */
-  const canvasPointerDown = useCallback((e: ReactPointerEvent) => {
-    if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.page) return;
+  /** Where the press began: a drag that ends on blank page also fires a click there, which must not count. */
+  const blankPress = useRef(false);
+  const isBlank = (e: { target: EventTarget; currentTarget: EventTarget }) => e.target === e.currentTarget || !!(e.target as HTMLElement).dataset.page;
+  const canvasPointerDown = useCallback((e: ReactPointerEvent) => { blankPress.current = isBlank(e); }, []);
+  /** Click (or tap) on empty page: the Text tool drops a text box there; otherwise the selection clears. */
+  const canvasClick = useCallback((e: ReactMouseEvent) => {
+    if (!blankPress.current || !isBlank(e)) return;
     if (tool === 'text') {
       const rect = boxRef.current?.getBoundingClientRect();
       if (rect) addOverlay('text', { fx: (e.clientX - rect.left) / rect.width, fy: (e.clientY - rect.top) / rect.height });
@@ -832,7 +856,7 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
     // inspector
     inspector, setInspector, remember, deleteSelection, resetRuns, nudge,
     // pointer + keyboard
-    runPointerDown, startRunTransform, canvasPointerDown, handleKey,
+    runPointerDown, startRunTransform, canvasPointerDown, canvasClick, handleKey,
     // overlays
     addOverlay, updateOverlay, removeOverlay, handleImageUpload, insertSignature, sigOpen, setSigOpen,
     selectedOverlay: selection.overlays.length === 1 ? overlays.find((o) => o.id === selection.overlays[0]) : undefined,

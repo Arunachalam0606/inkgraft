@@ -131,13 +131,14 @@ export function TransformBox({
       ref={ref}
       tabIndex={0}
       {...rest}
-      onPointerDown={(e) => { onPointerDown?.(e); if (!edges) start(e, 'move'); }}
+      // a finger on an unselected box scrolls the page: it drags only once a tap has selected it
+      onPointerDown={(e) => { onPointerDown?.(e); if (!edges && (selected || e.pointerType !== 'touch')) start(e, 'move'); }}
       onKeyDown={onKeyDown ?? nudge}
       // a drag is not a click; a touch drag fires none, so each new press starts clean
       onPointerDownCapture={() => { dragged.current = false; }}
       onClickCapture={(e) => { if (dragged.current) { dragged.current = false; e.stopPropagation(); e.preventDefault(); } else onClickCapture?.(e); }}
       style={{ ...style, transform: rot ? `rotate(${rot}deg)` : undefined }}
-      className={`absolute ${edges ? '' : 'cursor-move touch-none'} ${selected ? 'z-10 outline-1 outline-accent' : ''} ${className}`}
+      className={`absolute ${edges ? '' : 'cursor-move'} ${selected && !edges ? 'touch-none' : ''} ${selected ? 'z-10 outline-1 outline-accent' : ''} ${className}`}
     >
       {children}
       {selected && (

@@ -208,12 +208,13 @@ export function InPlaceEditor({
             <ContextMenu items={menuFor} className="w-fit">
               <div
                 ref={ed.boxRef}
-                onPointerDown={ed.canvasPointerDown}
+                onPointerDownCapture={ed.canvasPointerDown}
+                onClick={ed.canvasClick}
                 style={{ width: PAGE_W }}
                 className={`relative overflow-hidden rounded-[4px] bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)] select-none ${ed.tool === 'text' ? 'cursor-text' : ''}`}
               >
                 {ed.pageUrl ? (
-                  <img src={ed.pageUrl} data-page="1" alt={`Page ${ed.page}`} className="block w-full" draggable={false} />
+                  <img src={ed.pageUrl} data-page="1" alt={`Page ${ed.page}`} className="block w-full [-webkit-touch-callout:none]" draggable={false} />
                 ) : (
                   <div className="aspect-[3/4]" />
                 )}
