@@ -41,8 +41,9 @@ const STAINS: { value: StainKind; label: string }[] = [
 const FOLDS: { value: FoldKind; label: string }[] = [
   { value: 'none', label: 'None' },
   { value: 'half', label: 'Half' },
-  { value: 'tri', label: 'Tri-fold' },
+  { value: 'tri', label: 'Thirds' },
   { value: 'quarter', label: 'Quarter' },
+  { value: 'eighths', label: 'Eighths' },
   { value: 'corner', label: 'Corner' },
 ];
 const percent = (v: number) => String(Math.round(v * 100));

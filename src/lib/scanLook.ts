@@ -1,6 +1,7 @@
 // "Scanned copy" look: what an office flatbed/ADF scanner does to a page, on RGBA buffers (no DOM). tests/scanLook.test.ts
 import { gauss, lumaPlane, sharpen, threshold, type Img } from './filters.ts';
 import { foldField, foldSpec, hash, type FoldKind } from './scanFold.ts';
+import { sheetBumps } from './scanCrumple.ts';
 import { gutterSide, stainMap, type StainKind } from './scanStains.ts';
 
 export interface ScanLook {
@@ -20,13 +21,15 @@ export interface ScanLook {
   foldDepth: number; // 0–1 how hard it was creased
   foldMemory: number; // 0–1 how much of the fold the paper kept
   foldPages: number[] | 'all'; // 1-based page numbers
+  crumple: number; // 0–1 how badly the sheet was crumpled
+  crumplePages: number[] | 'all';
   stains: StainKind[]; // which marks may appear
   stainStrength: number; // 0–1
   stainPages: number; // 0–1 share of pages that get marks, picked by the seed
   book: number; // 0–1 photocopied book: gutter shadow and curl, black surround, uneven toner
 }
 
-const FLAT = { fold: 'none', foldDepth: 0.8, foldMemory: 0.35, foldPages: 'all' } as const;
+const FLAT = { fold: 'none', foldDepth: 0.8, foldMemory: 0.35, foldPages: 'all', crumple: 0, crumplePages: 'all' } as const;
 const CLEAN = { stains: [] as StainKind[], stainStrength: 0.6, stainPages: 1, book: 0 };
 
 export type PresetId = 'office' | 'copier' | 'phone' | 'book';
@@ -81,12 +84,18 @@ export function scanLook(src: Img, o: ScanLook, px = 1, page = 0): Img {
   const planes = Array.from({ length: k }, () => new Float32Array(n));
   const sample = new Float32Array(3);
   const folded = o.fold !== 'none' && o.foldDepth > 0 && (o.foldPages === 'all' || o.foldPages.includes(page + 1));
+  const crumpled = o.crumple > 0 && (o.crumplePages === 'all' || o.crumplePages.includes(page + 1));
   let field: ReturnType<typeof foldField> | null = null;
-  if (folded || o.book > 0) {
+  if (folded || crumpled || o.book > 0) {
     const spec = foldSpec(folded ? o.fold : 'none', hash(o.doc, o.seed), page, w / px, h / px, o.foldDepth, o.foldMemory);
     if (o.book > 0) spec.curl = { side: gutterSide(page), amp: 420 * o.book, r: 240 };
-    field = foldField(spec, w, h, px);
+    // on a folded sheet the folds stay dominant
+    const crush = crumpled ? o.crumple * (folded ? 0.5 : 1) : 0;
+    const bumps = folded || crumpled ? sheetBumps(spec, hash(o.doc, o.seed), page, w / px, h / px, crush) : undefined;
+    field = foldField(spec, w, h, px, bumps);
   }
+  // flat paper sits a little under white once it has been creased, so the lit side of a crease can still show
+  const dim = folded || crumpled ? 0.94 : 1;
   const marks = stainMap(o, w, h, px, page);
 
   for (let y = 0; y < h; y++) {
@@ -97,21 +106,27 @@ export function scanLook(src: Img, o: ScanLook, px = 1, page = 0): Img {
       // a folded sheet: first find the point of the flat page that this pixel looks at
       const X = x + 0.5 - cx - dx + (field ? field.du[p] : 0), Y = y + 0.5 - cy - dy + (field ? field.dv[p] : 0);
       const u = (ca * X + sa * Y) / scale + cx, v = (-sa * X + ca * Y) / scale + cy;
-      const cover = Math.min(1, Math.max(0, Math.min(u, w - u, v, h - v) * scale + 0.5));
+      let cover = Math.min(1, Math.max(0, Math.min(u, w - u, v, h - v) * scale + 0.5));
+      if (field?.cut) cover *= 1 - field.cut[p];
       if (cover > 0) {
         const fx = Math.min(w - 1.001, Math.max(0, u - 0.5)), fy = Math.min(h - 1.001, Math.max(0, v - 0.5));
         const x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0, i = (y0 * w + x0) * 4, j = i + w * 4;
         for (let c = 0; c < 3; c++) sample[c] = (s[i + c] * (1 - ax) + s[i + 4 + c] * ax) * (1 - ay) + (s[j + c] * (1 - ax) + s[j + 4 + c] * ax) * ay;
+        const back = field?.back?.[p];
+        if (back) for (let c = 0; c < 3; c++) sample[c] += (255 - sample[c]) * back;
         if (k === 1) sample[0] = 0.299 * sample[0] + 0.587 * sample[1] + 0.114 * sample[2];
       }
       let shade = 1;
       if (cover < 1) {
-        const u2 = u - sx / scale, v2 = v - sy / scale;
+        // the shadow widens and drops further where the sheet lifts off the bed
+        const lift = field ? 1 + 2.2 * field.lift[p] : 1;
+        const u2 = u - (sx * lift) / scale, v2 = v - (sy * lift) / scale;
         const out = Math.hypot(Math.max(0, -u2, u2 - w), Math.max(0, -v2, v2 - h)) * scale;
-        shade = 1 - 0.35 * Math.exp(-out / R);
+        // inside the page's rectangle only a turned-down corner leaves bare bed, under a faint shadow
+        shade = field?.cut?.[p] && out === 0 ? 0.93 : 1 - 0.35 * Math.exp(-out / (R * lift));
       }
       const nx = x / w - 0.5, light = 1 - o.light * (0.16 * (nx * nx + ny * ny) + 0.06 * (nx * gx + ny * gy + 0.7));
-      const f = light * lidF, facet = field ? field.shade[p] : 1;
+      const f = light * lidF, facet = field ? field.shade[p] * dim : 1;
       for (let c = 0; c < k; c++) planes[c][p] = f * (cover * facet * (marks ? marks[c][p] : 1) * lut[Math.round(sample[c])] * paper[c] + (1 - cover) * bed[c] * shade);
     }
   }
