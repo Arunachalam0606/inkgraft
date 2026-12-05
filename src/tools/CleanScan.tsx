@@ -153,7 +153,7 @@ export function CleanScan() {
                   <p className="text-[12.5px] leading-snug text-muted">Opens the result in Edit PDF, with your corrections. Typed words can be changed there. Anything still a picture, such as a signature or stamp, needs a Cover and new Text.</p>
                 </div>
               )}
-              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of are typed and listed for you to check; until you tick one it is highlighted in the PDF. Handwriting, signatures, logos and stamps stay as original pixels. Paper tone, shadows and tilt are removed; curved pages are not flattened. A word read with confidence can still be wrong, so check names, amounts and numbers against the original. Text inside pictures is not searchable.</p>
+              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of are typed and listed for you to check; until you tick one it is highlighted in the PDF. Handwriting, signatures, logos and stamps stay as original pixels. Paper tone, shadows and tilt are removed; curved pages are not flattened. A word read with confidence can still be wrong, so check names, amounts and numbers against the original. Text inside pictures is not searchable. Emptying a word in the check list keeps its original picture; it does not remove it.</p>
               <ErrorNote error={error} />
             </div>
           }
