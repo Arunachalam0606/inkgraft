@@ -95,7 +95,7 @@ export const TOOLS: Tool[] = [
 
   t('pdf-to-images', 'PDF to JPG / PNG', 'Export every page as a high-quality image, zipped.', 'from-pdf', FileImage, true, { keywords: 'jpg png image export convert' }),
   t('pdf-to-tiff', 'PDF to TIFF', 'Convert every page of a PDF into one multi-page TIFF at 150–300 DPI.', 'from-pdf', FileImage, true, { keywords: 'tiff multipage image' }),
-  t('pdf-to-word', 'PDF to Word', 'Convert PDF to editable .docx files — no upload, 100% private.', 'from-pdf', FileText, true, { keywords: 'docx word convert' }),
+  t('pdf-to-word', 'PDF to Word', 'Convert PDF to editable .docx that keeps the page layout. No upload.', 'from-pdf', FileText, true, { keywords: 'docx word convert' }),
   t('pdf-to-excel', 'PDF to Excel', 'Extract tables and positioned data from PDFs into XLSX spreadsheets.', 'from-pdf', FileSpreadsheet, true, { keywords: 'xlsx excel table' }),
   t('pdf-to-pptx', 'PDF to PowerPoint', 'Convert PDF to editable .pptx presentations — 100% local.', 'from-pdf', Presentation, true, { keywords: 'pptx slides powerpoint' }),
   t('pdf-to-markdown', 'PDF to Markdown', 'Convert PDF headings, lists, and paragraphs into clean Markdown.', 'from-pdf', FileCode, true, { keywords: 'md markdown export' }),
