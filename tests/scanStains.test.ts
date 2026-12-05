@@ -4,7 +4,7 @@ import { PRESETS, type ScanLook } from '../src/lib/scanLook.ts';
 import { pageStains, stainMap, type StainKind } from '../src/lib/scanStains.ts';
 
 const ALL: StainKind[] = ['coffee', 'water', 'foxing', 'ink', 'toner', 'edges'];
-const look = (extra: Partial<ScanLook> = {}): ScanLook => ({ ...PRESETS.office.look, seed: 7, stains: ALL, stainPages: 1, stainStrength: 0.7, ...extra });
+const look = (extra: Partial<ScanLook> = {}): ScanLook => ({ ...PRESETS.office.look, seed: 7, doc: 1, stains: ALL, stainPages: 1, stainStrength: 0.7, ...extra });
 
 test('no stained pages, no strength or no kinds leaves the page clean', () => {
   for (const o of [look({ stainPages: 0 }), look({ stainStrength: 0 }), look({ stains: [] })]) assert.equal(stainMap(o, 200, 280, 0.1, 0), null);

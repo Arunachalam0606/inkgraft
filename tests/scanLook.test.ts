@@ -10,7 +10,7 @@ function page(): Img {
   for (let y = 0; y < w; y++) for (let x = 116; x < 124; x++) data.fill(0, (y * w + x) * 4, (y * w + x) * 4 + 3);
   return { data, width: w, height: w };
 }
-const look = (id: keyof typeof PRESETS, extra: Partial<ScanLook> = {}): ScanLook => ({ ...PRESETS[id].look, seed: 7, ...extra });
+const look = (id: keyof typeof PRESETS, extra: Partial<ScanLook> = {}): ScanLook => ({ ...PRESETS[id].look, seed: 7, doc: 1, ...extra });
 const at = (img: Img, x: number, y: number) => img.data[(y * img.width + x) * 4];
 
 test('deterministic by seed', () => {
@@ -72,11 +72,16 @@ test('tilt stays within the chosen bound and the whole page stays in frame', () 
 });
 
 test('with the new effects off, a seed still gives exactly the bytes it always did', () => {
-  const was = { office: '2559477425a18687b1198480684c13b3f4e45bdb', copier: 'cf2b6e379c4cddbe43e080d771db4ed94e7a7a7f', phone: '2b84fd1171ac74d5d09aec69c250fa303cc4f135' };
+  const was = { office: 'bd1f1b785b5fb6c61979a70d1d410e8d4645e048', copier: 'a1a4b14d61d96a0bc5949ad5d76336e0234b0a86', phone: '359a6b793cdbf5a0b83774af11d2b09524ff0739' };
   for (const id of ['office', 'copier', 'phone'] as const) {
     const out = scanLook(page(), look(id, { fold: 'none', stains: [], book: 0 }), 1, 3);
     assert.equal(createHash('sha1').update(out.data).digest('hex'), was[id], id);
   }
+});
+
+test('another document, seed or page places the sheet differently', () => {
+  const o = { seed: 7, skew: 1.5, doc: 1 }, a = layout(2480, 3508, o).angle;
+  for (const b of [layout(2480, 3508, { ...o, doc: 2 }), layout(2480, 3508, { ...o, seed: 8 }), layout(2480, 3508, o, 1)]) assert.notEqual(b.angle, a);
 });
 
 test('a fold changes only the chosen pages', () => {

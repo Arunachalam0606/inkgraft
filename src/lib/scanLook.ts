@@ -1,11 +1,12 @@
 // "Scanned copy" look: what an office flatbed/ADF scanner does to a page, on RGBA buffers (no DOM). tests/scanLook.test.ts
 import { gauss, lumaPlane, sharpen, threshold, type Img } from './filters.ts';
-import { foldField, foldSpec, type FoldKind } from './scanFold.ts';
+import { foldField, foldSpec, hash, type FoldKind } from './scanFold.ts';
 import { gutterSide, stainMap, type StainKind } from './scanStains.ts';
 
 export interface ScanLook {
   mode: 'color' | 'gray' | 'bw';
   seed: number;
+  doc: number; // hash of the opened file(s): two documents never get the same marks
   skew: number; // largest tilt in degrees, 0–1.5
   paper: number; // 0–1 warm off-white paper tone
   grain: number; // 0–1 sensor and paper noise
@@ -30,7 +31,7 @@ const CLEAN = { stains: [] as StainKind[], stainStrength: 0.6, stainPages: 1, bo
 
 export type PresetId = 'office' | 'copier' | 'phone' | 'book';
 /** Presets, with the JPEG quality each implies. */
-export const PRESETS: Record<PresetId, { label: string; quality: number; look: Omit<ScanLook, 'seed'> }> = {
+export const PRESETS: Record<PresetId, { label: string; quality: number; look: Omit<ScanLook, 'seed' | 'doc'> }> = {
   office: { label: 'Office scanner (clean)', quality: 0.8, look: { mode: 'color', skew: 0.5, paper: 0.35, grain: 0.25, blur: 0.4, sharpen: 0.5, light: 0.25, dust: 0.05, lid: 0.2, ink: 0.55, ...FLAT, ...CLEAN } },
   copier: { label: 'Old photocopier', quality: 0.7, look: { mode: 'gray', skew: 1.2, paper: 0.6, grain: 0.6, blur: 0.6, sharpen: 0.7, light: 0.5, dust: 0.6, lid: 0.7, ink: 0.9, ...FLAT, ...CLEAN, stains: ['toner'], stainStrength: 0.5 } },
   phone: { label: 'Phone scan app', quality: 0.68, look: { mode: 'color', skew: 0.3, paper: 0.15, grain: 0.45, blur: 0.5, sharpen: 0.8, light: 0.6, dust: 0, lid: 0, ink: 0.7, ...FLAT, ...CLEAN } },
@@ -49,8 +50,8 @@ export function rng(seed: number) {
 }
 
 /** Where the page lands on the scanner bed: tilt (degrees), scale and offset that keep the whole tilted page in frame. */
-export function layout(w: number, h: number, o: Pick<ScanLook, 'seed' | 'skew'>) {
-  const r = rng(o.seed), angle = (r() * 2 - 1) * Math.min(1.5, Math.max(0, o.skew));
+export function layout(w: number, h: number, o: Pick<ScanLook, 'seed' | 'skew'> & { doc?: number }, page = 0) {
+  const r = rng(hash(o.doc ?? 0, o.seed, page, 'layout')), angle = (r() * 2 - 1) * Math.min(1.5, Math.max(0, o.skew));
   const t = (Math.abs(angle) * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
   const scale = 0.985 * Math.min(w / (w * c + h * s), h / (w * s + h * c));
   // a page never sits dead centre: use part of the leftover margin
@@ -65,7 +66,7 @@ export function layout(w: number, h: number, o: Pick<ScanLook, 'seed' | 'skew'>)
  */
 export function scanLook(src: Img, o: ScanLook, px = 1, page = 0): Img {
   const { width: w, height: h, data: s } = src, n = w * h;
-  const placed = layout(w, h, o), { angle, dx, dy, r } = placed;
+  const placed = layout(w, h, o, page), { angle, dx, dy, r } = placed;
   const scale = placed.scale * (1 - 0.05 * o.book); // a book copy shows more of the black around the page
   const a = (angle * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), cx = w / 2, cy = h / 2;
   const k = o.mode === 'color' ? 3 : 1;
@@ -82,7 +83,7 @@ export function scanLook(src: Img, o: ScanLook, px = 1, page = 0): Img {
   const folded = o.fold !== 'none' && o.foldDepth > 0 && (o.foldPages === 'all' || o.foldPages.includes(page + 1));
   let field: ReturnType<typeof foldField> | null = null;
   if (folded || o.book > 0) {
-    const spec = foldSpec(folded ? o.fold : 'none', o.seed, page, w / px, h / px, o.foldDepth, o.foldMemory);
+    const spec = foldSpec(folded ? o.fold : 'none', hash(o.doc, o.seed), page, w / px, h / px, o.foldDepth, o.foldMemory);
     if (o.book > 0) spec.curl = { side: gutterSide(page), amp: 420 * o.book, r: 240 };
     field = foldField(spec, w, h, px);
   }

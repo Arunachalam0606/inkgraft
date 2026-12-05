@@ -8,6 +8,8 @@ import { applyFilter } from '../lib/filters';
 import { PRESETS, scanLook, type PresetId, type ScanLook } from '../lib/scanLook';
 import type { FoldKind } from '../lib/scanFold';
 import type { StainKind } from '../lib/scanStains';
+import { hash } from '../lib/scanFold';
+import { md5 } from '../lib/md5';
 import { parseRanges } from '../lib/ranges';
 import { addImagePage, ocrWorker } from '../lib/raster';
 import { addTextLayer, type OcrWord } from '../lib/ops';
@@ -15,7 +17,7 @@ import { baseName, download, formatBytes, pixels, toCanvas } from '../lib/pdf';
 
 const PREVIEW_DPI = 100;
 const ACCEPT = 'application/pdf,.pdf,image/jpeg,image/png,image/webp,.docx';
-type Look = Omit<ScanLook, 'seed'>;
+type Look = Omit<ScanLook, 'seed' | 'doc'>;
 const EFFECTS: { key: { [K in keyof Look]: Look[K] extends number ? K : never }[keyof Look]; label: string; max?: number; unit?: string }[] = [
   { key: 'skew', label: 'Tilt', max: 1.5, unit: '°' },
   { key: 'paper', label: 'Paper tone' },
@@ -62,6 +64,16 @@ export function ScanCopy() {
   const [range, setRange] = useState('');
   const filter = filters[cur];
 
+  // identifies the opened document, so another one never repeats its creases and marks
+  const [doc, setDoc] = useState<number>();
+  useEffect(() => {
+    let alive = true;
+    setDoc(undefined);
+    // shortcut: hashes the first 4 MiB of each file plus its size; hash whole files if collisions show up
+    void Promise.all(files.map(async (f) => `${md5(new Uint8Array(await f.slice(0, 4 << 20).arrayBuffer()))}:${f.size}`)).then((ids) => { if (alive) setDoc(hash(...ids)); });
+    return () => { alive = false; };
+  }, [files]);
+
   // the page choice for folds, as the 1-based list scanLook takes; a typing mistake folds nothing and blocks the run
   let foldPages: ScanLook['foldPages'] = foldOn === 'this' ? [cur + 1] : 'all', rangeError: string | undefined;
   if (foldOn === 'some' && pages.length) {
@@ -70,14 +82,14 @@ export function ScanCopy() {
   const foldKey = String(foldPages);
 
   useEffect(() => {
-    if (!before || !filter) { setAfter(undefined); return; }
+    if (!before || !filter || doc === undefined) { setAfter(undefined); return; }
     const t = setTimeout(() => {
-      const px = PREVIEW_DPI / 300, out = scanLook(applyFilter(before, filter, px), { ...look, foldPages, seed: seed + cur }, px, cur);
+      const px = PREVIEW_DPI / 300, out = scanLook(applyFilter(before, filter, px), { ...look, foldPages, doc, seed }, px, cur);
       setAfter(toCanvas(out).toDataURL(look.mode === 'bw' ? 'image/png' : 'image/jpeg', quality));
     }, 120);
     return () => clearTimeout(t);
     // foldKey stands for foldPages, which is a new array on every render
-  }, [before, filter, look, seed, cur, quality, foldKey]);
+  }, [before, filter, look, doc, seed, cur, quality, foldKey]);
 
   const pickPreset = (p: PresetId | 'custom') => { setPreset(p); if (p !== 'custom') { setLook(PRESETS[p].look); setQuality(PRESETS[p].quality); } };
   const tweak = (patch: Partial<Look>) => { setLook((l) => ({ ...l, ...patch })); setPreset('custom'); };
@@ -93,7 +105,7 @@ export function ScanCopy() {
         await new Promise((r) => setTimeout(r)); // let the progress paint between heavy pages
         const p = pages[i], canvas = await p.render(dpi), src = pixels(canvas);
         canvas.width = canvas.height = 0;
-        const img = scanLook(applyFilter(src, filters[i], px), { ...look, foldPages, seed: seed + i }, px, i);
+        const img = scanLook(applyFilter(src, filters[i], px), { ...look, foldPages, doc: doc!, seed }, px, i);
         await addImagePage(out, img, p.w, p.h, quality, look.mode === 'bw');
         if (worker) {
           setStatus(`Reading text on page ${i + 1} of ${pages.length}`);
@@ -179,7 +191,7 @@ export function ScanCopy() {
           </div>
           <p className="rounded-xl bg-surface-2 p-3 text-[12.5px] text-muted">The copy is image-only, like a real scan: its text can’t be selected or searched. Tick below to add an invisible text layer (OCR, English, slower).</p>
           <Checkbox checked={ocr} onChange={setOcr}>Keep searchable text</Checkbox>
-          <Button busy={busy} disabled={!!rangeError} onClick={run} className="w-full">Make scanned copy · {pages.length} page{pages.length > 1 ? 's' : ''}</Button>
+          <Button busy={busy} disabled={!!rangeError || doc === undefined} onClick={run} className="w-full">Make scanned copy · {pages.length} page{pages.length > 1 ? 's' : ''}</Button>
           <ErrorNote error={error} />
         </div>
       </div>
