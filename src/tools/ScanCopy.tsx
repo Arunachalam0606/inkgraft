@@ -47,6 +47,32 @@ const FOLDS: { value: FoldKind; label: string }[] = [
   { value: 'corner', label: 'Corner' },
 ];
 const percent = (v: number) => String(Math.round(v * 100));
+type PageList = ScanLook['foldPages'];
+
+/** Which pages an effect goes on, as scanLook takes it. A typing mistake selects nothing and blocks the run. */
+function usePageChoice(cur: number, count: number, active: boolean) {
+  const [on, setOn] = useState<'all' | 'this' | 'some'>('all');
+  const [range, setRange] = useState('');
+  let pages: PageList = on === 'this' ? [cur + 1] : 'all', error: string | undefined;
+  if (on === 'some' && count) {
+    try { pages = parseRanges(range, count); } catch (e) { pages = []; if (active) error = (e as Error).message; }
+  }
+  return { on, setOn, range, setRange, pages, error };
+}
+
+function PageChoice({ id, what, choice }: { id: string; what: string; choice: ReturnType<typeof usePageChoice> }) {
+  return (
+    <>
+      <Segmented id={id} label={`${what} on which pages`} size="sm" value={choice.on} onChange={choice.setOn} options={[{ value: 'all', label: 'All pages' }, { value: 'this', label: 'This page' }, { value: 'some', label: 'Pages' }]} />
+      {choice.on === 'some' && (
+        <Field label={`Pages with ${what.toLowerCase()}`}>
+          <input value={choice.range} onChange={(e) => choice.setRange(e.target.value)} placeholder="1-3, 5" aria-invalid={!!choice.error} className={`${inputCls} font-mono`} />
+          {choice.error && <span role="alert" className="text-[12.5px] text-danger">{choice.error}</span>}
+        </Field>
+      )}
+    </>
+  );
+}
 interface TWord { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } }
 
 export function ScanCopy() {
@@ -61,8 +87,6 @@ export function ScanCopy() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string>();
   const [done, setDone] = useState<string>();
-  const [foldOn, setFoldOn] = useState<'all' | 'this' | 'some'>('all');
-  const [range, setRange] = useState('');
   const filter = filters[cur];
 
   // identifies the opened document, so another one never repeats its creases and marks
@@ -75,22 +99,21 @@ export function ScanCopy() {
     return () => { alive = false; };
   }, [files]);
 
-  // the page choice for folds, as the 1-based list scanLook takes; a typing mistake folds nothing and blocks the run
-  let foldPages: ScanLook['foldPages'] = foldOn === 'this' ? [cur + 1] : 'all', rangeError: string | undefined;
-  if (foldOn === 'some' && pages.length) {
-    try { foldPages = parseRanges(range, pages.length); } catch (e) { foldPages = []; if (look.fold !== 'none') rangeError = (e as Error).message; }
-  }
-  const foldKey = String(foldPages);
+  const folds = usePageChoice(cur, pages.length, look.fold !== 'none');
+  const crumples = usePageChoice(cur, pages.length, look.crumple > 0);
+  const stains = usePageChoice(cur, pages.length, look.stains.length > 0);
+  const chosen = { foldPages: folds.pages, crumplePages: crumples.pages, stainOn: stains.pages };
+  const rangeError = folds.error ?? crumples.error ?? stains.error, chosenKey = JSON.stringify(chosen);
 
   useEffect(() => {
     if (!before || !filter || doc === undefined) { setAfter(undefined); return; }
     const t = setTimeout(() => {
-      const px = PREVIEW_DPI / 300, out = scanLook(applyFilter(before, filter, px), { ...look, foldPages, doc, seed }, px, cur);
+      const px = PREVIEW_DPI / 300, out = scanLook(applyFilter(before, filter, px), { ...look, ...chosen, doc, seed }, px, cur);
       setAfter(toCanvas(out).toDataURL(look.mode === 'bw' ? 'image/png' : 'image/jpeg', quality));
     }, 120);
     return () => clearTimeout(t);
-    // foldKey stands for foldPages, which is a new array on every render
-  }, [before, filter, look, doc, seed, cur, quality, foldKey]);
+    // chosenKey stands for the page lists, which are new arrays on every render
+  }, [before, filter, look, doc, seed, cur, quality, chosenKey]);
 
   const pickPreset = (p: PresetId | 'custom') => { setPreset(p); if (p !== 'custom') { setLook(PRESETS[p].look); setQuality(PRESETS[p].quality); } };
   const tweak = (patch: Partial<Look>) => { setLook((l) => ({ ...l, ...patch })); setPreset('custom'); };
@@ -106,7 +129,7 @@ export function ScanCopy() {
         await new Promise((r) => setTimeout(r)); // let the progress paint between heavy pages
         const p = pages[i], canvas = await p.render(dpi), src = pixels(canvas);
         canvas.width = canvas.height = 0;
-        const img = scanLook(applyFilter(src, filters[i], px), { ...look, foldPages, doc: doc!, seed }, px, i);
+        const img = scanLook(applyFilter(src, filters[i], px), { ...look, ...chosen, doc: doc!, seed }, px, i);
         await addImagePage(out, img, p.w, p.h, quality, look.mode === 'bw');
         if (worker) {
           setStatus(`Reading text on page ${i + 1} of ${pages.length}`);
@@ -165,10 +188,11 @@ export function ScanCopy() {
             </div>
             <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
               <Slider label="Stain strength" value={look.stainStrength} min={0} max={1} step={0.05} format={percent} disabled={!look.stains.length} onChange={(stainStrength) => tweak({ stainStrength })} />
-              <Slider label="Pages with stains" value={look.stainPages} min={0} max={1} step={0.05} format={(v) => `${percent(v)}%`} disabled={!look.stains.length} onChange={(stainPages) => tweak({ stainPages })} />
+              {stains.on === 'all' && <Slider label="Share of pages stained" value={look.stainPages} min={0} max={1} step={0.05} format={(v) => `${percent(v)}%`} disabled={!look.stains.length} onChange={(stainPages) => tweak({ stainPages })} />}
             </div>
+            {look.stains.length > 0 && <PageChoice id="sc-stain-on" what="Stains" choice={stains} />}
           </Group>
-          <Group label="Folds">
+          <Group label="Folds and crumple">
             <Segmented id="sc-fold" label="Fold" size="sm" value={look.fold} onChange={(fold) => tweak({ fold })} options={FOLDS} />
             {look.fold !== 'none' && (
               <>
@@ -176,15 +200,11 @@ export function ScanCopy() {
                   <Slider label="Depth" value={look.foldDepth} min={0} max={1} step={0.05} format={percent} onChange={(foldDepth) => tweak({ foldDepth })} />
                   <Slider label="Paper memory" value={look.foldMemory} min={0} max={1} step={0.05} format={percent} onChange={(foldMemory) => tweak({ foldMemory })} />
                 </div>
-                <Segmented id="sc-fold-on" label="Fold which pages" size="sm" value={foldOn} onChange={setFoldOn} options={[{ value: 'all', label: 'All pages' }, { value: 'this', label: 'This page' }, { value: 'some', label: 'Pages' }]} />
-                {foldOn === 'some' && (
-                  <Field label="Pages to fold">
-                    <input value={range} onChange={(e) => setRange(e.target.value)} placeholder="1-3, 5" aria-invalid={!!rangeError} className={`${inputCls} font-mono`} />
-                    {rangeError && <span role="alert" className="text-[12.5px] text-danger">{rangeError}</span>}
-                  </Field>
-                )}
+                <PageChoice id="sc-fold-on" what="Folds" choice={folds} />
               </>
             )}
+            <Slider label="Crumple" value={look.crumple} min={0} max={1} step={0.05} format={percent} onChange={(crumple) => tweak({ crumple })} />
+            {look.crumple > 0 && <PageChoice id="sc-crumple-on" what="Crumple" choice={crumples} />}
           </Group>
           <div className="flex items-end gap-2">
             <div className="w-32"><Field label="Seed"><input type="number" min={0} value={seed} onChange={(e) => setSeed(Math.max(0, Math.floor(+e.target.value) || 0))} className={inputCls} /></Field></div>

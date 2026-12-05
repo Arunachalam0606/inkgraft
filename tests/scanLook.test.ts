@@ -79,6 +79,12 @@ test('with the new effects off, a seed still gives exactly the bytes it always d
   }
 });
 
+test('crumple changes only the chosen pages', () => {
+  const flat = scanLook(page(), look('office'), 1, 1);
+  assert.notDeepEqual(scanLook(page(), look('office', { crumple: 0.5, crumplePages: [2] }), 1, 1).data, flat.data);
+  assert.deepEqual(scanLook(page(), look('office', { crumple: 0.5, crumplePages: [1] }), 1, 1).data, flat.data);
+});
+
 test('another document, seed or page places the sheet differently', () => {
   const o = { seed: 7, skew: 1.5, doc: 1 }, a = layout(2480, 3508, o).angle;
   for (const b of [layout(2480, 3508, { ...o, doc: 2 }), layout(2480, 3508, { ...o, seed: 8 }), layout(2480, 3508, o, 1)]) assert.notEqual(b.angle, a);

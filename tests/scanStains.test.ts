@@ -10,6 +10,11 @@ test('no stained pages, no strength or no kinds leaves the page clean', () => {
   for (const o of [look({ stainPages: 0 }), look({ stainStrength: 0 }), look({ stains: [] })]) assert.equal(stainMap(o, 200, 280, 0.1, 0), null);
 });
 
+test('pages chosen by number are all stained, whatever the share', () => {
+  const o = look({ stainPages: 0, stainOn: [2, 5] });
+  assert.deepEqual(Array.from({ length: 6 }, (_, i) => pageStains(o, i).length > 0), [false, true, false, false, true, false]);
+});
+
 test('the same seed picks the same pages and draws the same map; a share leaves some pages clean', () => {
   const o = look({ stainPages: 0.5 }), pick = () => Array.from({ length: 40 }, (_, i) => pageStains(o, i).length > 0);
   assert.deepEqual(pick(), pick());

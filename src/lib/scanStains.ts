@@ -133,10 +133,15 @@ const MARKS: Record<StainKind, Mark> = {
   },
 };
 
-/** Which marks the 0-based `page` gets: none unless it is one of the stained share, then at least one of each family. */
-export function pageStains(o: Pick<ScanLook, 'doc' | 'seed' | 'stains' | 'stainPages' | 'stainStrength'>, page: number): StainKind[] {
+/**
+ * Which marks the 0-based `page` gets: every page chosen by number, or with 'all' the stained share, then at least one
+ * of each family.
+ */
+export function pageStains(o: Pick<ScanLook, 'doc' | 'seed' | 'stains' | 'stainPages' | 'stainOn' | 'stainStrength'>, page: number): StainKind[] {
   const r = rng(hash(o.doc, o.seed, page, 'stain'));
-  if (!o.stains.length || o.stainStrength <= 0 || r() >= o.stainPages) return [];
+  const share = r(); // always drawn, so choosing pages does not change which marks a page gets
+  const stained = o.stainOn === 'all' ? share < o.stainPages : o.stainOn.includes(page + 1);
+  if (!o.stains.length || o.stainStrength <= 0 || !stained) return [];
   // copier and handling grime is on every stained page; accidents are one, sometimes more
   const always = o.stains.filter((k) => k === 'toner' || k === 'edges');
   const accidents = o.stains.filter((k) => k !== 'toner' && k !== 'edges').map((k) => [r(), k] as const).sort((a, b) => a[0] - b[0]);

@@ -25,12 +25,13 @@ export interface ScanLook {
   crumplePages: number[] | 'all';
   stains: StainKind[]; // which marks may appear
   stainStrength: number; // 0–1
-  stainPages: number; // 0–1 share of pages that get marks, picked by the seed
+  stainPages: number; // 0–1 share of pages that get marks, picked by the seed; only used when stainOn is 'all'
+  stainOn: number[] | 'all'; // chosen 1-based pages all get marks
   book: number; // 0–1 photocopied book: gutter shadow and curl, black surround, uneven toner
 }
 
 const FLAT = { fold: 'none', foldDepth: 0.8, foldMemory: 0.35, foldPages: 'all', crumple: 0, crumplePages: 'all' } as const;
-const CLEAN = { stains: [] as StainKind[], stainStrength: 0.6, stainPages: 1, book: 0 };
+const CLEAN = { stains: [] as StainKind[], stainStrength: 0.6, stainPages: 1, stainOn: 'all' as const, book: 0 };
 
 export type PresetId = 'office' | 'copier' | 'phone' | 'book';
 /** Presets, with the JPEG quality each implies. */
@@ -38,7 +39,7 @@ export const PRESETS: Record<PresetId, { label: string; quality: number; look: O
   office: { label: 'Office scanner (clean)', quality: 0.8, look: { mode: 'color', skew: 0.5, paper: 0.35, grain: 0.25, blur: 0.4, sharpen: 0.5, light: 0.25, dust: 0.05, lid: 0.2, ink: 0.55, ...FLAT, ...CLEAN } },
   copier: { label: 'Old photocopier', quality: 0.7, look: { mode: 'gray', skew: 1.2, paper: 0.6, grain: 0.6, blur: 0.6, sharpen: 0.7, light: 0.5, dust: 0.6, lid: 0.7, ink: 0.9, ...FLAT, ...CLEAN, stains: ['toner'], stainStrength: 0.5 } },
   phone: { label: 'Phone scan app', quality: 0.68, look: { mode: 'color', skew: 0.3, paper: 0.15, grain: 0.45, blur: 0.5, sharpen: 0.8, light: 0.6, dust: 0, lid: 0, ink: 0.7, ...FLAT, ...CLEAN } },
-  book: { label: 'Old photocopied book', quality: 0.72, look: { mode: 'gray', skew: 0.8, paper: 0.55, grain: 0.5, blur: 0.55, sharpen: 0.6, light: 0.35, dust: 0.35, lid: 0, ink: 0.85, ...FLAT, stains: ['foxing', 'coffee', 'water', 'toner', 'edges'], stainStrength: 0.55, stainPages: 0.8, book: 0.8 } },
+  book: { label: 'Old photocopied book', quality: 0.72, look: { mode: 'gray', skew: 0.8, paper: 0.55, grain: 0.5, blur: 0.55, sharpen: 0.6, light: 0.35, dust: 0.35, lid: 0, ink: 0.85, ...FLAT, stains: ['foxing', 'coffee', 'water', 'toner', 'edges'], stainStrength: 0.55, stainPages: 0.8, stainOn: 'all', book: 0.8 } },
 };
 
 /** Small seeded PRNG (mulberry32): the same seed always gives the same scan. */
