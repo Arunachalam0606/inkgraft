@@ -74,6 +74,7 @@ function covered(page: PDFPage, a: PageTextAnalysis): Set<string> {
     const box = bounds([at(0.5, 0), at(item.width - 0.5, 0), at(0.5, 0.65 * item.size), at(item.width - 0.5, 0.65 * item.size)]);
     return { id: item.id, box, ends: [item.origin, at(item.width, 0)], first: Math.min(...shows), shows: new Set(shows) };
   });
+  const shows = new Map(a.shows.map((s) => [s.index, s]));
   const hidden = new Set<string>();
   const paint = (index: number, area: Box) => {
     for (const line of lines) if (line.first < index && overlaps(line.box, area)) hidden.add(line.id);
@@ -154,12 +155,28 @@ function covered(page: PDFPage, a: PageTextAnalysis): Set<string> {
       case 'BMC': optional.push(false); break;
       case 'BDC': optional.push((args[0] as { name?: string })?.name === 'OC'); break;
       case 'EMC': optional.pop(); break;
-      case 'Tj': case 'TJ': case "'": case '"':
+      case 'Tj': case 'TJ': case "'": case '"': {
+        // glyphs typed over an earlier line (a fake redaction made of ■ or █): both stay in the picture,
+        // or deleting the cover's text box would uncover it. The inset lets kerned neighbours touch.
+        const show = shows.get(index);
+        if (show && show.state.render !== 3 && show.state.render !== 7) {
+          const { m, state: { size, rise } } = show;
+          // a font without a width table advances 0: guess, so its cover is still seen
+          const advance = show.advance || show.glyphs.length * size * 0.5;
+          const inset = Math.min(size * 0.2, advance / 4);
+          const glyphs = bounds([inset, advance - inset].flatMap((x) => [moved(m, x, rise), moved(m, x, rise + 0.65 * size)]));
+          const own = lines.filter((line) => line.shows.has(index));
+          for (const under of lines) {
+            if (under.shows.has(index) || under.first >= index || !overlaps(under.box, glyphs)) continue;
+            [under, ...own].forEach((line) => hidden.add(line.id));
+          }
+        }
         for (const line of lines) {
           if (!line.shows.has(index)) continue;
           if (optional.includes(true) || state.odd || !contains(state.clip, line.box)) hidden.add(line.id);
         }
         break;
+      }
     }
   });
 

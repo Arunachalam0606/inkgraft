@@ -32,7 +32,7 @@ interface GState {
   fill: string; fillOps: string; strokeOps: string; lineWidth: number; alpha: number;
 }
 
-interface ShowOp {
+export interface ShowOp {
   index: number;
   font: PdfFontModel;
   state: GState;
@@ -101,6 +101,8 @@ export interface PageTextAnalysis {
   ops: ContentOp[];
   /** page-space origin and font id of every glyph, to match pdf.js text items to fonts */
   glyphOrigins: [number, number, string][];
+  /** every text-showing operator, including those that made no item */
+  shows: ShowOp[];
 }
 
 const TEXT_COPY_KEYS = ['ActualText', 'Alt', 'E'];
@@ -324,7 +326,7 @@ export function analyzePageText(
     });
   });
   const glyphOrigins = shows.flatMap((s) => s.glyphs.map((g) => [...apply(s.m, g.x, s.state.rise), s.font.id] as [number, number, string]));
-  return { page: pageIndex + 1, items, runs, fonts, content, ops, glyphOrigins };
+  return { page: pageIndex + 1, items, runs, fonts, content, ops, glyphOrigins, shows };
 }
 
 interface Segment { show: ShowOp; from: number; to: number; along: number; end: number; perp: number; angle: number; size: number }
