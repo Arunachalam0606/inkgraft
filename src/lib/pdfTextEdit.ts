@@ -8,12 +8,17 @@ import { readPdfFont, streamBytes, type FontGlyph, type FontProgramProbe, type P
 
 export type Mat = [number, number, number, number, number, number];
 const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
-const mul = (a: Mat, b: Mat): Mat => [
+/** `a` then `b` (PDF row-vector order). */
+export const mul = (a: Mat, b: Mat): Mat => [
   a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3],
   a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3],
   a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5],
 ];
-const apply = (m: Mat, x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+export const invert = ([a, b, c, d, e, f]: Mat): Mat => {
+  const det = a * d - b * c;
+  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+};
+export const apply = (m: Mat, x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 const translate = (x: number): Mat => [1, 0, 0, 1, x, 0];
 
 interface ShowGlyph extends FontGlyph {
@@ -682,7 +687,6 @@ export function rewritePageText(
   /** collect replaced stream refs here instead of dropping them now (for batching across pages) */
   orphans?: PDFRef[],
 ): EditOutcome[] {
-  const ctx = doc.context;
   const pageIndex = analysis.page - 1;
   const removed = new Set<string>();
   const added = new Map<ShowOp, Placed[]>();
@@ -778,16 +782,24 @@ export function rewritePageText(
   let o = 0;
   for (const p of pieces) { bytes.set(p, o); o += p.length; }
 
+  const replacedStreams: PDFRef[] = [];
+  replacePageContent(doc, pageIndex, bytes, replacedStreams);
+  if (orphans) orphans.push(...replacedStreams);
+  else dropOrphans(doc, replacedStreams);
+  return outcomes;
+}
+
+/**
+ * Give the page one new content stream. The replaced streams still hold the old text and unlinked objects are
+ * still written by pdf-lib, so their refs are added to `orphans` for `dropOrphans`.
+ */
+export function replacePageContent(doc: PDFDocument, pageIndex: number, bytes: Uint8Array, orphans: PDFRef[]) {
+  const ctx = doc.context;
   const node = doc.getPage(pageIndex).node;
   const old = node.get(PDFName.of('Contents'));
   node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(bytes)));
-  // the replaced streams still hold the old text: unlinked objects are still written by pdf-lib, so drop them
-  const candidates: PDFRef[] = [];
-  const oldResolved = old instanceof PDFRef ? (candidates.push(old), ctx.lookup(old)) : old;
-  if (oldResolved instanceof PDFArray) oldResolved.asArray().forEach((x) => x instanceof PDFRef && candidates.push(x));
-  if (orphans) orphans.push(...candidates);
-  else dropOrphans(doc, candidates);
-  return outcomes;
+  const resolved = old instanceof PDFRef ? (orphans.push(old), ctx.lookup(old)) : old;
+  if (resolved instanceof PDFArray) resolved.asArray().forEach((x) => x instanceof PDFRef && orphans.push(x));
 }
 
 function collectRefs(obj: PDFObject | undefined, into: Set<string>) {
@@ -798,18 +810,23 @@ function collectRefs(obj: PDFObject | undefined, into: Set<string>) {
 }
 
 /**
- * Delete objects (old content streams) that nothing references any more. Streams shared with another page or
- * a Form XObject stay, because something still points at them.
+ * Delete objects (old content streams, removed pictures) that nothing references any more. Anything shared with
+ * another page or a Form XObject stays, because something still points at it.
  */
 export function dropOrphans(doc: PDFDocument, candidates: PDFRef[]) {
   if (!candidates.length) return;
   const ctx = doc.context;
   const drop = new Set(candidates.map(String));
-  const used = new Set<string>();
-  for (const [ref, obj] of ctx.enumerateIndirectObjects()) if (!drop.has(ref.toString())) collectRefs(obj, used);
-  collectRefs(ctx.trailerInfo.Root, used);
-  collectRefs(ctx.trailerInfo.Info, used);
-  for (const ref of candidates) if (!used.has(ref.toString())) ctx.delete(ref);
+  // a candidate that turns out to be in use also keeps what it points at, so repeat until the set is stable
+  for (let size = -1; size !== drop.size; ) {
+    size = drop.size;
+    const used = new Set<string>();
+    for (const [ref, obj] of ctx.enumerateIndirectObjects()) if (!drop.has(ref.toString())) collectRefs(obj, used);
+    collectRefs(ctx.trailerInfo.Root, used);
+    collectRefs(ctx.trailerInfo.Info, used);
+    for (const ref of used) drop.delete(ref);
+  }
+  for (const ref of candidates) if (drop.has(ref.toString())) ctx.delete(ref);
 }
 
 function resources(doc: PDFDocument, pageIndex: number, kind: string): PDFDict {
