@@ -1,5 +1,6 @@
 // Plan how to rebuild a scanned page as clean text, rules and picture crops. Pure, working-image pixels; tests/rebuild.test.ts
 // OCR text is only ever copied: never corrected, guessed or altered.
+import { PDFName, PDFString, type PDFDocument, type PDFPage } from '@cantoo/pdf-lib';
 import { threshold } from './filters.ts';
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -352,4 +353,14 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   plan.figures = findFigures(faint, // fainter marks still belong on the page
      w, h, text, plan.rules);
   return plan;
+}
+
+export const UNSURE_NOTE = 'Unsure reading, check against the original';
+
+/** A highlight over a typed word nobody has checked. An annotation, so it is visible, removable and not page content. */
+export function flagUnsure(doc: PDFDocument, page: PDFPage, [x0, y0, x1, y1]: [number, number, number, number]) {
+  page.node.addAnnot(doc.context.register(doc.context.obj({
+    Type: PDFName.of('Annot'), Subtype: PDFName.of('Highlight'), F: 4, C: [0.95, 0.68, 0.2], CA: 0.5,
+    Rect: [x0, y0, x1, y1], QuadPoints: [x0, y1, x1, y1, x0, y0, x1, y0], Contents: PDFString.of(UNSURE_NOTE),
+  })));
 }
