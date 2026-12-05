@@ -182,7 +182,7 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       // then read the marks only, with ruled lines erased: Tesseract skips text in ruled tables
       const bare = toCanvas(flat), erase = bare.getContext('2d')!;
       erase.fillStyle = '#fff';
-      for (const r of findRules(inkMask(lumaPlane(flat), flat.width, flat.height), flat.width, flat.height, [])) {
+      for (const r of findRules(inkMask(lumaPlane(flat), flat.width, flat.height), flat.width, flat.height, [], false)) { // no dashes: before reading, words are not boxed yet
         const pad = r.t / 2 + 2;
         erase.fillRect(r.x0 - (r.x0 === r.x1 ? pad : 0), r.y0 - (r.y0 === r.y1 ? pad : 0), r.x1 - r.x0 || 2 * pad, r.y1 - r.y0 || 2 * pad);
       }
@@ -203,7 +203,8 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
     const src = read[i], canvas = draw(await createImageBitmap(src.png)), img = pixels(canvas);
     const marks = draw(await createImageBitmap(src.flat)), luma = lumaPlane(pixels(marks)), mask = inkMask(luma, img.width, img.height);
     marks.width = marks.height = 0;
-    const plan = planPage(src.lines, mask, img.data, img.width, img.height, set.hasGlyphs, set.unitWidth(src.family), inkMask(luma, img.width, img.height, 205), o.keepUnsure);
+    const plan = planPage(src.lines, mask, img.data, img.width, img.height, set.hasGlyphs, set.unitWidth(src.family), inkMask(luma, img.width, img.height, 205), o.keepUnsure,
+      Uint8Array.from(binarize({ data: luma, width: img.width, height: img.height }, 25).data, (v) => (v ? 0 : 1)));
     scan.pages.push({ ...src, plan: { ...plan, fills: src.fills, w: img.width, h: img.height } });
     for (const w of plan.words.filter((x) => x.unsure)) {
       const pad = Math.round(w.size * 0.5), c = document.createElement('canvas');
@@ -265,7 +266,8 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     }
     for (const p of plan.patches) await crop(canvas, p, 'brightness(0.92) contrast(1.6)'); // faint originals sit better beside typed text
     canvas.width = canvas.height = 0;
-    for (const r of plan.rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt });
+    for (const r of plan.rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt, ...(r.dash && { dashArray: r.dash.map((v) => v * k) }) });
+    for (const b of plan.boxes) page.drawRectangle({ x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k, borderWidth: b.t * k, borderColor: color(b.color!) });
     for (const w of words) {
       type(page, split(w.text, src.family, w.bold), w.box.x * k, src.h - w.baseY * k, w.size * k, w.box.w * k, w.color, { bold: w.bold });
       if (!w.checked) { unchecked++; flagUnsure(doc, page, [w.box.x * k, src.h - (w.box.y + w.box.h) * k, (w.box.x + w.box.w) * k, src.h - w.box.y * k]); }

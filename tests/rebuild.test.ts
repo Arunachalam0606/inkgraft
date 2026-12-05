@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, keepAsPixels, lineSize, mergeReadings, planPage, prepForOcr, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, planPage, prepForOcr, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -154,4 +154,21 @@ test('planPage does not type specks, bars or a signature read as a letter', () =
   const p = planPage([line([word('one', 96, 10), word('two', 96, 80), word('see', 96, 150)]), line([word('|', 85, 10, 60, 2, 3), word('re', 70, 40, 60, 16, 9)]), line([word('A', 72, 10, 100, 110, 90)])], m, rgba, w, h, () => true, unit);
   assert.deepEqual(p.words.map((x) => x.text).join(' '), 'one two see');
   assert.equal(p.patches.length, 3);
+});
+
+test('findRules: a dashed line stays one dashed rule, a double rule two, a thin edge line is kept', () => {
+  const w = 1000, h = 600;
+  const dashes = Array.from({ length: 30 }, (_, i) => ({ x: 100 + i * 20, y: 100, w: 12, h: 2 }));
+  const m = mask(w, h, ...dashes, { x: 100, y: 200, w: 500, h: 2 }, { x: 100, y: 205, w: 500, h: 2 }, { x: 100, y: 2, w: 600, h: 2 }, { x: 100, y: 595, w: 600, h: 5 });
+  const rules = findRules(m, w, h, []);
+  assert.deepEqual(rules.map((r) => [r.x0, Math.floor(r.y0), r.x1, !!r.dash]), [[100, 2, 700, false], [100, 200, 600, false], [100, 205, 600, false], [100, 100, 692, true]]);
+  const [on, off] = rules[3].dash!;
+  assert.ok(Math.abs(on - 12) < 1 && Math.abs(off - 8) < 1);
+});
+
+test('a closed box of four lines becomes one rectangle', () => {
+  const m = mask(500, 400, { x: 100, y: 100, w: 202, h: 2 }, { x: 100, y: 250, w: 202, h: 2 }, { x: 100, y: 100, w: 2, h: 152 }, { x: 300, y: 100, w: 2, h: 152 });
+  const { rules, boxes } = joinBoxes(findRules(m, 500, 400, []));
+  assert.deepEqual([rules.length, boxes.length], [0, 1]);
+  assert.deepEqual([boxes[0].x, boxes[0].y, boxes[0].w, boxes[0].h].map(Math.round), [101, 101, 200, 150]);
 });
