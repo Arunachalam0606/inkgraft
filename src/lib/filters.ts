@@ -63,7 +63,7 @@ export function gauss(p: Float32Array, w: number, h: number, sigma: number) {
  * turning into outlines), very light ones always paper.
  */
 export function threshold(g: Float32Array, w: number, h: number, t = 0.15, win = Math.max(9, Math.round(Math.min(w, h) / 20))) {
-  const W = w + 1, I = new Uint32Array(W * (h + 1)); // integral image; 255 * 9 MP still fits in 32 bits
+  const W = w + 1, I = new Uint32Array(W * (h + 1)); // integral image
   for (let y = 0; y < h; y++) {
     let row = 0;
     for (let x = 0; x < w; x++) { row += Math.round(g[y * w + x]); I[(y + 1) * W + x + 1] = I[y * W + x + 1] + row; }
@@ -77,7 +77,8 @@ export function threshold(g: Float32Array, w: number, h: number, t = 0.15, win =
     const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
     for (let x = 0; x < w; x++) {
       const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
-      const mean = (I[y1 * W + x1] - I[y0 * W + x1] - I[y1 * W + x0] + I[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
+      // >>> 0: past 16 MP the running totals wrap, but a window's own sum is still exact modulo 2^32
+      const mean = ((I[y1 * W + x1] - I[y0 * W + x1] - I[y1 * W + x0] + I[y0 * W + x0]) >>> 0) / ((x1 - x0) * (y1 - y0));
       const v = g[y * w + x];
       out[y * w + x] = v < dark || (v < mean * (1 - t) && v < 220) ? 0 : 255;
     }

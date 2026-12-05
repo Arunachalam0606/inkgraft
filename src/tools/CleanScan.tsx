@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, Done, Dropzone, ErrorNote, FileChip, Group } from '../components/ui';
+import { Button, Checkbox, Done, Dropzone, ErrorNote, FileChip, Group, Switch, inputCls } from '../components/ui';
 import { BeforeAfter, useFilterPages } from '../components/Filters';
 import { LangPicker } from '../components/LangPicker';
 import { ScanLamp } from '../components/ScanLamp';
@@ -8,7 +8,7 @@ import { language } from '../lib/lang';
 import { loadOcrManifest, ocrBytes, ocrLanguages, tesseractCodes, type OcrManifest } from '../lib/ocrLangs';
 import { baseName, download, formatBytes, openPdf, renderPage, toCanvas } from '../lib/pdf';
 import { handoff, navigate } from '../lib/router';
-import { rebuildPdf, type CleanPlan } from '../lib/rebuildPdf';
+import { readScan, writeScan, type CleanPlan, type Edits, type ReviewWord, type Scan } from '../lib/rebuildPdf';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
 const PREVIEW_DPI = 100;
@@ -26,6 +26,10 @@ export function CleanScan() {
   const [show, setShow] = useState(false);
   const [status, setStatus] = useState<string>();
   const [done, setDone] = useState<string>();
+  const [keepUnsure, setKeepUnsure] = useState(false);
+  const [scan, setScan] = useState<Scan>();
+  const [edits, setEdits] = useState<Edits>(new Map());
+  const [jump, setJump] = useState<ReviewWord>();
   useEffect(() => { void loadOcrManifest().then(setManifest).catch(() => setManifest({})); }, []);
 
   useEffect(() => {
@@ -50,23 +54,48 @@ export function CleanScan() {
         x.globalAlpha = 1; x.strokeRect(b.x * k, b.y * k, b.w * k, b.h * k);
       }
     }
+    if (jump && jump.page === cur && plan) {
+      const k = c.width / plan.w, b = jump.box;
+      x.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--warning').trim();
+      x.lineWidth = 3;
+      x.strokeRect(b.x * k - 4, b.y * k - 4, b.w * k + 8, b.h * k + 8);
+    }
     setAfter(c.toDataURL('image/jpeg', 0.9));
-  }, [rendered, show, out, cur]);
+  }, [rendered, show, out, cur, jump]);
 
-  const again = () => { reset(); setOut(undefined); setDone(undefined); };
+  const clear = () => { setScan(undefined); setOut(undefined); setDone(undefined); setEdits(new Map()); setJump(undefined); };
+  const again = () => { reset(); clear(); };
 
-  const run = async () => {
-    setError(undefined); setDone(undefined); setOut(undefined); setStatus('Starting');
-    try {
-      // shortcut: edge detection runs only when every file is an image; mixed PDF + photo input is not flattened
-      const { bytes, plans, stats } = await rebuildPdf(pages, tesseractCodes(langs), { photo: files.every((f) => f.type.startsWith('image/')), onStatus: setStatus });
-      const name = `${baseName(files[0].name)}-clean.pdf`;
-      download(bytes, name);
-      setOut({ doc: await openPdf(bytes.slice()), plans, file: new File([bytes as BlobPart], name, { type: 'application/pdf' }) });
-      setDone(`${stats.words} words typed · kept as pixels: ${stats.kept} · pictures: ${stats.figures} · ${formatBytes(bytes.length)} · ${name}`);
-    } catch (e) { setError(`Couldn’t rebuild the scan: ${(e as Error).message}`); }
+  /** Write the PDF with the current corrections, show it, and optionally download it. */
+  const write = async (from: Scan, save: boolean) => {
+    const { bytes, plans, stats } = await writeScan(from, edits, setStatus);
+    const name = `${baseName(files[0].name)}-clean.pdf`, file = new File([bytes as BlobPart], name, { type: 'application/pdf' });
+    setOut({ doc: await openPdf(bytes.slice()), plans, file });
+    if (!save) return file;
+    download(bytes, name);
+    setDone(`${stats.words} words typed · kept as pixels: ${stats.kept} · pictures: ${stats.figures} · ${formatBytes(bytes.length)} · ${name}${stats.unchecked ? ` · ${stats.unchecked} words typed but not checked, marked in the PDF` : ''}`);
+    return file;
+  };
+  const busy = async (what: () => Promise<unknown>) => {
+    setError(undefined); setDone(undefined); setStatus('Starting');
+    try { await what(); }
+    catch (e) { setError(`Couldn’t rebuild the scan: ${(e as Error).message}`); }
     finally { setStatus(undefined); }
   };
+  const run = () => busy(async () => {
+    clear();
+    // shortcut: edge detection runs only when every file is an image; mixed PDF + photo input is not flattened
+    const read = await readScan(pages, tesseractCodes(langs), { photo: files.every((f) => f.type.startsWith('image/')), keepUnsure, onStatus: setStatus });
+    setScan(read);
+    await write(read, !read.review.length);
+  });
+  const editOf = (w: ReviewWord) => edits.get(w.id) ?? { text: w.text, confirmed: false };
+  // a changed reading needs its own confirmation
+  const setEdit = (w: ReviewWord, change: { text?: string; confirmed?: boolean }) => {
+    setDone(undefined);
+    setEdits((m) => new Map(m).set(w.id, { ...(m.get(w.id) ?? { text: w.text }), confirmed: false, ...change }));
+  };
+  const review = scan?.review ?? [];
 
   if (!pages.length) return (
     <>
@@ -88,24 +117,49 @@ export function CleanScan() {
               <Group label="Languages on the page">
                 <div className="flex flex-wrap items-center gap-2">
                   {langs.map((c) => (
-                    <Button key={c} size="sm" variant="ghost" disabled={!!status || langs.length === 1} onClick={() => setLangs(langs.filter((x) => x !== c))} ariaLabel={`Remove ${language(c)?.name}`}>{language(c)?.name} ×</Button>
+                    <Button key={c} size="sm" variant="ghost" disabled={!!status || langs.length === 1} onClick={() => { setLangs(langs.filter((x) => x !== c)); clear(); }} ariaLabel={`Remove ${language(c)?.name}`}>{language(c)?.name} ×</Button>
                   ))}
-                  <LangPicker label="Add an OCR language" value="" extra={[{ value: '', label: 'Add a language…' }]} filter={(l) => offered.includes(l) && !langs.includes(l.code)} onChange={(c) => c && setLangs([...langs, c])} />
+                  <LangPicker label="Add an OCR language" value="" extra={[{ value: '', label: 'Add a language…' }]} filter={(l) => offered.includes(l) && !langs.includes(l.code)} onChange={(c) => { if (c) { setLangs([...langs, c]); clear(); } }} />
                 </div>
                 {manifest && <p className="font-mono text-[11.5px] text-faint">Language data: {formatBytes(ocrBytes(manifest, langs))}, from this site</p>}
               </Group>
+              <Switch checked={keepUnsure} disabled={!!status} onChange={(v) => { setKeepUnsure(v); clear(); }}>Keep unsure words as pictures</Switch>
+              {review.length > 0 && (
+                <Group label={`Words to check (${review.filter((w) => !editOf(w).confirmed).length} of ${review.length} left)`}>
+                  <ul className="space-y-3 md:max-h-[34vh] md:overflow-y-auto md:overscroll-contain md:pr-1">
+                    {review.map((w, n) => (
+                      <li key={w.id} className="space-y-2 rounded-[20px] bg-raised p-3">
+                        <img src={w.crop} alt={`Original of word ${n + 1}`} className="max-h-14 max-w-full rounded-[10px] bg-white" />
+                        <input className={inputCls} dir="auto" aria-label={`Reading of word ${n + 1}`} value={editOf(w).text} onChange={(e) => setEdit(w, { text: e.target.value })} />
+                        {w.alts.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {[w.text, ...w.alts].filter((t) => t !== editOf(w).text).map((t) => <Button key={t} size="sm" variant="ghost" ariaLabel={`Use reading ${t}`} onClick={() => setEdit(w, { text: t })}><span dir="auto">{t}</span></Button>)}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Checkbox checked={editOf(w).confirmed} onChange={(v) => setEdit(w, { text: editOf(w).text, confirmed: v })}>Checked</Checkbox>
+                          <Button size="sm" variant="ghost" ariaLabel={`Jump to word ${n + 1}`} onClick={() => { setCur(w.page); setJump({ ...w }); }}>Jump to word</Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits(new Map(review.map((w) => [w.id, { text: editOf(w).text, confirmed: true }]))); }}>Confirm all</Button>
+                </Group>
+              )}
               {out && <Checkbox checked={show} onChange={setShow}>Show areas kept from the original</Checkbox>}
               {out && (
                 <div className="space-y-2">
-                  <Button variant="secondary" className="w-full" onClick={() => { handoff.file = out.file; navigate('/tools/edit-pdf'); }}>Edit text</Button>
-                  <p className="text-[12.5px] leading-snug text-muted">Opens the result in Edit PDF. Words kept from the original are pictures: to change one, put a Cover over it and add Text.</p>
+                  <Button variant="secondary" className="w-full" disabled={!!status} onClick={() => busy(async () => { handoff.file = scan ? await write(scan, false) : out.file; navigate('/tools/edit-pdf'); })}>Edit text</Button>
+                  <p className="text-[12.5px] leading-snug text-muted">Opens the result in Edit PDF, with your corrections. Typed words can be changed there. Anything still a picture, such as a signature or stamp, needs a Cover and new Text.</p>
                 </div>
               )}
-              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of, handwriting, logos and stamps stay as original pixels. Paper tone, shadows and tilt are removed; curved pages are not flattened. A word read with confidence can still be wrong, so check names, amounts and numbers against the original. Words kept as pictures are not searchable.</p>
+              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of are typed and listed for you to check; until you tick one it is highlighted in the PDF. Handwriting, signatures, logos and stamps stay as original pixels. Paper tone, shadows and tilt are removed; curved pages are not flattened. A word read with confidence can still be wrong, so check names, amounts and numbers against the original. Text inside pictures is not searchable.</p>
               <ErrorNote error={error} />
             </div>
           }
-          action={<Button busy={!!status} onClick={run} disabled={!manifest} className="w-full">Rebuild</Button>}
+          action={review.length
+            ? <Button busy={!!status} onClick={() => busy(() => write(scan!, true))} className="w-full">Download</Button>
+            : <Button busy={!!status} onClick={run} disabled={!manifest} className="w-full">Rebuild</Button>}
         />
       </div>
       <Done show={!!done} title="Clean PDF ready" detail={done} onAgain={again} />
