@@ -68,6 +68,10 @@ export const TRANSLATE_MODEL = { repo: 'Xenova/m2m100_418M', label: 'M2M-100 418
 export const loadTranslateModel = (h?: Handlers) => call<void>({ type: 'load-translate', repo: TRANSLATE_MODEL.repo }, h);
 export const translateTexts = (texts: string[], from: string, to: string) => call<string[]>({ type: 'translate', texts, from, to });
 
+export const OCR_MODEL = { repo: 'onnx-community/Florence-2-base-ft', label: 'Florence-2 base', mb: 275, file: 'onnx/decoder_model_merged_quantized.onnx' };
+export const loadOcrModel = (h?: Handlers) => call<void>({ type: 'load-ocr', repo: OCR_MODEL.repo }, h);
+export const readImage = ({ data, width, height }: ImageData) => call<string>({ type: 'ocr', rgba: data, width, height }, {}, [data.buffer]);
+
 export interface GpuInfo { webgpu: boolean; f16: boolean }
 /** WebGPU adapter check without touching the worker. `f16` = supports the shader-f16 feature (q4f16 weights). */
 export async function gpuInfo(): Promise<GpuInfo> {

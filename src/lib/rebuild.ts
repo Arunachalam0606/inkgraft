@@ -74,6 +74,16 @@ export function mergeReadings(first: OcrWordPx, retries: { text: string; conf: n
   };
 }
 
+/**
+ * A second reader's opinion on an unsure word. Only an exact match with no digits or amounts makes it sure; otherwise it
+ * stays on the review list, with the other reading offered. The text itself is never changed.
+ */
+export function secondReading(text: string, alts: string[], other: string): { sure: boolean; alts: string[] } {
+  const read = other.trim();
+  if (read === text.trim()) return { sure: !/[\p{N}\p{Sc}]/u.test(text), alts };
+  return { sure: false, alts: read ? [read, ...alts.filter((a) => a !== read)] : alts };
+}
+
 export function keepAsPixels(word: OcrWordPx, hasGlyphs: boolean, lineMedianH: number) {
   // digits, amounts and bare punctuation (often a stray edge or stain) need near certainty
   const shaky = /[\p{N}\p{Sc}]/u.test(word.text) || !/\p{L}/u.test(word.text);

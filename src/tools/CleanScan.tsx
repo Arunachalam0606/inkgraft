@@ -8,7 +8,8 @@ import { language } from '../lib/lang';
 import { loadOcrManifest, ocrBytes, ocrLanguages, tesseractCodes, type OcrManifest } from '../lib/ocrLangs';
 import { baseName, download, formatBytes, openPdf, renderPage, toCanvas } from '../lib/pdf';
 import { handoff, navigate } from '../lib/router';
-import { readScan, writeScan, type CleanPlan, type Edits, type ReviewWord, type Scan } from '../lib/rebuildPdf';
+import { cachedSize, deleteCached, loadOcrModel, OCR_MODEL, readImage } from '../lib/localAi';
+import { askSecondReader, readScan, writeScan, type CleanPlan, type Edits, type ReviewWord, type Scan } from '../lib/rebuildPdf';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
 const PREVIEW_DPI = 100;
@@ -30,6 +31,10 @@ export function CleanScan() {
   const [scan, setScan] = useState<Scan>();
   const [edits, setEdits] = useState<Edits>(new Map());
   const [jump, setJump] = useState<ReviewWord>();
+  const [second, setSecond] = useState(false);
+  const [cached, setCached] = useState(0);
+  const refreshCached = () => cachedSize(OCR_MODEL.repo, OCR_MODEL.file).then(setCached);
+  useEffect(() => { void refreshCached(); }, []);
   useEffect(() => { void loadOcrManifest().then(setManifest).catch(() => setManifest({})); }, []);
 
   useEffect(() => {
@@ -86,8 +91,19 @@ export function CleanScan() {
     clear();
     // shortcut: edge detection runs only when every file is an image; mixed PDF + photo input is not flattened
     const read = await readScan(pages, tesseractCodes(langs), { photo: files.every((f) => f.type.startsWith('image/')), keepUnsure, onStatus: setStatus });
-    setScan(read);
-    await write(read, !read.review.length);
+    let checked = read, failed: string | undefined;
+    if (second && read.review.length) {
+      try {
+        const verb = cached ? 'Loading' : 'Downloading';
+        setStatus(`${verb} the reading model`);
+        await loadOcrModel({ onProgress: (loaded, total) => setStatus(`${verb} the reading model · ${formatBytes(loaded)} of ${formatBytes(total)}`) });
+        checked = await askSecondReader(read, readImage, setStatus);
+      } catch (e) { failed = (e as Error).message; } // the reading itself is still good
+      finally { void refreshCached(); }
+    }
+    setScan(checked);
+    await write(checked, !checked.review.length);
+    if (failed) setError(`The on-device model didn’t run, so its second reading is missing: ${failed}`);
   });
   const editOf = (w: ReviewWord) => edits.get(w.id) ?? { text: w.text, confirmed: false };
   // a changed reading needs its own confirmation
@@ -124,6 +140,11 @@ export function CleanScan() {
                 {manifest && <p className="font-mono text-[11.5px] text-faint">Language data: {formatBytes(ocrBytes(manifest, langs))}, from this site</p>}
               </Group>
               <Switch checked={keepUnsure} disabled={!!status} onChange={(v) => { setKeepUnsure(v); clear(); }}>Keep unsure words as pictures</Switch>
+              <div className="space-y-1">
+                <Switch checked={second && !keepUnsure} disabled={!!status || keepUnsure} onChange={(v) => { setSecond(v); clear(); }}>Ask the on-device model about unsure words</Switch>
+                <p className="font-mono text-[11.5px] text-faint">{cached ? `${OCR_MODEL.label}, on this device` : `${OCR_MODEL.label}, about ${OCR_MODEL.mb} MB, downloaded once from Hugging Face`} · slow: can take 20 seconds a word</p>
+                {cached > 0 && <Button size="sm" variant="ghost" disabled={!!status} onClick={() => { void deleteCached(OCR_MODEL.repo).then(refreshCached); }}>Delete model</Button>}
+              </div>
               {review.length > 0 && (
                 <Group label={`Words to check (${review.filter((w) => !editOf(w).confirmed).length} of ${review.length} left)`}>
                   <ul className="space-y-3 md:max-h-[34vh] md:overflow-y-auto md:overscroll-contain md:pr-1">

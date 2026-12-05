@@ -7,7 +7,7 @@ import { detectPage } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
-import { binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, flagUnsure, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb } from './rebuild';
+import { binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, flagUnsure, planPage, prepForOcr, secondReading, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb } from './rebuild';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
 import { warp, type Pt } from './warp.ts';
 import { woffToSfnt } from './woff.ts';
@@ -215,6 +215,29 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
     canvas.width = canvas.height = 0;
   }
   return scan;
+}
+
+/** Ask a second reader about each unsure word, shown alone on a white square. Changes `scan` and returns it. */
+export async function askSecondReader(scan: Scan, read: (img: ImageData) => Promise<string>, onStatus: (s: string) => void = () => undefined): Promise<Scan> {
+  const review: ReviewWord[] = [];
+  let page: { i: number; bmp: ImageBitmap } | undefined;
+  for (let n = 0; n < scan.review.length; n++) {
+    onStatus(`Second reading · word ${n + 1} of ${scan.review.length}`);
+    const w = scan.review[n], { plan, png } = scan.pages[w.page];
+    if (page?.i !== w.page) { page?.bmp.close(); page = { i: w.page, bmp: await createImageBitmap(png) }; }
+    // a square keeps the letters' shape when the model resizes it
+    const pad = 4, bw = w.box.w + 2 * pad, bh = w.box.h + 2 * pad, side = Math.max(bw, bh), c = document.createElement('canvas');
+    c.width = c.height = side;
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    x.fillStyle = '#fff'; x.fillRect(0, 0, side, side);
+    x.drawImage(page.bmp, w.box.x - pad, w.box.y - pad, bw, bh, (side - bw) / 2, (side - bh) / 2, bw, bh);
+    const opinion = secondReading(w.text, w.alts, await read(x.getImageData(0, 0, side, side)));
+    const planned = plan.words.find((p) => `${w.page}-${p.id}` === w.id)!;
+    if (opinion.sure) delete planned.unsure;
+    else review.push({ ...w, alts: opinion.alts });
+  }
+  page?.bmp.close();
+  return { ...scan, review };
 }
 
 /** Pass 2: draw the planned pages with the person's corrections. A word nobody confirmed is highlighted. */

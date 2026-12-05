@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, planPage, prepForOcr, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, planPage, prepForOcr, secondReading, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -171,4 +171,12 @@ test('a closed box of four lines becomes one rectangle', () => {
   const { rules, boxes } = joinBoxes(findRules(m, 500, 400, []));
   assert.deepEqual([rules.length, boxes.length], [0, 1]);
   assert.deepEqual([boxes[0].x, boxes[0].y, boxes[0].w, boxes[0].h].map(Math.round), [101, 101, 200, 150]);
+});
+
+test('secondReading: only an exact match without digits becomes sure; disagreement is offered, never applied', () => {
+  assert.deepEqual(secondReading('Bank', [], ' Bank\n'), { sure: true, alts: [] });
+  assert.equal(secondReading('4,200.00', [], '4,200.00').sure, false);
+  assert.equal(secondReading('₹', [], '₹').sure, false);
+  assert.deepEqual(secondReading('Bamk', ['Bank', 'Barik'], 'Bank'), { sure: false, alts: ['Bank', 'Barik'] });
+  assert.deepEqual(secondReading('Bamk', ['x'], ''), { sure: false, alts: ['x'] });
 });
