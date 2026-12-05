@@ -100,7 +100,8 @@ test('pdfToWord and wordToPdf preserve headings, text, lists, and tables', async
   const srcPdf = await render(
     parseMarkdown('# Policy Brief\n\nKeep data local.\n\n- Zero uploads\n- Client-side only'),
   );
-  const generatedDocx = await pdfToWord(srcPdf);
+  // mammoth does not read the text boxes of the default 'layout' output
+  const generatedDocx = await pdfToWord(srcPdf, { layout: 'flow' });
   const extractedFromDocx = await mammoth.extractRawText({ buffer: Buffer.from(generatedDocx) });
   assert.ok(extractedFromDocx.value.includes('Policy Brief'));
   assert.ok(extractedFromDocx.value.includes('Keep data local.'));
