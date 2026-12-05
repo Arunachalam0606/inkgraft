@@ -6,6 +6,9 @@ import { ScanLamp } from '../components/ScanLamp';
 import { BeforeAfter, FilterPanel, useFilterPages } from '../components/Filters';
 import { applyFilter } from '../lib/filters';
 import { PRESETS, scanLook, type PresetId, type ScanLook } from '../lib/scanLook';
+import type { FoldKind } from '../lib/scanFold';
+import type { StainKind } from '../lib/scanStains';
+import { parseRanges } from '../lib/ranges';
 import { addImagePage, ocrWorker } from '../lib/raster';
 import { addTextLayer, type OcrWord } from '../lib/ops';
 import { baseName, download, formatBytes, pixels, toCanvas } from '../lib/pdf';
@@ -13,7 +16,7 @@ import { baseName, download, formatBytes, pixels, toCanvas } from '../lib/pdf';
 const PREVIEW_DPI = 100;
 const ACCEPT = 'application/pdf,.pdf,image/jpeg,image/png,image/webp,.docx';
 type Look = Omit<ScanLook, 'seed'>;
-const EFFECTS: { key: Exclude<keyof Look, 'mode'>; label: string; max?: number; unit?: string }[] = [
+const EFFECTS: { key: { [K in keyof Look]: Look[K] extends number ? K : never }[keyof Look]; label: string; max?: number; unit?: string }[] = [
   { key: 'skew', label: 'Tilt', max: 1.5, unit: '°' },
   { key: 'paper', label: 'Paper tone' },
   { key: 'grain', label: 'Grain' },
@@ -23,7 +26,24 @@ const EFFECTS: { key: Exclude<keyof Look, 'mode'>; label: string; max?: number; 
   { key: 'dust', label: 'Dust & toner specks' },
   { key: 'lid', label: 'Lid shadow' },
   { key: 'ink', label: 'Ink density' },
+  { key: 'book', label: 'Book scan' },
 ];
+const STAINS: { value: StainKind; label: string }[] = [
+  { value: 'coffee', label: 'Coffee rings' },
+  { value: 'water', label: 'Water marks' },
+  { value: 'foxing', label: 'Age spots' },
+  { value: 'ink', label: 'Ink smudges' },
+  { value: 'toner', label: 'Toner streaks & scratches' },
+  { value: 'edges', label: 'Dirty edges' },
+];
+const FOLDS: { value: FoldKind; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'half', label: 'Half' },
+  { value: 'tri', label: 'Tri-fold' },
+  { value: 'quarter', label: 'Quarter' },
+  { value: 'corner', label: 'Corner' },
+];
+const percent = (v: number) => String(Math.round(v * 100));
 interface TWord { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } }
 
 export function ScanCopy() {
@@ -38,16 +58,26 @@ export function ScanCopy() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string>();
   const [done, setDone] = useState<string>();
+  const [foldOn, setFoldOn] = useState<'all' | 'this' | 'some'>('all');
+  const [range, setRange] = useState('');
   const filter = filters[cur];
+
+  // the page choice for folds, as the 1-based list scanLook takes; a typing mistake folds nothing and blocks the run
+  let foldPages: ScanLook['foldPages'] = foldOn === 'this' ? [cur + 1] : 'all', rangeError: string | undefined;
+  if (foldOn === 'some' && pages.length) {
+    try { foldPages = parseRanges(range, pages.length); } catch (e) { foldPages = []; if (look.fold !== 'none') rangeError = (e as Error).message; }
+  }
+  const foldKey = String(foldPages);
 
   useEffect(() => {
     if (!before || !filter) { setAfter(undefined); return; }
     const t = setTimeout(() => {
-      const px = PREVIEW_DPI / 300, out = scanLook(applyFilter(before, filter, px), { ...look, seed: seed + cur }, px);
+      const px = PREVIEW_DPI / 300, out = scanLook(applyFilter(before, filter, px), { ...look, foldPages, seed: seed + cur }, px, cur);
       setAfter(toCanvas(out).toDataURL(look.mode === 'bw' ? 'image/png' : 'image/jpeg', quality));
     }, 120);
     return () => clearTimeout(t);
-  }, [before, filter, look, seed, cur, quality]);
+    // foldKey stands for foldPages, which is a new array on every render
+  }, [before, filter, look, seed, cur, quality, foldKey]);
 
   const pickPreset = (p: PresetId | 'custom') => { setPreset(p); if (p !== 'custom') { setLook(PRESETS[p].look); setQuality(PRESETS[p].quality); } };
   const tweak = (patch: Partial<Look>) => { setLook((l) => ({ ...l, ...patch })); setPreset('custom'); };
@@ -63,7 +93,7 @@ export function ScanCopy() {
         await new Promise((r) => setTimeout(r)); // let the progress paint between heavy pages
         const p = pages[i], canvas = await p.render(dpi), src = pixels(canvas);
         canvas.width = canvas.height = 0;
-        const img = scanLook(applyFilter(src, filters[i], px), { ...look, seed: seed + i }, px);
+        const img = scanLook(applyFilter(src, filters[i], px), { ...look, foldPages, seed: seed + i }, px, i);
         await addImagePage(out, img, p.w, p.h, quality, look.mode === 'bw');
         if (worker) {
           setStatus(`Reading text on page ${i + 1} of ${pages.length}`);
@@ -102,7 +132,7 @@ export function ScanCopy() {
           </section>
         </div>
         <div className="space-y-5 rounded-2xl border border-line bg-surface p-5">
-          <Group label="Preset"><Segmented id="sc-preset" value={preset} onChange={pickPreset} options={[{ value: 'office', label: 'Office' }, { value: 'copier', label: 'Photocopier' }, { value: 'phone', label: 'Phone app' }, { value: 'custom', label: 'Custom' }]} /></Group>
+          <Group label="Preset"><Segmented id="sc-preset" size="sm" value={preset} onChange={pickPreset} options={[{ value: 'office', label: 'Office' }, { value: 'copier', label: 'Photocopier' }, { value: 'phone', label: 'Phone app' }, { value: 'book', label: 'Old book' }, { value: 'custom', label: 'Custom' }]} /></Group>
           {preset !== 'custom' && <p className="-mt-3 text-[12px] text-faint">{PRESETS[preset].label}</p>}
           <div className="flex flex-wrap gap-4">
             <Group label="Colour"><Segmented id="sc-mode" value={look.mode} onChange={(mode) => tweak({ mode })} options={[{ value: 'color', label: 'Colour' }, { value: 'gray', label: 'Grayscale' }, { value: 'bw', label: 'B&W' }]} /></Group>
@@ -110,17 +140,46 @@ export function ScanCopy() {
           </div>
           <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
             {EFFECTS.map(({ key, label, max = 1, unit }) => (
-              <Slider key={key} label={label} value={look[key]} min={0} max={max} step={max / 20} format={(v) => (unit ? `${v.toFixed(1)}${unit}` : String(Math.round(v * 100)))} onChange={(v) => tweak({ [key]: v })} />
+              <Slider key={key} label={label} value={look[key]} min={0} max={max} step={max / 20} format={(v) => (unit ? `${v.toFixed(1)}${unit}` : percent(v))} onChange={(v) => tweak({ [key]: v })} />
             ))}
-            <Slider label="JPEG quality" value={quality} min={0.4} max={0.95} step={0.05} format={(v) => String(Math.round(v * 100))} disabled={look.mode === 'bw'} onChange={(v) => { setQuality(v); setPreset('custom'); }} />
+            <Slider label="JPEG quality" value={quality} min={0.4} max={0.95} step={0.05} format={percent} disabled={look.mode === 'bw'} onChange={(v) => { setQuality(v); setPreset('custom'); }} />
           </div>
+          <Group label="Stains">
+            <div className="grid gap-x-5 gap-y-1 sm:grid-cols-2">
+              {STAINS.map(({ value, label }) => (
+                <Checkbox key={value} checked={look.stains.includes(value)} onChange={(on) => tweak({ stains: on ? [...look.stains, value] : look.stains.filter((k) => k !== value) })}>{label}</Checkbox>
+              ))}
+            </div>
+            <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
+              <Slider label="Stain strength" value={look.stainStrength} min={0} max={1} step={0.05} format={percent} disabled={!look.stains.length} onChange={(stainStrength) => tweak({ stainStrength })} />
+              <Slider label="Pages with stains" value={look.stainPages} min={0} max={1} step={0.05} format={(v) => `${percent(v)}%`} disabled={!look.stains.length} onChange={(stainPages) => tweak({ stainPages })} />
+            </div>
+          </Group>
+          <Group label="Folds">
+            <Segmented id="sc-fold" label="Fold" size="sm" value={look.fold} onChange={(fold) => tweak({ fold })} options={FOLDS} />
+            {look.fold !== 'none' && (
+              <>
+                <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
+                  <Slider label="Depth" value={look.foldDepth} min={0} max={1} step={0.05} format={percent} onChange={(foldDepth) => tweak({ foldDepth })} />
+                  <Slider label="Paper memory" value={look.foldMemory} min={0} max={1} step={0.05} format={percent} onChange={(foldMemory) => tweak({ foldMemory })} />
+                </div>
+                <Segmented id="sc-fold-on" label="Fold which pages" size="sm" value={foldOn} onChange={setFoldOn} options={[{ value: 'all', label: 'All pages' }, { value: 'this', label: 'This page' }, { value: 'some', label: 'Pages' }]} />
+                {foldOn === 'some' && (
+                  <Field label="Pages to fold">
+                    <input value={range} onChange={(e) => setRange(e.target.value)} placeholder="1-3, 5" aria-invalid={!!rangeError} className={`${inputCls} font-mono`} />
+                    {rangeError && <span role="alert" className="text-[12.5px] text-danger">{rangeError}</span>}
+                  </Field>
+                )}
+              </>
+            )}
+          </Group>
           <div className="flex items-end gap-2">
             <div className="w-32"><Field label="Seed"><input type="number" min={0} value={seed} onChange={(e) => setSeed(Math.max(0, Math.floor(+e.target.value) || 0))} className={inputCls} /></Field></div>
             <Button variant="ghost" onClick={() => setSeed(Math.floor(Math.random() * 1e6))}><Dices className="size-4" />Shuffle</Button>
           </div>
           <p className="rounded-xl bg-surface-2 p-3 text-[12.5px] text-muted">The copy is image-only, like a real scan: its text can’t be selected or searched. Tick below to add an invisible text layer (OCR, English, slower).</p>
           <Checkbox checked={ocr} onChange={setOcr}>Keep searchable text</Checkbox>
-          <Button busy={busy} onClick={run} className="w-full">Make scanned copy · {pages.length} page{pages.length > 1 ? 's' : ''}</Button>
+          <Button busy={busy} disabled={!!rangeError} onClick={run} className="w-full">Make scanned copy · {pages.length} page{pages.length > 1 ? 's' : ''}</Button>
           <ErrorNote error={error} />
         </div>
       </div>
