@@ -201,7 +201,7 @@ export function InPlaceEditor({
         exportLabel={ed.totalChanges > 0 ? `Save PDF · ${ed.totalChanges}` : 'Save PDF'}
         status={ed.totalChanges > 0 ? 'Edited · not uploaded' : 'Nothing changed yet'}
         rail={<PageRail doc={pdf.doc} count={ed.pageCount} current={ed.page} onSelect={ed.setPage} edited={ed.editedPages} />}
-        inspector={inspector} inspectorTitle={v ? 'Text' : ovl ? 'Object' : 'Properties'} detent={detent} onDetent={(d) => setDetent(d === 'full' ? 'half' : d === 'closed' ? 'peek' : d)}
+        inspector={<div className="grid content-start gap-4">{inspector}</div>} inspectorTitle={v ? 'Text' : ovl ? 'Object' : 'Properties'} detent={detent} onDetent={(d) => setDetent(d === 'full' ? 'half' : d === 'closed' ? 'peek' : d)}
         toolbar={<ToolBar tools={tools} active={ed.tool} onSelect={act} phoneActions={phoneActions} />}
         canvas={(
           <CanvasViewport contentWidth={PAGE_W}>
