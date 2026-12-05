@@ -166,12 +166,17 @@ export function stainMap(o: ScanLook, w: number, h: number, px: number, page: nu
   if (o.book > 0) {
     // the shadow down the binding, and toner that did not take evenly
     const seed = hash(o.seed, page, 'book'), left = gutterSide(page) === 'left', margin = 0.025 * o.book * W;
+    // the patches are broad: sample them every 40 px and interpolate
+    const cell = 40, gw = Math.ceil(W / cell) + 2, gh = Math.ceil(H / cell) + 2;
+    const patchy = Float32Array.from({ length: gw * gh }, (_, i) => 0.13 * clamp(fbm(((i % gw) * cell) / 520, (Math.floor(i / gw) * cell) / 520, seed + 1) * 2 - 0.65));
     for (let y = 0; y < h; y++) {
-      const Y = (y + 0.5) / px, wander = 1 + 0.5 * (noise(Y / 700, 0, seed) - 0.5);
+      const Y = (y + 0.5) / px, j = Math.floor(Y / cell), ay = Y / cell - j, wander = 1 + 0.5 * (noise(Y / 700, 0, seed) - 0.5);
       for (let x = 0; x < w; x++) {
         const X = (x + 0.5) / px, d = Math.max(0, (left ? X : W - X) - margin);
-        const gutter = 0.55 * Math.exp(-d / (190 * wander)) + 0.4 * Math.exp(-d / 45);
-        const toner = 0.2 * clamp(fbm(X / 520, Y / 520, seed + 1) * 2 - 0.65) + 0.05 * noise(X / 9, Y / 9, seed + 4);
+        const gutter = d < 1200 ? 0.55 * Math.exp(-d / (190 * wander)) + 0.4 * Math.exp(-d / 45) : 0;
+        const i = Math.floor(X / cell), ax = X / cell - i, a = j * gw + i;
+        const patch = (patchy[a] * (1 - ax) + patchy[a + 1] * ax) * (1 - ay) + (patchy[a + gw] * (1 - ax) + patchy[a + gw + 1] * ax) * ay;
+        const toner = patch + 0.05 * noise(X / 9, Y / 9, seed + 4);
         const f = (1 - o.book * gutter) * (1 - o.book * toner);
         for (let c = 0; c < k; c++) planes[c][y * w + x] *= f;
       }

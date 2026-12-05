@@ -83,7 +83,7 @@ export function scanLook(src: Img, o: ScanLook, px = 1, page = 0): Img {
   let field: ReturnType<typeof foldField> | null = null;
   if (folded || o.book > 0) {
     const spec = foldSpec(folded ? o.fold : 'none', o.seed, page, w / px, h / px, o.foldDepth, o.foldMemory);
-    if (o.book > 0) spec.curl = { side: gutterSide(page), amp: 230 * o.book, r: 260 };
+    if (o.book > 0) spec.curl = { side: gutterSide(page), amp: 420 * o.book, r: 240 };
     field = foldField(spec, w, h, px);
   }
   const marks = stainMap(o, w, h, px, page);

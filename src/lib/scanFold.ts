@@ -139,7 +139,11 @@ export function foldField(spec: FoldSpec, w: number, h: number, px: number) {
       const u = x + 0.5 + du[p], v = y + 0.5 + dv[p];
       const X = u / px, Y = v / px, { gx, gy } = s.at(X, Y);
       const lambert = Math.max(0, (-gx * lx - gy * ly + lz) / Math.sqrt(gx * gx + gy * gy + 1)) / lz;
-      let k = 1 + 0.65 * (lambert - 1);
+      // paper relaxes away from a crease, and a lamp cannot make paper much whiter than flat paper already is
+      let near = Infinity;
+      for (const l of s.lines) near = Math.min(near, Math.abs((X - l.ox) * l.nx + (Y - l.oy) * l.ny));
+      const fade = s.lines.length && !spec.curl ? 0.4 + 0.6 * Math.exp(-near / (35 * MM)) : 1;
+      let k = 1 + (lambert > 1 ? 0.22 : 0.55) * (lambert - 1) * fade;
       for (let i = 0; i < s.lines.length; i++) {
         const l = s.lines[i], d = (X - l.ox) * l.nx + (Y - l.oy) * l.ny;
         if (d > 4 * valley || d < -4 * valley) continue;
