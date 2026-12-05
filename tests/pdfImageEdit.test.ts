@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, type PDFDict } from '@cantoo/pdf-lib';
 import { OPS, getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { latin1 } from '../src/lib/pdfContent.ts';
@@ -9,6 +9,8 @@ import { readPageContent, type Mat } from '../src/lib/pdfTextEdit.ts';
 import { fileContains } from './fileScan.ts';
 
 const MARK = 'IMGMARKER';
+/** Drop a name from the (shared) XObject dictionary without touching the object. */
+const xoDelete = (doc: PDFDocument, name: string) => (doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject')) as PDFDict).delete(PDFName.of(name));
 const near = (a: ArrayLike<number>, b: ArrayLike<number>) => Array.from(a).forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-4, `${Array.from(a)} != ${Array.from(b)}`));
 
 /** A grey image whose raw bytes spell a marker, so a leftover copy is easy to find. */
@@ -92,7 +94,7 @@ test('inline images move with their bytes intact and delete completely', async (
 test('a form holding one image moves as a unit; a form with more is left alone', async () => {
   const doc = await fixture('q 1 0 0 1 10 20 cm /Fm Do Q /Mixed Do');
   const ctx = doc.context;
-  const xo = doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject')) as import('@cantoo/pdf-lib').PDFDict;
+  const xo = doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject')) as PDFDict;
   const form = (body: string) => ctx.register(ctx.stream(latin1(body), { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 200, 200], Matrix: [2, 0, 0, 2, 0, 0], Resources: { XObject: { Im1: xo.get(PDFName.of('Im1'))! } } }));
   xo.set(PDFName.of('Fm'), form('q 50 0 0 25 0 0 cm /Im1 Do Q'));
   xo.set(PDFName.of('Mixed'), form('q 50 0 0 25 0 0 cm /Im1 Do Q 0 0 5 5 re f'));
@@ -110,4 +112,31 @@ test('a clipped picture takes its clip with it, even with unbalanced q', async (
   assert.equal(img.clips.length, 1);
   near(img.clips[0].ctm, [1, 0, 0, 1, 200, 300]); // the same rectangle, shifted with the picture
   assert.equal(await paints(doc), 1);
+});
+
+test('deleting a form or a masked image leaves none of its streams behind, shared ones survive', async () => {
+  const raw = (doc: PDFDocument, mark: string, extra: Record<string, unknown> = {}) =>
+    doc.context.register(doc.context.stream(latin1(mark), { Type: 'XObject', Subtype: 'Image', Width: mark.length, Height: 1, ColorSpace: 'DeviceGray', BitsPerComponent: 8, ...extra } as never));
+  const build = async (content: string) => {
+    const doc = await fixture(content);
+    const ctx = doc.context;
+    const xo = doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject')) as PDFDict;
+    const inner = raw(doc, 'FORMINNER', { SMask: raw(doc, 'FORMSMASK') });
+    xo.set(PDFName.of('Fm'), ctx.register(ctx.stream(latin1('q 50 0 0 25 0 0 cm /A Do Q'), { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 200, 200], Resources: ctx.register(ctx.obj({ XObject: ctx.register(ctx.obj({ A: inner })) })) })));
+    xo.set(PDFName.of('Masked'), raw(doc, 'BASEPIXELS', { SMask: raw(doc, 'SOFTPIXELS'), Mask: raw(doc, 'HARDPIXELS') }));
+    xo.set(PDFName.of('Keep'), inner);
+    return PDFDocument.load(await doc.save());
+  };
+  const gone = await build('/Fm Do /Masked Do');
+  xoDelete(gone, 'Keep');
+  applyImageEdits(gone, new Map([['p1-img0', { deleted: true }], ['p1-img1', { deleted: true }]]));
+  const out = await gone.save({ useObjectStreams: false });
+  for (const mark of ['FORMINNER', 'FORMSMASK', 'BASEPIXELS', 'SOFTPIXELS', 'HARDPIXELS']) assert.equal(await fileContains(out, mark), null, mark);
+
+  const shared = await build('/Fm Do /Keep Do');
+  applyImageEdits(shared, remove('p1-img0'));
+  const kept = await shared.save();
+  assert.notEqual(await fileContains(kept, 'FORMINNER'), null);
+  assert.notEqual(await fileContains(kept, 'FORMSMASK'), null);
+  assert.equal(await paints(shared), 1);
 });

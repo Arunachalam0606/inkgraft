@@ -213,6 +213,18 @@ export function rewritePageImages(doc: PDFDocument, a: PageImageAnalysis, edits:
   return replaced.size;
 }
 
+/** Collect every indirect object reachable from `o`, itself included. */
+function reach(ctx: PDFContext, o: PDFObject | undefined, into: PDFRef[], seen = new Set<PDFRef>()) {
+  if (o instanceof PDFRef) {
+    if (seen.has(o)) return;
+    seen.add(o);
+    into.push(o);
+    reach(ctx, ctx.lookup(o), into, seen);
+  } else if (o instanceof PDFArray) o.asArray().forEach((x) => reach(ctx, x, into, seen));
+  else if (o instanceof PDFDict) o.values().forEach((x) => reach(ctx, x, into, seen));
+  else if (o instanceof PDFStream) reach(ctx, o.dict, into, seen);
+}
+
 /** Take deleted pictures out of this page's resources (copy-on-write: other pages may share the dictionaries). */
 function removeUnused(doc: PDFDocument, a: PageImageAnalysis, deleted: PageImage[]): PDFRef[] {
   const ctx = doc.context;
@@ -229,7 +241,8 @@ function removeUnused(doc: PDFDocument, a: PageImageAnalysis, deleted: PageImage
   note(res.get(PDFName.of('XObject')));
   const ownRes = res.clone(ctx), ownXo = xo.clone(ctx);
   for (const name of names) {
-    note(ownXo.get(PDFName.of(name)));
+    // everything it reaches too (a form's inner picture, /SMask, /Mask); dropOrphans keeps what others still use
+    reach(ctx, ownXo.get(PDFName.of(name)), refs);
     ownXo.delete(PDFName.of(name));
   }
   ownRes.set(PDFName.of('XObject'), ownXo);
