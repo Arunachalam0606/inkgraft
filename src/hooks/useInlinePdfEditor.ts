@@ -8,6 +8,7 @@ import { PDFDocument } from '@cantoo/pdf-lib';
 import { OPS, type PDFDocumentProxy, type PageViewport } from 'pdfjs-dist';
 
 import type { LoadedPdf } from '../components/pages';
+import { useCompact } from '../components/Sheet';
 import { unsupportedChars } from '../lib/ops';
 import { baseName, download, formatBytes, openPdf, renderPage } from '../lib/pdf';
 import { applyInPlaceEdits, hexToRgbTuple, type FontFamilyKind, type InPlaceOverlay } from '../lib/pdfEdit';
@@ -822,12 +823,14 @@ export function useInlinePdfEditor(pdf: LoadedPdf, onDone: (detail: string) => v
   };
 
   // ---------- misc ----------
+  // the phone and desktop layouts mount the page box in different places, so observe it again when they swap
+  const compact = useCompact();
   useEffect(() => {
     if (!boxRef.current) return;
     const ro = new ResizeObserver(([entry]) => entry && setBoxW(entry.contentRect.width));
     ro.observe(boxRef.current);
     return () => ro.disconnect();
-  }, [pageUrl]);
+  }, [pageUrl, compact]);
 
   useEffect(() => () => objectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u)), []);
 

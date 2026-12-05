@@ -68,14 +68,14 @@ export function CanvasViewport({ children, zoom: controlled, onZoom, contentWidt
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // start fitted to the viewport (never enlarged past 100%)
+  // start fitted to the viewport (never enlarged past 100%), and again when a phone turns into the desktop layout
   useLayoutEffect(() => {
     const w = box.current?.clientWidth;
     // in flow mode the caller sizes the content to the viewport, so 100% already fits
     if (!flow && w && contentWidth) setZoom(Math.min(1, (w - 48) / contentWidth));
-    // mount only
+    // mount and layout swaps only
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [flow]);
 
   useEffect(() => {
     const el = box.current;

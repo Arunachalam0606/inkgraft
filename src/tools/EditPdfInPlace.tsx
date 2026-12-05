@@ -1,21 +1,22 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
-  AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, EraserIcon, HighlighterIcon, ImagePlusIcon, ItalicIcon,
+  AlignCenterIcon, AlignLeftIcon, AlignRightIcon, BoldIcon, ChevronLeftIcon, ChevronRightIcon, EraserIcon, HighlighterIcon, ImagePlusIcon, ItalicIcon,
   KeyboardIcon, MinusIcon, MoreHorizontalIcon, MousePointer2Icon, PlusIcon, Redo2Icon, RotateCcwIcon, ScanTextIcon,
   SignatureIcon, StrikethroughIcon, Trash2Icon, TypeIcon, UnderlineIcon, Undo2Icon,
 } from 'lucide-react';
 
-import { CanvasViewport } from '../components/editor/CanvasViewport';
+import { CanvasViewport, clampZoom } from '../components/editor/CanvasViewport';
 import { ContextMenu, type MenuItem } from '../components/editor/ContextMenu';
 import { EditorShell } from '../components/editor/EditorShell';
 import { InspectorInput, InspectorNote, InspectorRow, InspectorSection } from '../components/editor/Inspector';
 import { PageRail } from '../components/editor/PageRail';
-import { ToolBar, type EditorTool } from '../components/editor/ToolBar';
+import { PhoneActions, ToolBar, type EditorTool } from '../components/editor/ToolBar';
 import { TransformBox } from '../components/TransformBox';
 import { useEditorShortcuts } from '../components/editor/useEditorShortcuts';
 import type { LoadedPdf } from '../components/pages';
-import { Button, Checkbox, Segmented, Switch } from '../components/ui';
+import { Button, Checkbox, IconButton, Segmented, Switch } from '../components/ui';
+import { useCompact, type Detent } from '../components/Sheet';
 import { useInlinePdfEditor, type InlinePdfEditor, type InspectorPatch, type OverlayElement, type RoomStatus, type RunView } from '../hooks/useInlinePdfEditor';
 import type { FontFamilyKind } from '../lib/pdfEdit';
 import { svgPath } from '../lib/glyphEngine';
@@ -43,7 +44,7 @@ const FONT_FAMILIES: { label: string; value: FontFamilyKind }[] = [
   { label: 'Mono', value: 'monospace' },
 ];
 
-/** Layout width of the page in CSS px; the viewport's zoom is a transform on top, so the hook's scale never changes with zoom. */
+/** Layout width of the page in CSS px (phones use the width they have, so 100% fits); the viewport's zoom is a transform on top, so the hook's scale never changes with zoom. */
 const PAGE_W = 820;
 
 const fieldCls = 'h-9 w-full rounded-[10px] bg-surface-2 px-3 text-[13.5px] text-fg outline-none placeholder:text-faint pointer-coarse:h-11';
@@ -51,12 +52,12 @@ const rowBtn = (on: boolean) =>
   `inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-3 text-[13px] transition-colors pointer-coarse:h-11 ${on ? 'bg-fg text-bg' : 'bg-surface-2 text-muted hover:text-fg'}`;
 
 const TOOLS: EditorTool[] = [
-  { id: 'select', label: 'Select', icon: MousePointer2Icon, shortcut: 'V' },
-  { id: 'text', label: 'Text', icon: TypeIcon, shortcut: 'T' },
-  { id: 'cover', label: 'Cover (hides, does not remove)', icon: EraserIcon, shortcut: 'R' },
-  { id: 'highlight', label: 'Highlight', icon: HighlighterIcon },
-  { id: 'image', label: 'Image', icon: ImagePlusIcon },
-  { id: 'signature', label: 'Signature', icon: SignatureIcon },
+  { id: 'select', label: 'Select', icon: MousePointer2Icon, shortcut: 'V', short: 'Select' },
+  { id: 'text', label: 'Text', icon: TypeIcon, shortcut: 'T', short: 'Text' },
+  { id: 'cover', label: 'Cover (hides, does not remove)', icon: EraserIcon, shortcut: 'R', short: 'Cover' },
+  { id: 'highlight', label: 'Highlight', icon: HighlighterIcon, short: 'Highlight' },
+  { id: 'image', label: 'Image', icon: ImagePlusIcon, short: 'Image' },
+  { id: 'signature', label: 'Signature', icon: SignatureIcon, short: 'Sign' },
   { id: 'undo', label: 'Undo', icon: Undo2Icon, shortcut: '⌘Z' },
   { id: 'redo', label: 'Redo', icon: Redo2Icon, shortcut: '⇧⌘Z' },
 ];
@@ -94,8 +95,24 @@ export function InPlaceEditor({
 }) {
   const ed = useInlinePdfEditor(pdf, onDone, onError);
   const { handleKey, consent, sigOpen } = ed;
-  const [detent, setDetent] = useState<'peek' | 'half'>('peek');
+  const compact = useCompact();
+  const [detent, setDetent] = useState<Detent>('closed');
   const [pending, setPending] = useState<Pending>();
+  const [zoom, setZoom] = useState(1);
+  const host = useRef<HTMLDivElement>(null);
+  const [hostW, setHostW] = useState(0);
+  useLayoutEffect(() => {
+    const el = host.current!;
+    setHostW(el.clientWidth);
+    const ro = new ResizeObserver(() => setHostW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const pageW = compact && hostW ? hostW : PAGE_W;
+
+  // the phone sheet is there only while something is selected
+  const selKey = [...ed.selection.runs, ...ed.selection.overlays].join();
+  useEffect(() => setDetent(selKey ? 'peek' : 'closed'), [selKey]);
 
   // Keys the shell hook doesn't own (select all, Enter to type, Esc) stay with the engine's handler; the rest
   // come from useEditorShortcuts, so nothing is bound twice. Neither fires while typing or while a dialog is open.
@@ -147,6 +164,29 @@ export function InPlaceEditor({
     { id: 'more', label: 'More', icon: MoreHorizontalIcon, onClick: () => setDetent('half') },
   ] : undefined;
 
+  const iconAction = (id: string) => ({ disabled: !(id === 'undo' ? ed.canUndo : ed.canRedo), onClick: () => act(id) });
+  const controls = (
+    <div className="mt-1 flex items-center gap-1 pt-1 shadow-[0_-1px_0_var(--line)]">
+      <IconButton label="Undo" {...iconAction('undo')}><Undo2Icon /></IconButton>
+      <IconButton label="Redo" {...iconAction('redo')}><Redo2Icon /></IconButton>
+      <span className="flex-1" />
+      <IconButton label="Zoom out" onClick={() => setZoom(clampZoom(zoom / 1.2))}><MinusIcon /></IconButton>
+      <span className="w-12 text-center font-mono text-[12px] text-muted tabular-nums" aria-live="polite">{Math.round(zoom * 100)}%</span>
+      <IconButton label="Zoom in" onClick={() => setZoom(clampZoom(zoom * 1.2))}><PlusIcon /></IconButton>
+    </div>
+  );
+  const pageRail = <PageRail doc={pdf.doc} count={ed.pageCount} current={ed.page} onSelect={ed.setPage} edited={ed.editedPages} horizontal={compact} />;
+  const rail = compact ? (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+      <div className="flex items-center justify-center gap-2">
+        <IconButton label="Previous page" disabled={ed.page <= 1} onClick={() => ed.setPage(ed.page - 1)}><ChevronLeftIcon /></IconButton>
+        <span className="min-w-16 text-center font-mono text-[12px] text-muted tabular-nums" aria-live="polite">{ed.page} / {ed.pageCount}</span>
+        <IconButton label="Next page" disabled={ed.page >= ed.pageCount} onClick={() => ed.setPage(ed.page + 1)}><ChevronRightIcon /></IconButton>
+      </div>
+      {ed.pageCount > 1 && pageRail}
+    </div>
+  ) : pageRail;
+
   const menuFor = (e: React.MouseEvent): MenuItem[] => {
     if ((e.nativeEvent as PointerEvent).pointerType === 'touch') return [];
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-run],[data-overlay]');
@@ -169,17 +209,8 @@ export function InPlaceEditor({
   };
 
   const ovl = ed.selectedOverlay;
-  const inspector = (
+  const extras = (
     <>
-      {ovl ? (
-        <OverlayInspector overlay={ovl} room={ed.roomStatus(ovl.id)} rotated={ed.pageRotated} onRemember={ed.remember} onUpdate={(p) => ed.updateOverlay(ovl.id, p)} onRemove={() => ed.removeOverlay(ovl.id)} />
-      ) : v ? (
-        <TextInspector ed={ed} />
-      ) : (
-        <InspectorSection>
-          <p className="text-[13px] leading-relaxed text-muted">Click any text on the page to rewrite it, or drag it to move it. Enter saves a line, Esc cancels.</p>
-        </InspectorSection>
-      )}
       {ed.runs.length === 0 && !ed.loadingPage && (
         <InspectorNote tone="warn">No editable text on page {ed.page}. It may be a scan or drawn as pictures. You can still add text, images, covers and highlights.</InspectorNote>
       )}
@@ -192,25 +223,41 @@ export function InPlaceEditor({
       </InspectorSection>
     </>
   );
+  const inspector = (
+    <>
+      {ovl ? (
+        <OverlayInspector overlay={ovl} room={ed.roomStatus(ovl.id)} rotated={ed.pageRotated} onRemember={ed.remember} onUpdate={(p) => ed.updateOverlay(ovl.id, p)} onRemove={() => ed.removeOverlay(ovl.id)} />
+      ) : v ? (
+        <TextInspector ed={ed} />
+      ) : (
+        <InspectorSection>
+          <p className="text-[13px] leading-relaxed text-muted">Click any text on the page to rewrite it, or drag it to move it. Enter saves a line, Esc cancels.</p>
+        </InspectorSection>
+      )}
+      {extras}
+    </>
+  );
 
   return (
-    <div data-phone-editor className="mt-4 max-md:mt-3 max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col max-md:px-2">
+    <div ref={host} className="mt-4 max-md:mt-3">
       <EditorShell
         tabs={[{ id: 'file', name: pdf.file.name }]} activeTab="file" onTab={() => undefined}
         onExport={() => void ed.save()} exportBusy={ed.busy} exportDisabled={!ed.totalChanges}
         exportLabel={ed.totalChanges > 0 ? `Save PDF · ${ed.totalChanges}` : 'Save PDF'}
-        status={ed.totalChanges > 0 ? 'Edited · not uploaded' : 'Nothing changed yet'}
-        rail={<PageRail doc={pdf.doc} count={ed.pageCount} current={ed.page} onSelect={ed.setPage} edited={ed.editedPages} />}
-        inspector={<div className="grid content-start gap-4">{inspector}</div>} inspectorTitle={v ? 'Text' : ovl ? 'Object' : 'Properties'} detent={detent} onDetent={(d) => setDetent(d === 'full' ? 'half' : d === 'closed' ? 'peek' : d)}
-        toolbar={<ToolBar tools={tools} active={ed.tool} onSelect={act} phoneActions={phoneActions} />}
+        status={compact ? `${ed.totalChanges} edit${ed.totalChanges === 1 ? '' : 's'} · not uploaded` : ed.totalChanges > 0 ? 'Edited · not uploaded' : 'Nothing changed yet'}
+        rail={rail}
+        inspector={<div className="grid content-start gap-4">{inspector}</div>} inspectorTitle={v ? 'Text' : ovl ? 'Object' : 'Properties'} detent={detent} onDetent={(d) => { setDetent(d === 'full' ? 'half' : d); if (d === 'closed') ed.clearSelection(); }}
+        below={selKey ? undefined : <div className="grid gap-4">{extras}</div>}
+        sheetHeader={phoneActions && <PhoneActions actions={phoneActions} />}
+        toolbar={<ToolBar tools={compact ? tools.slice(0, 6) : tools} active={ed.tool} onSelect={act} controls={controls} />}
         canvas={(
-          <CanvasViewport contentWidth={PAGE_W}>
+          <CanvasViewport contentWidth={pageW} flow={compact} zoom={compact ? zoom : undefined} onZoom={compact ? setZoom : undefined}>
             <ContextMenu items={menuFor} className="w-fit">
               <div
                 ref={ed.boxRef}
                 onPointerDownCapture={ed.canvasPointerDown}
                 onClick={ed.canvasClick}
-                style={{ width: PAGE_W }}
+                style={{ width: pageW }}
                 className={`relative overflow-hidden rounded-[4px] bg-white shadow-[0_20px_60px_-25px_rgb(0_0_0/0.6)] select-none ${ed.tool === 'text' ? 'cursor-text' : ''}`}
               >
                 {ed.pageUrl ? (
