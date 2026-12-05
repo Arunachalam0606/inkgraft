@@ -28,11 +28,22 @@ test('marks only darken, in colour and grey, for every kind', () => {
 });
 
 test('preview and export show the same marks in the same places', () => {
-  const o = look({ stains: ['coffee', 'water', 'edges'], book: 0.8 });
+  const o = look({ stains: ALL, book: 0.8 });
   const full = stainMap(o, 2481, 3510, 1, 1)![0], small = stainMap(o, 827, 1170, 1 / 3, 1)![0];
   let sum = 0, n = 0;
   for (let y = 1; y < 1170; y += 3) for (let x = 1; x < 827; x += 3) { sum += Math.abs(small[y * 827 + x] - full[(y * 3 + 1) * 2481 + x * 3 + 1]); n++; }
   assert.ok(sum / n < 0.003, `mean difference ${sum / n}`);
+});
+
+test('a preview a pixel off in size does not move the scratches', () => {
+  // 826.67 px rounds to 827, so the 300-DPI width differs by one between preview and export
+  const o = look({ stains: ['toner'] });
+  for (let page = 0; page < 6; page++) {
+    const full = stainMap(o, 2480, 3509, 1, page)![0], small = stainMap(o, 827, 1170, 1 / 3, page)![0];
+    let sum = 0;
+    for (let y = 1; y < 1169; y += 2) for (let x = 1; x < 826; x += 2) sum += Math.abs(small[y * 827 + x] - full[(y * 3 + 1) * 2480 + x * 3 + 1]);
+    assert.ok(sum / (584 * 413) < 0.0015, `page ${page}: ${sum / (584 * 413)}`);
+  }
 });
 
 test('a book is bound on the left of odd pages and on the right of even ones', () => {

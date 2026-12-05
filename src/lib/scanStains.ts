@@ -100,8 +100,6 @@ const MARKS: Record<StainKind, Mark> = {
       paint([x - 3 * half, 0, x + 3 * half, H], BLACK, (X, Y) =>
         dark * bell((X - x) / half) * clamp(fbm(i * 7, Y / 420, seed) * 2.2 - 0.55) * (0.3 + 1.4 * fbm(X / 4, Y / 11, seed + i)));
     }
-    const specks = Math.round((W * H) / 45000);
-    for (let i = 0; i < specks; i++) dot(paint, r() * W, r() * H, 1 + 4 * r() ** 4, 0.35 + 0.6 * r(), BLACK, px, seed + i);
     const scratches = 3 + Math.floor(r() * 6);
     for (let i = 0; i < scratches; i++) {
       const x = r() * W, y = r() * H, a = r() < 0.6 ? Math.PI / 2 + (r() - 0.5) * 0.25 : r() * Math.PI;
@@ -114,6 +112,9 @@ const MARKS: Record<StainKind, Mark> = {
         return dark * clamp((thick - Math.abs(off)) * px + 0.5) * (1 - t * t) * clamp(noise(t * 9, i, seed) * 2);
       });
     }
+    // last: their number follows the page size, which rounds differently at preview resolution
+    const specks = Math.round((W * H) / 45000);
+    for (let i = 0; i < specks; i++) dot(paint, r() * W, r() * H, 1 + 4 * r() ** 4, 0.35 + 0.6 * r(), BLACK, px, seed + i);
   },
   // handled and shelved: grime that creeps a few millimetres in from every edge
   edges(paint, _r, W, H, seed) {
