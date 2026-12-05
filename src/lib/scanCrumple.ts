@@ -117,7 +117,7 @@ function facets(sx: Float32Array, sy: Float32Array, gw: number, gh: number, W: n
     for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) {
       const v = j * ni + i, u = (i - (ni - 1) / 2 + (r() - 0.5) * 0.85) * size * stretch, q = (j - (nj - 1) / 2 + (r() - 0.5) * 0.85) * size;
       x[v] = W / 2 + u * c - q * s; y[v] = H / 2 + u * s + q * c;
-      z[v] = (r() - 0.5) * 2 * size * slope; round[v] = r() ** 0.8;
+      z[v] = (r() - 0.5) * 2 * size * slope; round[v] = r() ** 0.5;
     }
     const tris: { a: number; b: number; c: number; gx: number; gy: number }[] = [];
     const add = (a: number, b: number, d: number) => {
