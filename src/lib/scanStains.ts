@@ -133,10 +133,15 @@ const MARKS: Record<StainKind, Mark> = {
   },
 };
 
-/** Which marks the 0-based `page` gets: none unless it is one of the stained share, then at least one of each family. */
-export function pageStains(o: Pick<ScanLook, 'seed' | 'stains' | 'stainPages' | 'stainStrength'>, page: number): StainKind[] {
-  const r = rng(hash(o.seed, page, 'stain'));
-  if (!o.stains.length || o.stainStrength <= 0 || r() >= o.stainPages) return [];
+/**
+ * Which marks the 0-based `page` gets: every page chosen by number, or with 'all' the stained share, then at least one
+ * of each family.
+ */
+export function pageStains(o: Pick<ScanLook, 'doc' | 'seed' | 'stains' | 'stainPages' | 'stainOn' | 'stainStrength'>, page: number): StainKind[] {
+  const r = rng(hash(o.doc, o.seed, page, 'stain'));
+  const share = r(); // always drawn, so choosing pages does not change which marks a page gets
+  const stained = o.stainOn === 'all' ? share < o.stainPages : o.stainOn.includes(page + 1);
+  if (!o.stains.length || o.stainStrength <= 0 || !stained) return [];
   // copier and handling grime is on every stained page; accidents are one, sometimes more
   const always = o.stains.filter((k) => k === 'toner' || k === 'edges');
   const accidents = o.stains.filter((k) => k !== 'toner' && k !== 'edges').map((k) => [r(), k] as const).sort((a, b) => a[0] - b[0]);
@@ -163,10 +168,10 @@ export function stainMap(o: ScanLook, w: number, h: number, px: number, page: nu
       }
     }
   };
-  for (const kind of kinds) MARKS[kind](paint, rng(hash(o.seed, page, kind)), W, H, hash(o.seed, page, kind, 'noise'), px);
+  for (const kind of kinds) MARKS[kind](paint, rng(hash(o.doc, o.seed, page, kind)), W, H, hash(o.doc, o.seed, page, kind, 'noise'), px);
   if (o.book > 0) {
     // the shadow down the binding, and toner that did not take evenly
-    const seed = hash(o.seed, page, 'book'), left = gutterSide(page) === 'left', margin = 0.025 * o.book * W;
+    const seed = hash(o.doc, o.seed, page, 'book'), left = gutterSide(page) === 'left', margin = 0.025 * o.book * W;
     // the patches are broad: sample them every 40 px and interpolate
     const cell = 40, gw = Math.ceil(W / cell) + 2, gh = Math.ceil(H / cell) + 2;
     const patchy = Float32Array.from({ length: gw * gh }, (_, i) => 0.13 * clamp(fbm(((i % gw) * cell) / 520, (Math.floor(i / gw) * cell) / 520, seed + 1) * 2 - 0.65));

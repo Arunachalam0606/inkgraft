@@ -4,10 +4,15 @@ import { PRESETS, type ScanLook } from '../src/lib/scanLook.ts';
 import { pageStains, stainMap, type StainKind } from '../src/lib/scanStains.ts';
 
 const ALL: StainKind[] = ['coffee', 'water', 'foxing', 'ink', 'toner', 'edges'];
-const look = (extra: Partial<ScanLook> = {}): ScanLook => ({ ...PRESETS.office.look, seed: 7, stains: ALL, stainPages: 1, stainStrength: 0.7, ...extra });
+const look = (extra: Partial<ScanLook> = {}): ScanLook => ({ ...PRESETS.office.look, seed: 7, doc: 1, stains: ALL, stainPages: 1, stainStrength: 0.7, ...extra });
 
 test('no stained pages, no strength or no kinds leaves the page clean', () => {
   for (const o of [look({ stainPages: 0 }), look({ stainStrength: 0 }), look({ stains: [] })]) assert.equal(stainMap(o, 200, 280, 0.1, 0), null);
+});
+
+test('pages chosen by number are all stained, whatever the share', () => {
+  const o = look({ stainPages: 0, stainOn: [2, 5] });
+  assert.deepEqual(Array.from({ length: 6 }, (_, i) => pageStains(o, i).length > 0), [false, true, false, false, true, false]);
 });
 
 test('the same seed picks the same pages and draws the same map; a share leaves some pages clean', () => {
