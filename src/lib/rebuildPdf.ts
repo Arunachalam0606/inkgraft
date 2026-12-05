@@ -7,7 +7,7 @@ import { detectPage } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
-import { extendEdges, findFills, findRules, inkMask, planPage, separate, whitenPaper, type Box, type Fill, type OcrLinePx, type PagePlan, type Rgb } from './rebuild';
+import { binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type Rgb } from './rebuild';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
 import { warp, type Pt } from './warp.ts';
 import { woffToSfnt } from './woff.ts';
@@ -37,6 +37,57 @@ function draw(bmp: ImageBitmap) {
   c.getContext('2d')!.drawImage(bmp, 0, 0);
   bmp.close();
   return c;
+}
+
+const grayCanvas = ({ data, width, height }: Gray) => {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < data.length; i++) { rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = data[i]; rgba[i * 4 + 3] = 255; }
+  return toCanvas({ data: rgba, width, height });
+};
+const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 20;
+type Worker = Awaited<ReturnType<typeof ocrWorker>>;
+
+/** Read `bare` (marks only, rules erased), enlarged and black-and-white; then retry each unsure word on its own. */
+async function readLines(worker: Worker, bare: HTMLCanvasElement, status: (s: string) => void, label: string): Promise<OcrLinePx[]> {
+  const recognise = async (c: HTMLCanvasElement) => {
+    const { data } = await worker.recognize(c, {}, { blocks: true });
+    return (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((pa) => pa.lines)) as unknown as TLine[];
+  };
+  const luma = lumaPlane(pixels(bare)), w = bare.width, h = bare.height;
+  // a first, plain pass only to learn how tall the rows are
+  const rowOf = (l: TLine) => l.rowAttributes?.row_height ?? l.rowAttributes?.rowHeight ?? l.bbox.y1 - l.bbox.y0;
+  const rowPx = median((await recognise(bare)).map(rowOf));
+  const big = prepForOcr(luma, w, h, rowPx), k = big.scale, input = grayCanvas(big);
+  const lines: OcrLinePx[] = (await recognise(input)).map((l) => ({
+    baseline: { x0: l.baseline.x0 / k, y0: l.baseline.y0 / k, x1: l.baseline.x1 / k, y1: l.baseline.y1 / k },
+    rowHeight: rowOf(l) / k,
+    words: l.words.map((o) => ({ text: o.text, conf: o.confidence, box: { x: o.bbox.x0 / k, y: o.bbox.y0 / k, w: (o.bbox.x1 - o.bbox.x0) / k, h: (o.bbox.y1 - o.bbox.y0) / k } })),
+  }));
+  input.width = input.height = 0;
+
+  const unsure = lines.flatMap((l) => {
+    const mh = median(l.words.map((o) => o.box.h));
+    return l.words.map((o, i) => ({ l, o, i })).filter(({ o }) => o.text.trim() && keepAsPixels(o, true, mh));
+  });
+  if (!unsure.length) return lines;
+  await worker.setParameters({ tessedit_pageseg_mode: '8' as never }); // one word
+  try {
+    for (let n = 0; n < unsure.length; n++) {
+      status(`${label} · checking word ${n + 1} of ${unsure.length}`);
+      const { l, o, i } = unsure[n], pad = 0.3 * l.rowHeight;
+      const x = Math.max(0, Math.floor(o.box.x - pad)), y = Math.max(0, Math.floor(o.box.y - pad));
+      const box = { x, y, w: Math.min(w, Math.ceil(o.box.x + o.box.w + pad)) - x, h: Math.min(h, Math.ceil(o.box.y + o.box.h + pad)) - y };
+      if (box.w < 2 || box.h < 2 || box.h > 6 * l.rowHeight || box.w > w / 2) continue;
+      const crop = upscale(luma, w, box, 3), readings: { text: string; conf: number }[] = [];
+      for (const variant of [binarize(crop, rowPx * 3), stretch(crop)]) {
+        const c = grayCanvas(variant), { data } = await worker.recognize(c);
+        readings.push({ text: data.text, conf: data.confidence });
+        c.width = c.height = 0;
+      }
+      l.words[i] = mergeReadings(o, readings);
+    }
+  } finally { await worker.setParameters({ tessedit_pageseg_mode: '3' as never }); }
+  return lines;
 }
 
 export async function rebuildPdf(pages: SrcPage[], langs: string[], o: { photo?: boolean; onStatus?: (s: string) => void } = {}) {
@@ -70,13 +121,8 @@ export async function rebuildPdf(pages: SrcPage[], langs: string[], o: { photo?:
         const pad = r.t / 2 + 2;
         erase.fillRect(r.x0 - (r.x0 === r.x1 ? pad : 0), r.y0 - (r.y0 === r.y1 ? pad : 0), r.x1 - r.x0 || 2 * pad, r.y1 - r.y0 || 2 * pad);
       }
-      const { data } = await worker.recognize(bare, {}, { blocks: true });
+      const lines = await readLines(worker, bare, status, `Reading page ${i + 1} of ${pages.length}`);
       bare.width = bare.height = 0;
-      const lines = ((data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((pa) => pa.lines)) as unknown as TLine[]).map((l) => ({
-        baseline: l.baseline,
-        rowHeight: l.rowAttributes?.row_height ?? l.rowAttributes?.rowHeight ?? l.bbox.y1 - l.bbox.y0,
-        words: l.words.map((w) => ({ text: w.text, conf: w.confidence, box: { x: w.bbox.x0, y: w.bbox.y0, w: w.bbox.x1 - w.bbox.x0, h: w.bbox.y1 - w.bbox.y0 } })),
-      }));
       const family = await matchFaces(lines, inkMask(lumaPlane(flat), flat.width, flat.height), flat.width);
       const marks = toCanvas(flat);
       // the page width in points is kept (a flattened photo changes shape, so the height follows the pixels)

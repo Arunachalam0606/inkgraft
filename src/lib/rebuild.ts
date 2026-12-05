@@ -1,7 +1,9 @@
 // Plan how to rebuild a scanned page as clean text, rules and picture crops. Pure, working-image pixels; tests/rebuild.test.ts
-// OCR text is only ever copied: never corrected, guessed or altered. What we are unsure of stays original pixels.
+// OCR text is only ever copied: never corrected, guessed or altered.
+import { threshold } from './filters.ts';
+
 export interface Box { x: number; y: number; w: number; h: number }
-export interface OcrWordPx { text: string; conf: number; box: Box; bold?: boolean }
+export interface OcrWordPx { text: string; conf: number; box: Box; bold?: boolean; alts?: string[]; agreed?: boolean }
 export type Rgb = [number, number, number];
 export type Fill = Box & { color: Rgb };
 export interface RgbaImg { data: Uint8ClampedArray; width: number; height: number }
@@ -20,6 +22,53 @@ export function inkMask(luma: ArrayLike<number>, w: number, h: number, cut = 160
   const m = new Uint8Array(w * h);
   for (let i = 0; i < m.length; i++) m[i] = luma[i] < cut ? 1 : 0;
   return m;
+}
+
+export interface Gray { data: Float32Array | Uint8ClampedArray; width: number; height: number }
+
+/** Bilinear enlargement of one box of a luminance plane. */
+export function upscale(g: ArrayLike<number>, w: number, b: Box, k: number): Gray & { data: Float32Array } {
+  const W = Math.max(1, Math.round(b.w * k)), H = Math.max(1, Math.round(b.h * k)), out = new Float32Array(W * H);
+  const axis = (n: number, size: number) => Array.from({ length: n }, (_, i) => {
+    const s = Math.max(0, Math.min(size - 1, (i + 0.5) / k - 0.5)), a = Math.floor(s);
+    return [a, Math.min(size - 1, a + 1), s - a];
+  });
+  const xs = axis(W, b.w), ys = axis(H, b.h);
+  for (let y = 0; y < H; y++) {
+    const [y0, y1, fy] = ys[y], r0 = (b.y + y0) * w + b.x, r1 = (b.y + y1) * w + b.x;
+    for (let x = 0; x < W; x++) {
+      const [x0, x1, fx] = xs[x];
+      const top = g[r0 + x0] + (g[r0 + x1] - g[r0 + x0]) * fx, low = g[r1 + x0] + (g[r1 + x1] - g[r1 + x0]) * fx;
+      out[y * W + x] = top + (low - top) * fy;
+    }
+  }
+  return { data: out, width: W, height: H };
+}
+
+/** Adaptive black-and-white, the window about two text rows. `rowPx` is in the pixels of `g`. */
+export const binarize = (g: Gray, rowPx: number): Gray => ({ ...g, data: threshold(g.data as Float32Array, g.width, g.height, 0.15, Math.max(9, Math.round(2 * rowPx) | 1)) });
+
+/** What the reader sees (the output keeps the original pixels): small faint print enlarged, then made black on white. */
+export function prepForOcr(g: ArrayLike<number>, w: number, h: number, rowPx: number, maxSide = 7800): Gray & { scale: number } {
+  const scale = Math.min(rowPx < 18 ? 3 : 2, maxSide / Math.max(w, h));
+  return { ...binarize(upscale(g, w, { x: 0, y: 0, w, h }, scale), rowPx * scale), scale };
+}
+
+/** Grey with its darkest and lightest 2% pushed to black and white. */
+export function stretch(g: Gray): Gray {
+  const s = Float32Array.from(g.data).sort(), lo = s[Math.floor(s.length * 0.02)], k = 255 / Math.max(32, s[Math.floor(s.length * 0.9)] - lo);
+  return { ...g, data: Uint8ClampedArray.from(g.data, (v) => (v - lo) * k) };
+}
+
+/** A word's best reading among several. One that only a single retry produced never counts as sure. */
+export function mergeReadings(first: OcrWordPx, retries: { text: string; conf: number }[]): OcrWordPx {
+  const all = [first, ...retries.map((r) => ({ text: r.text.trim(), conf: r.conf }))].filter((r) => r.text);
+  const best = all.reduce((a, b) => (b.conf > a.conf ? b : a), first);
+  const agreed = all.filter((r) => r.text === best.text).length > 1;
+  return {
+    ...first, text: best.text, conf: agreed || best.text === first.text ? best.conf : Math.min(best.conf, MIN_CONF - 1), agreed,
+    alts: [...new Set(all.map((r) => r.text))].filter((t) => t !== best.text),
+  };
 }
 
 export function keepAsPixels(word: OcrWordPx, hasGlyphs: boolean, lineMedianH: number) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, keepAsPixels, lineSize, planPage, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, keepAsPixels, lineSize, mergeReadings, planPage, prepForOcr, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -109,4 +109,24 @@ test('findRules does not draw a line down the middle of a solid round shape', ()
   const m = mask(400, 400);
   for (let y = 0; y < 400; y++) for (let x = 0; x < 400; x++) if ((x - 200) ** 2 + (y - 200) ** 2 < 45 ** 2) m[y * 400 + x] = 1;
   assert.deepEqual(findRules(m, 400, 400, []), []);
+});
+
+test('prepForOcr turns a faint glyph into black on clean white, enlarged', () => {
+  const w = 120, h = 60, g = new Float32Array(w * h).fill(235);
+  for (let y = 20; y < 40; y++) g.fill(190, y * w + 50, y * w + 54);
+  const p = prepForOcr(g, w, h, 20);
+  assert.deepEqual([p.scale, p.width, p.height], [2, 240, 120]);
+  assert.equal(p.data[60 * 240 + 104], 0);
+  assert.equal(p.data[60 * 240 + 20], 255);
+  assert.equal(p.data[60 * 240 + 90], 255);
+  assert.ok(p.data.every((v) => v === 0 || v === 255));
+  assert.equal(prepForOcr(g, w, h, 12).scale, 3);
+});
+
+test('mergeReadings: a lone retry never becomes sure, agreement does', () => {
+  const first = word('S-2O,', 50);
+  const lone = mergeReadings(first, [{ text: 'S-20,\n', conf: 96 }, { text: '5-20', conf: 40 }]);
+  assert.deepEqual([lone.text, lone.conf, lone.agreed, lone.alts], ['S-20,', 84, false, ['S-2O,', '5-20']]);
+  const two = mergeReadings(first, [{ text: 'S-20,', conf: 96 }, { text: 'S-20,', conf: 90 }]);
+  assert.deepEqual([two.conf, two.agreed], [96, true]);
 });
