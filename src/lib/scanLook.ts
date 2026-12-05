@@ -1,6 +1,7 @@
 // "Scanned copy" look: what an office flatbed/ADF scanner does to a page, on RGBA buffers (no DOM). tests/scanLook.test.ts
 import { gauss, lumaPlane, sharpen, threshold, type Img } from './filters.ts';
 import { foldField, foldSpec, type FoldKind } from './scanFold.ts';
+import { gutterSide, stainMap, type StainKind } from './scanStains.ts';
 
 export interface ScanLook {
   mode: 'color' | 'gray' | 'bw';
@@ -18,16 +19,22 @@ export interface ScanLook {
   foldDepth: number; // 0–1 how hard it was creased
   foldMemory: number; // 0–1 how much of the fold the paper kept
   foldPages: number[] | 'all'; // 1-based page numbers
+  stains: StainKind[]; // which marks may appear
+  stainStrength: number; // 0–1
+  stainPages: number; // 0–1 share of pages that get marks, picked by the seed
+  book: number; // 0–1 photocopied book: gutter shadow and curl, black surround, uneven toner
 }
 
 const FLAT = { fold: 'none', foldDepth: 0.8, foldMemory: 0.35, foldPages: 'all' } as const;
+const CLEAN = { stains: [] as StainKind[], stainStrength: 0.6, stainPages: 1, book: 0 };
 
-export type PresetId = 'office' | 'copier' | 'phone';
+export type PresetId = 'office' | 'copier' | 'phone' | 'book';
 /** Presets, with the JPEG quality each implies. */
 export const PRESETS: Record<PresetId, { label: string; quality: number; look: Omit<ScanLook, 'seed'> }> = {
-  office: { label: 'Office scanner (clean)', quality: 0.8, look: { mode: 'color', skew: 0.5, paper: 0.35, grain: 0.25, blur: 0.4, sharpen: 0.5, light: 0.25, dust: 0.05, lid: 0.2, ink: 0.55, ...FLAT } },
-  copier: { label: 'Old photocopier', quality: 0.7, look: { mode: 'gray', skew: 1.2, paper: 0.6, grain: 0.6, blur: 0.6, sharpen: 0.7, light: 0.5, dust: 0.6, lid: 0.7, ink: 0.9, ...FLAT } },
-  phone: { label: 'Phone scan app', quality: 0.68, look: { mode: 'color', skew: 0.3, paper: 0.15, grain: 0.45, blur: 0.5, sharpen: 0.8, light: 0.6, dust: 0, lid: 0, ink: 0.7, ...FLAT } },
+  office: { label: 'Office scanner (clean)', quality: 0.8, look: { mode: 'color', skew: 0.5, paper: 0.35, grain: 0.25, blur: 0.4, sharpen: 0.5, light: 0.25, dust: 0.05, lid: 0.2, ink: 0.55, ...FLAT, ...CLEAN } },
+  copier: { label: 'Old photocopier', quality: 0.7, look: { mode: 'gray', skew: 1.2, paper: 0.6, grain: 0.6, blur: 0.6, sharpen: 0.7, light: 0.5, dust: 0.6, lid: 0.7, ink: 0.9, ...FLAT, ...CLEAN, stains: ['toner'], stainStrength: 0.5 } },
+  phone: { label: 'Phone scan app', quality: 0.68, look: { mode: 'color', skew: 0.3, paper: 0.15, grain: 0.45, blur: 0.5, sharpen: 0.8, light: 0.6, dust: 0, lid: 0, ink: 0.7, ...FLAT, ...CLEAN } },
+  book: { label: 'Old photocopied book', quality: 0.72, look: { mode: 'gray', skew: 0.8, paper: 0.55, grain: 0.5, blur: 0.55, sharpen: 0.6, light: 0.35, dust: 0.35, lid: 0, ink: 0.85, ...FLAT, stains: ['foxing', 'coffee', 'water', 'toner', 'edges'], stainStrength: 0.55, stainPages: 0.8, book: 0.8 } },
 };
 
 /** Small seeded PRNG (mulberry32): the same seed always gives the same scan. */
@@ -58,7 +65,8 @@ export function layout(w: number, h: number, o: Pick<ScanLook, 'seed' | 'skew'>)
  */
 export function scanLook(src: Img, o: ScanLook, px = 1, page = 0): Img {
   const { width: w, height: h, data: s } = src, n = w * h;
-  const { angle, scale, dx, dy, r } = layout(w, h, o);
+  const placed = layout(w, h, o), { angle, dx, dy, r } = placed;
+  const scale = placed.scale * (1 - 0.05 * o.book); // a book copy shows more of the black around the page
   const a = (angle * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), cx = w / 2, cy = h / 2;
   const k = o.mode === 'color' ? 3 : 1;
   // paper tone and ink curve: lut maps a source level to a fraction of the paper colour
@@ -66,13 +74,19 @@ export function scanLook(src: Img, o: ScanLook, px = 1, page = 0): Img {
   const paper = k === 3 ? warm : [0.299 * warm[0] + 0.587 * warm[1] + 0.114 * warm[2]];
   const black = 32 - 20 * o.ink, gamma = 1 + 0.6 * o.ink, lut = new Float32Array(256);
   for (let v = 0; v < 256; v++) lut[v] = (black + (255 - black) * (v / 255) ** gamma) / 255;
-  const bed = k === 3 ? [204, 205, 202] : [204];
+  const bed = (k === 3 ? [204, 205, 202] : [204]).map((v) => v + (14 - v) * Math.min(1, o.book * 1.25)); // a book is copied with the lid up
   const R = 6 * px, sx = 2.5 * px, sy = 3.5 * px; // soft shadow the paper edge casts, offset down-right
   const ga = r() * Math.PI * 2, gx = Math.cos(ga), gy = Math.sin(ga); // direction the lamp falls off towards
   const planes = Array.from({ length: k }, () => new Float32Array(n));
   const sample = new Float32Array(3);
   const folded = o.fold !== 'none' && o.foldDepth > 0 && (o.foldPages === 'all' || o.foldPages.includes(page + 1));
-  const field = folded ? foldField(foldSpec(o.fold, o.seed, page, w / px, h / px, o.foldDepth, o.foldMemory), w, h, px) : null;
+  let field: ReturnType<typeof foldField> | null = null;
+  if (folded || o.book > 0) {
+    const spec = foldSpec(folded ? o.fold : 'none', o.seed, page, w / px, h / px, o.foldDepth, o.foldMemory);
+    if (o.book > 0) spec.curl = { side: gutterSide(page), amp: 230 * o.book, r: 260 };
+    field = foldField(spec, w, h, px);
+  }
+  const marks = stainMap(o, w, h, px, page);
 
   for (let y = 0; y < h; y++) {
     const ny = y / h - 0.5, lidY = y / px;
@@ -97,7 +111,7 @@ export function scanLook(src: Img, o: ScanLook, px = 1, page = 0): Img {
       }
       const nx = x / w - 0.5, light = 1 - o.light * (0.16 * (nx * nx + ny * ny) + 0.06 * (nx * gx + ny * gy + 0.7));
       const f = light * lidF, facet = field ? field.shade[p] : 1;
-      for (let c = 0; c < k; c++) planes[c][p] = f * (cover * facet * lut[Math.round(sample[c])] * paper[c] + (1 - cover) * bed[c] * shade);
+      for (let c = 0; c < k; c++) planes[c][p] = f * (cover * facet * (marks ? marks[c][p] : 1) * lut[Math.round(sample[c])] * paper[c] + (1 - cover) * bed[c] * shade);
     }
   }
 

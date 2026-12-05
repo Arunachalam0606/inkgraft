@@ -27,8 +27,8 @@ test('the source image is not modified and the size is kept', () => {
 });
 
 test('black and white mode gives only 0 and 255', () => {
-  for (const id of ['office', 'copier', 'phone'] as const) {
-    const out = scanLook(page(), look(id, { mode: 'bw' }));
+  for (const id of ['office', 'copier', 'phone', 'book'] as const) {
+    const out = scanLook(page(), look(id, { mode: 'bw', book: 0, stains: [] }));
     for (let i = 0; i < out.data.length; i += 4) assert.ok(out.data[i] === 0 || out.data[i] === 255);
     assert.equal(at(out, 120, 120), 0, `${id}: stroke is black`);
     assert.equal(at(out, 60, 120), 255, `${id}: paper is white`);
@@ -74,7 +74,7 @@ test('tilt stays within the chosen bound and the whole page stays in frame', () 
 test('with the new effects off, a seed still gives exactly the bytes it always did', () => {
   const was = { office: '2559477425a18687b1198480684c13b3f4e45bdb', copier: 'cf2b6e379c4cddbe43e080d771db4ed94e7a7a7f', phone: '2b84fd1171ac74d5d09aec69c250fa303cc4f135' };
   for (const id of ['office', 'copier', 'phone'] as const) {
-    const out = scanLook(page(), look(id, { fold: 'none' }), 1, 3);
+    const out = scanLook(page(), look(id, { fold: 'none', stains: [], book: 0 }), 1, 3);
     assert.equal(createHash('sha1').update(out.data).digest('hex'), was[id], id);
   }
 });
