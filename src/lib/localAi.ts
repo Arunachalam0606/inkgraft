@@ -41,8 +41,9 @@ function call<T>(body: Body, h: Handlers = {}, transfer: Transferable[] = []): P
 let chatKey: string | undefined;
 /** True once this page's worker holds `repo`/`dtype` in memory (survives navigating between tools). */
 export const isChatLoaded = (repo: string, dtype: Dtype) => chatKey === `${repo}:${dtype}`;
-export const loadChatModel = async (repo: string, dtype: Dtype, h?: Handlers) => {
-  await call<void>({ type: 'load-chat', repo, dtype }, h);
+/** `localOnly`: use only what is already in Cache Storage; rejects instead of downloading. */
+export const loadChatModel = async (repo: string, dtype: Dtype, h?: Handlers, localOnly = false) => {
+  await call<void>({ type: 'load-chat', repo, dtype, localOnly }, h);
   chatKey = `${repo}:${dtype}`;
 };
 export const generate = (messages: Msg[], maxTokens: number, h?: Handlers) => call<string>({ type: 'generate', messages, maxTokens }, h);

@@ -54,6 +54,6 @@ export async function suggest(img: Img, item: HiddenItem, engine: Engine, onStep
     const session = await createChatModel(getLanguageModel()!, SUGGEST_SYSTEM);
     try { return cleanSuggestion(checkOutput(await session.prompt(user.content)), chars); } finally { session.destroy(); }
   }
-  if (!isChatLoaded(CHAT_MODEL.repo, engine.dtype)) await loadChatModel(CHAT_MODEL.repo, engine.dtype); // from Cache Storage, found by findEngine
+  if (!isChatLoaded(CHAT_MODEL.repo, engine.dtype)) await loadChatModel(CHAT_MODEL.repo, engine.dtype, undefined, true); // Cache Storage only: never downloads
   return cleanSuggestion(await generate([sys, user], 24), chars);
 }
