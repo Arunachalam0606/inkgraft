@@ -133,6 +133,14 @@ test('planPage: a patch stays inside its line band and moves with its line when 
   assert.ok(small.dy! > 0, 'the second line was pushed down, its patch goes with it');
 });
 
+test('planPage drops a line of unreadable edge junk entirely, with no patch', () => {
+  const w = 500, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
+  const row = (y: number, words: OcrWordPx[]) => ({ words, baseline: { x0: 0, y0: y, x1: 500, y1: y }, rowHeight: 20 });
+  const p = planPage([row(28, [word('Hello', 99, 10, 10), word('world', 99, 80, 10)]), row(90, [word('x', 10, 10, 72), word('y', 20, 80, 72), word('Hello', 99, 150, 72)]), row(150, [word('x', 10, 10, 132), word('y', 20, 80, 132), word('q', 70, 150, 132)])], m, rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => x.text), ['Hello', 'world', 'Hello']);
+  assert.ok(p.patches.every((b) => b.y < 120), 'the junk line leaves no patch');
+});
+
 test('extendEdges fills the white wedges left by deskewing with the paper beside them', () => {
   const img = solid(80, 80, [230, 226, 215]);
   paint(img, { x: 0, y: 0, w: 6, h: 20 }, [255, 255, 255]);

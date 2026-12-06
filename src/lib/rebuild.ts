@@ -581,8 +581,11 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
       if (clipped && g.h > 1.5 * row && bottom > Math.max(g.y, top)) { const y = Math.max(g.y, top); plan.patches.push({ ...g, y, h: Math.min(g.y + g.h, bottom) - y, line: typedLines.length }); }
       else plan.patches.push({ ...g, line: typedLines.length });
     };
-    if (keepUnsure && kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box))); continue; }
     const sure = words.filter((_, i) => !kept[i] && !shaky[i]);
+    // scanner-edge garbage: no word to trust and mostly unreadable or tiny. Dropped, with no patch either.
+    // (one or two stray marks stay: those are the dust and picture choices)
+    if (words.length >= 3 && !sure.length && words.filter((o) => o.conf < 30 || o.box.h < 0.6 * pageH).length >= 0.6 * words.length) continue;
+    if (keepUnsure && kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box))); continue; }
     const size = lineSize(line.rowHeight, sure.length ? sure : words.filter((_, i) => !kept[i]), unitWidth);
     // words stay single here; the layout groups them into segments, and the writer joins each segment into one run
     const typed: OcrWordPx[] = [];
