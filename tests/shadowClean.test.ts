@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shadowClean } from '../src/lib/shadowClean.ts';
+import { shadowClean, shadowCleanDetailed } from '../src/lib/shadowClean.ts';
 import type { Img } from '../src/lib/filters.ts';
 
 const W = 300, H = 400;
@@ -51,4 +51,26 @@ test('amount 0 or both parts off returns the page untouched', () => {
 
 test('refuses an image over 40 megapixels before copying it', () => {
   assert.throws(() => shadowClean({ data: new Uint8ClampedArray(0), width: 8000, height: 5001 }), /too large/);
+});
+
+test('a finger from the top edge across rows of text is reported with the rows it covered', () => {
+  const { regions } = shadowCleanDetailed(page(() => 1, { x0: 130, y0: 0, x1: 170, y1: 200, c: SKIN }));
+  assert.equal(regions.length, 1);
+  const [r] = regions;
+  assert.ok(r.text && r.lines.length >= 5, `lines ${r.lines.length}`);
+  assert.ok(r.box.x <= 130 && r.box.x + r.box.w >= 170 && r.box.y === 0, JSON.stringify(r.box));
+  for (const l of r.lines) assert.ok(l.h >= 3 && l.h <= 8 && (l.y - 48) % 24 <= 2, `row ${l.y}+${l.h}`);
+});
+
+test('a hand over a margin with no text is removed but not flagged', () => {
+  const { regions } = shadowCleanDetailed(page(() => 1, { x0: 0, y0: 5, x1: 70, y1: 35, c: SKIN }));
+  assert.equal(regions.length, 1);
+  assert.equal(regions[0].text, false);
+});
+
+test('no hands, no regions; shadowClean gives the same image as the detailed result', () => {
+  const src = page((x) => 0.5 + 0.5 * (x / W)), r = shadowCleanDetailed(src);
+  assert.equal(r.regions.length, 0);
+  assert.deepEqual(r.img.data, shadowClean(src).data);
+  assert.ok(r.shadow && r.shadow.w > 20, 'the dim side is reported');
 });
