@@ -248,3 +248,11 @@ test('snapGrid leaves a lone underline and a table with too few lines alone', ()
   const few = [rule(100, 200, 500, 200), rule(100, 400, 500, 400), rule(100, 200, 100, 400), rule(500, 200, 500, 400), rule(200, 300, 260, 300, [3, 3])];
   assert.deepEqual(snapGrid(few, 700, 800), few);
 });
+
+test('snapGrid leaves a drawing with dozens of long strokes each way alone', () => {
+  const drawing = [
+    ...Array.from({ length: 14 }, (_, i) => rule(100, 100 + i * 30, 600, 100 + i * 30)),
+    ...Array.from({ length: 14 }, (_, i) => rule(100 + i * 30, 100, 100 + i * 30, 700)),
+  ];
+  assert.deepEqual(snapGrid(drawing, 700, 800), drawing);
+});

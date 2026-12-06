@@ -328,7 +328,8 @@ export function snapGrid(rules: Rule[], w: number, h: number): Rule[] {
     return groups.filter((g) => g.reduce((n, r) => n + longest(r), 0) >= side * 0.1);
   };
   const across = cluster(rules.filter((r) => r.y0 === r.y1), (r) => r.y0, w), down = cluster(rules.filter((r) => r.x0 === r.x1), (r) => r.x0, h);
-  if (across.length < 3 || down.length < 3) return rules;
+  // a drawing has dozens of long strokes each way; a table has a dozen lines at most, so snapping would invent rules
+  if (across.length < 3 || down.length < 3 || across.length > 12 || down.length > 12) return rules;
   const med = (g: Rule[], at: (r: Rule) => number) => at([...g].sort((a, b) => at(a) - at(b))[g.length >> 1]);
   const ys = across.map((g) => med(g, (r) => r.y0)), xs = down.map((g) => med(g, (r) => r.x0));
   const area = { x0: Math.min(...across.flat().map((r) => r.x0)), x1: Math.max(...across.flat().map((r) => r.x1)), y0: Math.min(...down.flat().map((r) => r.y0)), y1: Math.max(...down.flat().map((r) => r.y1)) };
