@@ -30,6 +30,24 @@ function grid(c: CanvasRenderingContext2D, draw: () => void) {
 
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 1;
 
+export interface RatedWord { word: OcrWordPx; over: number; step: number; shape: number }
+
+/** Sets `bold` on the rated words. Ink weight alone is noisy, so short words need clearer proof, a lone bold word needs a bold neighbour, and a mostly bold line is bold throughout. */
+export function smoothBold(rated: RatedWord[], lines: OcrLinePx[]) {
+  const usual = median(rated.map((r) => r.over));
+  // large letters have enough pixels for their shape to decide; small ones are judged by weight alone
+  for (const r of rated) {
+    const k = r.word.text.length <= 3 ? 0.9 : 0.45;
+    r.word.bold = r.word.box.h >= 44 ? r.shape > 0 : r.over > usual * (1 + k * (r.step - 1));
+  }
+  const raw = new Set(rated.filter((r) => r.word.bold).map((r) => r.word));
+  for (const line of lines) {
+    const ws = line.words;
+    for (let i = 0; i < ws.length; i++) if (raw.has(ws[i]) && ws.length > 1 && !raw.has(ws[i - 1]) && !raw.has(ws[i + 1])) ws[i].bold = false;
+    if (ws.filter((w) => raw.has(w)).length >= 0.6 * ws.length) for (const w of ws) w.bold = true;
+  }
+}
+
 /** Sets `bold` on the words of `lines` and returns the page's family. `mask` is the page's ink. */
 export async function matchFaces(lines: OcrLinePx[], mask: Uint8Array, width: number): Promise<Family> {
   await load();
@@ -67,8 +85,6 @@ export async function matchFaces(lines: OcrLinePx[], mask: Uint8Array, width: nu
     const regular = render(word.text, family, false), bold = render(word.text, family, true);
     return { word, over: total(ink) / (total(regular) || 1), step: total(bold) / (total(regular) || 1), shape: overlap(ink, bold) - overlap(ink, regular) };
   });
-  const usual = median(rated.map((r) => r.over));
-  // large letters have enough pixels for their shape to decide; small ones are judged by weight alone
-  for (const r of rated) r.word.bold = r.word.box.h >= 44 ? r.shape > 0 : r.over > usual * (1 + 0.45 * (r.step - 1));
+  smoothBold(rated, lines);
   return family;
 }

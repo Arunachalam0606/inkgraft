@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { smoothBold } from '../src/lib/rebuildFaces.ts';
 import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, planPage, prepForOcr, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
@@ -131,7 +132,7 @@ test('mergeReadings: a lone retry never becomes sure, agreement does', () => {
   assert.deepEqual([two.conf, two.agreed], [96, true]);
 });
 
-test('planPage types unsure words one by one and flags them; unreadable marks stay pictures', () => {
+test('planPage types unsure words one by one, unflagged; unreadable marks stay pictures', () => {
   const w = 600, h = 100, rgba = new Uint8ClampedArray(w * h * 4), m = mask(w, h, { x: 5, y: 5, w: 300, h: 30 });
   const words = [word('Ref', 96, 10, 10, 30), word('A1', 80, 50, 10, 20), word('B2', 80, 80, 10, 20), word('xq', 20, 200, 10, 20), word('~', 40, 240, 10, 10), word('ok', 20, 260, 10, 20)];
   words[5].agreed = true;
@@ -171,4 +172,28 @@ test('a closed box of four lines becomes one rectangle', () => {
   const { rules, boxes } = joinBoxes(findRules(m, 500, 400, []));
   assert.deepEqual([rules.length, boxes.length], [0, 1]);
   assert.deepEqual([boxes[0].x, boxes[0].y, boxes[0].w, boxes[0].h].map(Math.round), [101, 101, 200, 150]);
+});
+
+const rate = (text: string, over: number) => ({ word: word(text, 90), over, step: 1.5, shape: 0 });
+const line = (...ws: OcrWordPx[]) => ({ words: ws, baseline: { x0: 0, y0: 0, x1: 0, y1: 0 }, rowHeight: 20 });
+
+test('smoothBold: a short word needs more ink than a long one, and a lone heavy word is dropped', () => {
+  const a = [rate('and', 1.3), rate('which', 1.3), rate('plain', 1), rate('words', 1), rate('here', 1)];
+  smoothBold(a, [line(...a.map((r) => r.word))]);
+  assert.deepEqual(a.map((r) => !!r.word.bold), [false, false, false, false, false]); // 'which' has no bold neighbour
+});
+
+test('smoothBold: neighbours keep each other bold and a mostly bold line turns bold throughout', () => {
+  const a = [rate('Total', 1.4), rate('amount', 1.4), rate('due', 1), rate('on', 1), rate('receipt', 1), rate('today', 1)];
+  smoothBold(a, [line(...a.map((r) => r.word))]);
+  assert.deepEqual(a.map((r) => !!r.word.bold), [true, true, false, false, false, false]);
+  const b = [rate('Total', 1.4), rate('amount', 1.4), rate('payable', 1.4), rate('in', 1)];
+  smoothBold([...b, ...a], [line(...b.map((r) => r.word)), line(...a.map((r) => r.word))]);
+  assert.ok(b.every((r) => r.word.bold)); // 3 of 4 bold
+});
+
+test('smoothBold: a one-word line may be bold on its own', () => {
+  const a = [rate('Invoice', 1.4), rate('x', 1), rate('y', 1), rate('z', 1)];
+  smoothBold(a, [line(a[0].word), line(...a.slice(1).map((r) => r.word))]);
+  assert.equal(a[0].word.bold, true);
 });
