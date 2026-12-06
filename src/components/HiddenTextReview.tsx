@@ -4,7 +4,7 @@ import { Button, Field, inputCls, Switch } from './ui';
 import { ScanLamp } from './ScanLamp';
 import { toCanvas } from '../lib/pdf';
 import { findEngine, suggest, type Engine } from '../lib/hiddenSuggest';
-import { imgOf, type HiddenItem } from '../lib/hiddenText';
+import { gapChars, imgOf, type HiddenItem } from '../lib/hiddenText';
 import type { Box } from '../lib/shadowClean';
 import type { Img } from '../lib/filters';
 
@@ -32,6 +32,8 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
   const [engine, setEngine] = useState<{ engine?: Engine; note: string }>();
   const [working, setWorking] = useState<{ key: string; step: string }>();
   const [notes, setNotes] = useState<Record<string, string>>({});
+  /** Model suggestions waiting to be accepted: never put into a field by themselves. */
+  const [offers, setOffers] = useState<Record<string, string>>({});
   const fields = useRef<Record<string, HTMLInputElement | null>>({});
   const page = pages[at];
   const [img, setImg] = useState<Img>();
@@ -63,10 +65,10 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
   const set = (i: number, v: string) => setTexts((all) => all.map((row, p) => (p === at ? row.map((t, k) => (k === i ? v : t)) : row)));
   const guess = async (i: number) => {
     const key = `${at}:${i}`;
-    setNotes((n) => ({ ...n, [key]: '' }));
+    setNotes((n) => ({ ...n, [key]: '' })); setOffers(({ [key]: _, ...o }) => o);
     try {
       const s = await suggest(img!, page.items[i], engine!.engine!, (step) => setWorking({ key, step }));
-      if (s) { set(i, s); setNotes((n) => ({ ...n, [key]: 'A guess from the sentence: check it before you save.' })); } else setNotes((n) => ({ ...n, [key]: 'No likely words came to mind. Type them if you know them.' }));
+      if (s) { setOffers((o) => ({ ...o, [key]: s })); setNotes((n) => ({ ...n, [key]: 'A guess from the sentence only, and it may be wrong. It is not added unless you use it.' })); } else setNotes((n) => ({ ...n, [key]: 'No likely words came to mind. Type them if you know them.' }));
     } catch (e) { setNotes((n) => ({ ...n, [key]: (e as Error).message })); }
     finally { setWorking(undefined); }
   };
@@ -118,8 +120,9 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
                 </div>
                 {busy ? <ScanLamp status={working.step}><img src={view.crops[i]} alt="" className="block max-w-full" /></ScanLamp> : <img src={view.crops[i]} alt={`The page around hidden text ${i + 1}`} className="block max-w-full rounded-lg border border-line" />}
                 <Field label="Missing words" hint={notes[key] || undefined}>
-                  <input ref={(el) => { fields.current[key] = el; }} dir="auto" value={texts[at][i]} onChange={(e) => set(i, e.target.value)} placeholder="Type the words that were covered" className={inputCls} />
+                  <input ref={(el) => { fields.current[key] = el; }} dir="auto" maxLength={Math.ceil(gapChars(it.box) * 2)} value={texts[at][i]} onChange={(e) => set(i, e.target.value)} placeholder="Type the words that were covered" className={inputCls} />
                 </Field>
+                {offers[key] && <Button size="sm" variant="ghost" onClick={() => { set(i, offers[key]); setOffers(({ [key]: _, ...o }) => o); fields.current[key]?.focus(); }}>Use <bdi dir="auto">&ldquo;{offers[key]}&rdquo;</bdi></Button>}
                 <Button size="sm" variant="secondary" icon={<Sparkles />} disabled={!engine?.engine || !!working} onClick={() => void guess(i)}>Suggest</Button>
               </div>
             );
