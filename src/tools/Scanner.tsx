@@ -8,7 +8,9 @@ import { BeforeAfter, FilterPanel } from '../components/Filters';
 import { download, formatBytes, pixels, toCanvas } from '../lib/pdf';
 import { warp, type Pt } from '../lib/warp';
 import { detectPage } from '../lib/edges';
-import { shadowClean } from '../lib/shadowClean';
+import { shadowClean, shadowCleanDetailed } from '../lib/shadowClean';
+import { hiddenItems, paintHidden } from '../lib/hiddenText';
+import { HiddenTextReview, type ReviewPage } from '../components/HiddenTextReview';
 import { ORIGINAL, applyFilter, isBinary, type FilterSet, type Img } from '../lib/filters';
 
 interface Shot { id: number; img: HTMLCanvasElement; corners: Pt[]; found: boolean; filter: FilterSet; rotate: number; thumb: string }
@@ -83,6 +85,7 @@ export function Scanner() {
   const [amount, setAmount] = useState(0.85);
   const [compare, setCompare] = useState(false);
   const [cleaned, setCleaned] = useState<Img>();
+  const [review, setReview] = useState<{ pages: ReviewPage[]; resolve: (texts: string[][]) => void }>();
   const video = useRef<HTMLVideoElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const shot = shots.find((s) => s.id === cur);
@@ -110,25 +113,36 @@ export function Scanner() {
   };
   const capture = () => { const v = video.current!; add(fromSource(v, v.videoWidth, v.videoHeight)); };
   const addFiles = async (list: FileList | null) => { for (const f of Array.from(list ?? [])) { const b = await createImageBitmap(f); if (b.width * b.height > 40e6) { b.close(); setError(`${f.name} is too large (over 40 megapixels). Use a smaller photo.`); continue; } add(fromSource(b, b.width, b.height)); } };
-  const tidy = (img: Img) => (clean ? shadowClean(img, { amount }) : img);
   const upd = (patch: Partial<Shot>) => setShots((all) => all.map((s) => (s.id === cur ? { ...s, ...patch } : s)));
 
   const save = async () => {
     setBusy(true);
     try {
-      const doc = await PDFDocument.create();
-      for (const s of shots) {
-        const c = finish(s, tidy(straighten(s, 1240, 1754)));
-        const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', isBinary(s.filter) ? 0.75 : 0.82));
+      const doc = await PDFDocument.create(), blobs: Blob[] = [], held: { i: number; img: Img; items: ReturnType<typeof hiddenItems> }[] = [], forReview: ReviewPage[] = [];
+      const encode = (s: Shot, img: Img) => { const c = finish(s, img); return new Promise<Blob>((r) => c.toBlob((b) => { c.width = c.height = 0; r(b!); }, 'image/jpeg', isBinary(s.filter) ? 0.75 : 0.82)); };
+      for (const [i, s] of shots.entries()) {
+        const raw = straighten(s, 1240, 1754);
+        const { img, regions, shadow } = clean ? shadowCleanDetailed(raw, { amount }) : { img: raw, regions: [], shadow: undefined }, items = hiddenItems(regions);
+        // a page whose finger covered text waits for the hidden-text step; the others are encoded now to keep memory low
+        if (!items.length) { blobs[i] = await encode(s, img); continue; }
+        held.push({ i, img, items }); forReview.push({ label: `Page ${i + 1} of ${shots.length}`, img, items, hands: regions.map((r) => r.box), shadow });
+      }
+      if (held.length) {
+        const texts = await new Promise<string[][]>((resolve) => setReview({ pages: forReview, resolve }));
+        setReview(undefined);
+        for (const [k, h] of held.entries()) blobs[h.i] = await encode(shots[h.i], paintHidden(h.img, h.items.map((it, j) => ({ box: it.box, text: texts[k][j] }))));
+      }
+      for (const blob of blobs) {
         const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
-        const [w, h] = c.width > c.height ? [841.89, 595.28] : [595.28, 841.89];
+        const [w, h] = img.width > img.height ? [841.89, 595.28] : [595.28, 841.89];
         doc.addPage([w, h]).drawImage(img, { x: 0, y: 0, width: w, height: h });
       }
       const out = await doc.save();
       download(out, 'scan.pdf'); setDone(`${shots.length} page${shots.length > 1 ? 's' : ''} · ${formatBytes(out.length)} · scan.pdf`);
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); setReview(undefined); }
   };
 
+  if (review) return <HiddenTextReview pages={review.pages} onDone={review.resolve} />;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
@@ -175,7 +189,7 @@ export function Scanner() {
               <Switch checked={clean} onChange={setClean}>Remove shadows and fingers</Switch>
               {clean && <Slider label="Amount" value={amount} min={0.1} max={1} step={0.05} format={(v) => String(Math.round(v * 100))} onChange={setAmount} />}
               {clean && <Switch checked={compare} onChange={setCompare}>Show before and after</Switch>}
-              <p className="text-[12.5px] text-muted">Shadows are flattened and fingers at the page edge are painted out with the paper tone. Text hidden under a hand cannot be reconstructed: retake the photo without the hand over it.</p>
+              <p className="text-[12.5px] text-muted">Shadows are flattened and fingers at the page edge are painted out with the paper tone. Words under a hand are gone: when you save you can type them in, or retake the photo without the hand over it.</p>
             </div>
             {clean && compare && <BeforeAfter before={flat} after={preview} cur={0} count={1} onPage={() => undefined} />}
             <div className={`relative min-h-[300px] place-items-center rounded-2xl border border-line bg-surface-2 p-3 ${clean && compare ? 'hidden' : 'grid'}`}>
