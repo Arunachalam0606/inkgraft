@@ -1,6 +1,8 @@
 // History of runs (inputs and outputs), kept on this device for 7 days. Pure logic over a Store adapter, so it is
 // testable without a browser; the IndexedDB adapter and the hooks live in historyRuntime.ts.
 
+import { safe } from './exportFormats.ts';
+
 export const DAY = 864e5;
 export const TTL_MS = 7 * DAY;
 export const TOTAL_CAP = 300 * 1024 * 1024;
@@ -33,8 +35,8 @@ export const blobKey = (side: 'in' | 'out', i: number) => `${side}${i}`;
 const SENSITIVE = new Set(['encrypt', 'unlock', 'unlock-restrictions', 'redact', 'auto-redact', 'redaction-checker', 'privacy-scanner', 'scan-document', 'sign', 'p2p-share']);
 export const isSensitiveTool = (id: string) => SENSITIVE.has(id);
 
-/** A file name that cannot escape a folder or carry control characters, for stored names shown or downloaded. */
-export const safeName = (name: string) => (name.replace(/[\\/\u0000-\u001f\u007f:*?"<>|]/g, '_').replace(/^\.+/, '').trim().slice(0, 120)) || 'file';
+/** A file name that cannot escape a folder, carry control or direction-changing characters, or be a device name, for stored names shown or downloaded. */
+export const safeName = (name: string) => safe(name.replace(/[\u202a-\u202e\u2066-\u2069\u200e\u200f]/g, '').trim());
 
 /** The list without one entry (a file the person removed before it was recorded). */
 export const without = <T,>(list: T[], x: T) => list.filter((y) => y !== x);

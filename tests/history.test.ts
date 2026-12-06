@@ -69,7 +69,11 @@ test('entry model: days left, safe stored names', () => {
   const { run } = make('r', NOW - 2 * DAY - 1000);
   assert.equal(daysLeft(run, NOW), 5);
   assert.equal(safeName('../../etc/pa<ss>wd.pdf'), '_.._etc_pa_ss_wd.pdf');
-  assert.equal(safeName('...'), 'file');
+  assert.equal(safeName('...'), 'document');
+  assert.equal(safeName('invoice\u202Efdp.exe'), 'invoicefdp.exe'); // right-to-left override cannot disguise an extension
+  assert.equal(safeName('\u200Fa\u2066b\u2069.pdf'), 'ab.pdf');
+  assert.equal(safeName('CON.pdf'), '_CON.pdf');
+  assert.equal(safeName(' nul '), '_nul');
 });
 
 test('a removed file is dropped from the list of inputs waiting to be recorded', () => {
