@@ -1,13 +1,13 @@
 // Rebuild scanned pages as a clean PDF: OCR every page, then draw fills, pictures, ruled lines and typed words on
 // white (planning is in rebuild.ts). Browser only.
-import { LineCapStyle, PDFDocument, TextRenderingMode, popGraphicsState, pushGraphicsState, rgb, setCharacterSqueeze, setLineWidth, setStrokingColor, setTextRenderingMode, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
+import { LineCapStyle, PDFDocument, TextRenderingMode, popGraphicsState, pushGraphicsState, rgb, setLineWidth, setStrokingColor, setTextRenderingMode, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import { siteFonts } from './compose.ts';
 import { hasKana, loadBank, splitFaces } from './composeFonts.ts';
 import { detectPage } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
-import { binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb } from './rebuild';
+import { binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
 import { warp, type Pt } from './warp.ts';
 import { woffToSfnt } from './woff.ts';
@@ -16,7 +16,7 @@ const DPI = 200;
 const MAX_SIDE = 2600; // px; upscaling a large page only blurs it for the reader
 export type CleanPlan = PagePlan & { w: number; h: number; fills: Fill[] };
 type Bbox = { x0: number; y0: number; x1: number; y1: number };
-interface TLine { baseline: Bbox; bbox: Bbox; rowAttributes?: { row_height?: number; rowHeight?: number }; words: { text: string; confidence: number; bbox: Bbox }[] }
+interface TLine { para?: number; baseline: Bbox; bbox: Bbox; rowAttributes?: { row_height?: number; rowHeight?: number }; words: { text: string; confidence: number; bbox: Bbox }[] }
 
 /** A photo of a page: find its edges and flatten it. The page keeps its width in points and takes the new shape. */
 function flatten(src: Img): Img {
@@ -51,7 +51,8 @@ type Worker = Awaited<ReturnType<typeof ocrWorker>>;
 async function readLines(worker: Worker, bare: HTMLCanvasElement, status: (s: string) => void, label: string): Promise<OcrLinePx[]> {
   const recognise = async (c: HTMLCanvasElement) => {
     const { data } = await worker.recognize(c, {}, { blocks: true });
-    return (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((pa) => pa.lines)) as unknown as TLine[];
+    let para = 0; // one id per Tesseract paragraph, so the layout never joins lines across two
+    return (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((pa) => { para++; return pa.lines.map((l) => Object.assign(l as unknown as TLine, { para })); })) as TLine[];
   };
   const luma = lumaPlane(pixels(bare)), w = bare.width, h = bare.height;
   // a first, plain pass only to learn how tall the rows are
@@ -61,6 +62,7 @@ async function readLines(worker: Worker, bare: HTMLCanvasElement, status: (s: st
   const lines: OcrLinePx[] = (await recognise(input)).map((l) => ({
     baseline: { x0: l.baseline.x0 / k, y0: l.baseline.y0 / k, x1: l.baseline.x1 / k, y1: l.baseline.y1 / k },
     rowHeight: rowOf(l) / k,
+    para: l.para,
     words: l.words.map((o) => ({ text: o.text, conf: o.confidence, box: { x: o.bbox.x0 / k, y: o.bbox.y0 / k, w: (o.bbox.x1 - o.bbox.x0) / k, h: (o.bbox.y1 - o.bbox.y0) / k } })),
   }));
   input.width = input.height = 0;
@@ -134,25 +136,21 @@ async function typesetter(read: ReadPage[], extra: string) {
   const width = (parts: Piece[], size: number) => parts.reduce((n, p) => n + p.font.widthOfTextAtSize(p.text, size), 0);
   const color = ([r, g, b]: Rgb) => rgb(r / 255, g / 255, b / 255);
 
-  /** `text` from x (points) with its baseline at y, fitted towards `boxW` wide (never past 80–120%). */
-  const type = (page: PDFPage, parts: Piece[], x: number, y: number, size: number, boxW: number, ink: Rgb, o: { bold?: boolean } = {}) => {
-    let squeeze = Math.min(1.2, Math.max(0.8, boxW / width(parts, size) || 1));
-    if (Math.abs(squeeze - 1) < 0.008) squeeze = 1; // equal scaling lets the editor join neighbouring runs
-    page.pushOperators(pushGraphicsState(), setCharacterSqueeze(squeeze * 100));
+  /** `parts` from x (points) with the baseline at y, at their natural width. */
+  const type = (page: PDFPage, parts: Piece[], x: number, y: number, size: number, ink: Rgb, o: { bold?: boolean } = {}) => {
     for (const part of parts) {
       // only the Noto fallback has no bold face
       const fake = o.bold && part.fallback;
       if (fake) page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.FillAndOutline), setStrokingColor(color(ink)), setLineWidth(size * 0.028));
       page.drawText(part.text, { x, y, size, font: part.font, color: color(ink) });
       if (fake) page.pushOperators(popGraphicsState());
-      x += part.font.widthOfTextAtSize(part.text, size) * squeeze;
+      x += part.font.widthOfTextAtSize(part.text, size);
     }
-    page.pushOperators(popGraphicsState());
   };
 
   const hasGlyphs = (t: string) => splitFaces(fonts.manifest, t, ja).every((p) => p.file);
   const unitWidth = (family: Family) => (t: string, bold?: boolean) => (hasGlyphs(t) ? width(split(t, family, !!bold), 100) / 100 : 0);
-  return { doc, split, type, color, hasGlyphs, unitWidth };
+  return { doc, split, type, color, hasGlyphs, unitWidth, width };
 }
 
 /** Pass 1: clean and read every page, plan it, and cut out the words a person should check. */
@@ -220,7 +218,7 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
 /** Pass 2: draw the planned pages with the person's corrections. Unsure words are typed like the rest; the page carries no marks. */
 export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: (s: string) => void = () => undefined) {
   const set = await typesetter(scan.pages, [...edits.values()].map((e) => e.text).join(' '));
-  const { doc, split, type, color, hasGlyphs } = set;
+  const { doc, split, type, color, hasGlyphs, width } = set;
   const plans: CleanPlan[] = [];
   for (let i = 0; i < scan.pages.length; i++) {
     onStatus(`Rebuilding page ${i + 1} of ${scan.pages.length}`);
@@ -267,9 +265,32 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     canvas.width = canvas.height = 0;
     for (const r of plan.rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt, ...(r.dash && { dashArray: r.dash.map((v) => v * k) }) });
     for (const b of plan.boxes) page.drawRectangle({ x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k, borderWidth: b.t * k, borderColor: color(b.color!) });
-    for (const w of words) {
-      type(page, split(w.text, src.family, w.bold), w.box.x * k, src.h - w.baseY * k, w.size * k, w.box.w * k, w.color, { bold: w.bold });
-    }
+    // typeset from the layout: one run per segment at its tab stop, on the block's regular baseline, in its size class
+    const { layout } = plan, blockOf = new Map(layout.blocks.flatMap((b) => b.lines.map((i) => [i, b] as const)));
+    layout.lines.forEach((line, li) => {
+      const pt = (line.size / ROW_TO_SIZE) * k, y = src.h - line.baseline * k, block = blockOf.get(li)!;
+      const space = width(split(' ', src.family, false), pt), alone = line.segments.length === 1;
+      for (const seg of line.segments) {
+        const ws = words.filter((w) => w.line === line.src && w.at >= seg.first && w.at <= seg.last);
+        if (!ws.length) continue;
+        // justified lines are typed word by word: PDF word spacing (Tw) does nothing to the embedded two-byte fonts
+        const justify = line.justified && alone && ws.length > 1, runs: PlacedWord[][] = [];
+        for (const w of ws) {
+          const r = runs[runs.length - 1], p = r?.[r.length - 1];
+          if (!justify && p && p.bold === w.bold && !RTL.test(p.text + w.text) && p.color.every((v, c) => Math.abs(v - w.color[c]) < 60)) r.push(w); else runs.push([w]);
+        }
+        const texts = runs.map((r) => r.map((w) => w.text).join(' ')), wide = texts.map((t, i) => width(split(t, src.family, runs[i][0].bold), pt));
+        const total = wide.reduce((n, v) => n + v, 0);
+        let x = seg.x0 * k, gap = space;
+        if (justify) { const e = (block.right * k - x - total) / (runs.length - 1); if (e >= 0 && e <= 4 * space) gap = e; }
+        else if (alone && block.align === 'center') x = ((seg.x0 + seg.x1) / 2) * k - (total + space * (runs.length - 1)) / 2;
+        else if (alone && block.align === 'right') x = seg.x1 * k - (total + space * (runs.length - 1));
+        runs.forEach((r, i) => {
+          type(page, split(texts[i], src.family, r[0].bold), RTL.test(texts[i]) ? r[0].box.x * k : x, y, pt, r[0].color, { bold: r[0].bold });
+          x += wide[i] + gap;
+        });
+      }
+    });
   }
   const sum = (f: (p: CleanPlan) => number) => plans.reduce((n, p) => n + f(p), 0);
   return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => p.patches.length), figures: sum((p) => p.figures.length) } };

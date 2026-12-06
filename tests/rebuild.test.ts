@@ -90,13 +90,15 @@ test('findFills keeps flat rectangles in their colour, ignores round shapes; sep
   assert.ok(at(clean, 100, 62) > 240);
 });
 
-test('planPage joins same-style neighbours into one run and keeps each colour', () => {
+test('planPage keeps each word with its own colour and its place in the layout', () => {
   const w = 600, h = 100, rgba = new Uint8ClampedArray(w * h * 4), m = mask(w, h);
   const ink = (b: Box, c: number[]) => { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { m[y * w + x] = 1; rgba.set(c, (y * w + x) * 4); } };
   const words = [word('abcd', 99, 10, 10, 40), word('ef', 99, 60, 10, 20), word('red', 99, 90, 10, 30), word('white', 99, 130, 10, 50)];
   ink(words[0].box, [10, 10, 10]); ink(words[1].box, [10, 10, 10]); ink(words[2].box, [200, 20, 20]); ink(words[3].box, [250, 250, 250]);
   const p = planPage([{ words, baseline: { x0: 0, y0: 28, x1: 600, y1: 28 }, rowHeight: 17.6 }], m, rgba, w, h, () => true, unit);
-  assert.deepEqual(p.words.map((x) => [x.text, x.color]), [['abcd ef', [28, 30, 34]], ['red', [200, 20, 20]], ['white', [255, 255, 255]]]);
+  assert.deepEqual(p.words.map((x) => [x.text, x.color]), [['abcd', [28, 30, 34]], ['ef', [28, 30, 34]], ['red', [200, 20, 20]], ['white', [255, 255, 255]]]);
+  assert.deepEqual(p.words.map((x) => [x.line, x.at]), [[0, 0], [0, 1], [0, 2], [0, 3]]);
+  assert.equal(p.layout.lines[0].segments.length, 1);
 });
 
 test('extendEdges fills the white wedges left by deskewing with the paper beside them', () => {

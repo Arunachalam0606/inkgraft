@@ -1,21 +1,22 @@
 // Plan how to rebuild a scanned page as clean text, rules and picture crops. Pure, working-image pixels; tests/rebuild.test.ts
 // OCR text is only ever copied: never corrected, guessed or altered.
 import { threshold } from './filters.ts';
+import { layoutPage, type ScanLayout } from './scanLayout.ts';
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface OcrWordPx { text: string; conf: number; box: Box; bold?: boolean; alts?: string[]; agreed?: boolean }
 export type Rgb = [number, number, number];
 export type Fill = Box & { color: Rgb };
 export interface RgbaImg { data: Uint8ClampedArray; width: number; height: number }
-export interface OcrLinePx { words: OcrWordPx[]; baseline: { x0: number; y0: number; x1: number; y1: number }; rowHeight: number }
+export interface OcrLinePx { words: OcrWordPx[]; baseline: { x0: number; y0: number; x1: number; y1: number }; rowHeight: number; para?: number }
 export interface Rule { x0: number; y0: number; x1: number; y1: number; t: number; color?: Rgb; dash?: [on: number, off: number] }
-/** `unsure`: typed, but below the confidence bar, so a person should check it; always a run of its own. */
-export interface PlacedWord { id: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[] }
-export interface PagePlan { words: PlacedWord[]; patches: Box[]; rules: Rule[]; figures: Box[]; boxes: (Box & { t: number; color?: Rgb })[] }
+/** `unsure`: typed, but below the confidence bar, so a person should check it. `line`/`at`: the word's place in `layout`'s input (line, word). */
+export interface PlacedWord { id: number; line: number; at: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[] }
+export interface PagePlan { words: PlacedWord[]; patches: Box[]; rules: Rule[]; figures: Box[]; boxes: (Box & { t: number; color?: Rgb })[]; layout: ScanLayout }
 
 export const MIN_CONF = 85;
 export const MIN_CONF_DIGITS = 93; // a wrong digit or amount is worse than a patch of original pixels
-const ROW_TO_SIZE = 0.88; // cap on size from row height; Tesseract's row is 0.92 of the size for Arial, about 1.05 on a scanned Times page
+export const ROW_TO_SIZE = 0.88; // cap on size from row height; Tesseract's row is 0.92 of the size for Arial, about 1.05 on a scanned Times page
 
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
@@ -361,10 +362,11 @@ export function findFigures(mask: Uint8Array, w: number, h: number, text: Box[],
   return boxes;
 }
 
-const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+export const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 
 export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, hasGlyphs: (text: string) => boolean, unitWidth: (text: string, bold?: boolean) => number, faint = mask, keepUnsure = false, ruleMask = mask): PagePlan {
-  const plan: PagePlan = { words: [], patches: [], rules: [], figures: [], boxes: [] };
+  const plan: PagePlan = { words: [], patches: [], rules: [], figures: [], boxes: [], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
+  const typedLines: OcrLinePx[] = [];
   const text: Box[] = [];
   const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
   for (const line of lines) {
@@ -387,22 +389,17 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     const sure = words.filter((_, i) => !kept[i] && !shaky[i]);
     const size = lineSize(line.rowHeight, sure.length ? sure : words.filter((_, i) => !kept[i]), unitWidth);
     const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0);
-    // neighbouring words of one style become one run, so the result can be edited a phrase at a time
-    let run: PlacedWord | undefined;
+    // words stay single here; the layout groups them into segments, and the writer joins each segment into one run
+    const typed: OcrWordPx[] = [];
     words.forEach((o, i) => {
-      if (kept[i]) { patch(o.box); run = undefined; return; }
-      const color = inkColor(rgba, mask, w, o.box), bold = !!o.bold;
-      if (run && !shaky[i] && !run.unsure && run.bold === bold && !RTL.test(run.text + o.text) && color.every((v, c) => Math.abs(v - run!.color[c]) < 60)
-        // the next word must start where this run, stretched to its measured width, would put it
-        && Math.abs(run.box.x + (unitWidth(`${run.text} `, bold) * run.box.w) / unitWidth(run.text, bold) - o.box.x) < 0.4 * size) {
-        run.text += ` ${o.text}`;
-        run.box = union([run.box, o.box]);
-        return;
-      }
-      run = { id: plan.words.length, text: o.text, box: o.box, baseY: y0 + slope * (o.box.x + o.box.w / 2 - x0), size, bold, color, ...(shaky[i] && { unsure: true, alts: o.alts ?? [] }) };
-      plan.words.push(run);
+      if (kept[i]) { patch(o.box); return; }
+      const baseY = y0 + slope * (o.box.x + o.box.w / 2 - x0);
+      plan.words.push({ id: plan.words.length, line: typedLines.length, at: typed.length, text: o.text, box: o.box, baseY, size, bold: !!o.bold, color: inkColor(rgba, mask, w, o.box), ...(shaky[i] && { unsure: true, alts: o.alts ?? [] }) });
+      typed.push({ ...o, box: { ...o.box, y: baseY - o.box.h } }); // the layout reads a baseline from the word bottoms: use the OCR baseline, not descenders
     });
+    if (typed.length) typedLines.push({ words: typed, baseline: line.baseline, rowHeight: size * ROW_TO_SIZE, para: line.para });
   }
+  plan.layout = layoutPage(typedLines, { pageW: w, para: typedLines.map((l) => l.para!) });
   plan.rules = findRules(ruleMask, w, h, text).map((r) => ({ ...r, color: inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h)) }));
   // fainter marks still belong on the page
   plan.figures = findFigures(faint, w, h, text, plan.rules);
