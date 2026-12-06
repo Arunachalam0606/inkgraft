@@ -44,6 +44,9 @@ export function smoothBold(rated: RatedWord[], lines: OcrLinePx[]) {
   for (const line of lines) {
     const ws = line.words;
     for (let i = 0; i < ws.length; i++) if (raw.has(ws[i]) && ws.length > 1 && !raw.has(ws[i - 1]) && !raw.has(ws[i + 1])) ws[i].bold = false;
+    // a word must also stand clear of its own line's usual stroke, or it is a weak call
+    const mine = rated.filter((r) => ws.includes(r.word)), plain = mine.filter((r) => !raw.has(r.word)).map((r) => r.over);
+    if (plain.length > 1) for (const r of mine) if (r.over < median(plain) * 1.15) { raw.delete(r.word); r.word.bold = false; }
     if (ws.filter((w) => raw.has(w)).length >= 0.6 * ws.length) for (const w of ws) w.bold = true;
   }
 }

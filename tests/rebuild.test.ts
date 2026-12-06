@@ -256,3 +256,9 @@ test('snapGrid leaves a drawing with dozens of long strokes each way alone', () 
   ];
   assert.deepEqual(snapGrid(drawing, 700, 800), drawing);
 });
+
+test('smoothBold: a word only a little heavier than its own line is not bold', () => {
+  const a = [rate('as', 1.5), rate('per', 1.5), rate('the', 1.45), rate('plan', 1.4), rate('given', 1.4), rate('here', 1.4)];
+  smoothBold(a, [line(...a.map((r) => r.word))]);
+  assert.ok(a.every((r) => !r.word.bold), 'a whole line at one weight is not marked bold word by word');
+});
