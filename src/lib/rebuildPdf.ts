@@ -7,7 +7,7 @@ import { detectPage, detectSheet } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
-import { applyEdits, pageItems, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type EditMap, type Fill, type Gray, type PageItem, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
+import { applyEdits, pageInk, pageItems, toInk, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type EditMap, type Fill, type Gray, type PageItem, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
 import { estimateSkew } from './skew';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
 import { backOff, groupWords } from './scanLayout';
@@ -262,11 +262,14 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     }
     for (const f of src.fills) page.drawRectangle({ x: f.x * k, y: src.h - (f.y + f.h) * k, width: f.w * k, height: f.h * k, color: color(f.color) });
 
-    const crop = async (from: HTMLCanvasElement, b: Box, filter = 'none', dy = 0) => {
+    const ink = pageInk(words), crop = async (from: HTMLCanvasElement, b: Box, filter = 'none', dy = 0, recolour = false) => {
       const c = document.createElement('canvas');
       c.width = b.w; c.height = b.h;
       const cx = c.getContext('2d')!;
       cx.filter = filter; cx.drawImage(from, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+      if (recolour && ink && !src.fills.some((f) => b.x + b.w / 2 >= f.x && b.x + b.w / 2 < f.x + f.w && b.y + b.h / 2 >= f.y && b.y + b.h / 2 < f.y + f.h)) { // not on a coloured fill
+        const px = cx.getImageData(0, 0, b.w, b.h); toInk(px.data, ink); cx.putImageData(px, 0, 0);
+      }
       const jpg = await doc.embedJpg(new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.9)).arrayBuffer()));
       c.width = c.height = 0;
       page.drawImage(jpg, { x: b.x * k, y: src.h - (b.y + b.h + dy) * k, width: b.w * k, height: b.h * k });
@@ -286,7 +289,7 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       }
       for (const f of figures) await crop(blank, f);
     }
-    for (const p of plan.patches) await crop(blanked ? blank : canvas, p, 'none', p.dy); // the page is already whitened against its own paper tone
+    for (const p of plan.patches) await crop(blanked ? blank : canvas, p, 'none', p.dy, true); // the page is already whitened against its own paper tone
     blank.width = blank.height = 0;
     canvas.width = canvas.height = 0;
     // words kept as pictures stay searchable and reach Word/CSV exports as invisible text

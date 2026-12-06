@@ -93,6 +93,16 @@ export function lineSize(rowHeight: number, words: OcrWordPx[], unitWidth: (text
   return fits.length ? Math.min(byRow, median(fits)) : byRow;
 }
 
+/** The page's ink: the median colour of its typed words, or undefined without any. */
+export const pageInk = (words: { color: Rgb }[]): Rgb | undefined => (words.length ? ([0, 1, 2].map((c) => median(words.map((w) => w.color[c]))) as Rgb) : undefined);
+/** Repaints a kept picture in the page's ink: its luminance picks a blend from `ink` (dark) to white (paper), so blue-grey scan ink and the paper tint read like the typed text beside it. */
+export function toInk(rgba: Uint8ClampedArray, ink: Rgb) {
+  for (let i = 0; i < rgba.length; i += 4) {
+    const t = Math.min(1, (0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]) / 255);
+    for (let c = 0; c < 3; c++) rgba[i + c] = Math.round(ink[c] + (255 - ink[c]) * t);
+  }
+}
+
 /** The text or line's own colour, from its pixels furthest from the background (edges are blends). Near-black and white are snapped. */
 export function inkColor(rgba: ArrayLike<number>, mask: Uint8Array, w: number, b: Box): Rgb {
   const ink: number[] = [], back: number[][] = [[], [], []];

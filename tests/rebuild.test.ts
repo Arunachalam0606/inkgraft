@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { applyEdits, changeMarks, pageItems, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { applyEdits, changeMarks, pageInk, pageItems, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -501,4 +501,13 @@ test('an unsure sliver beside a word on its line is judged with that word, not a
   assert.deepEqual(all.words.map((x) => x.text), [':', 'Beam', 'eam']);
   const gone = applyEdits(plan as never, new Map([['0-1', { text: 'Beam', confirmed: false, choice: 'dust' as const }]]), 0, () => true);
   assert.equal(gone.dust.length, 2);
+});
+
+test('toInk repaints a blue-grey patch on tinted paper in the page ink on white', () => {
+  const px = new Uint8ClampedArray([60, 70, 100, 255, 245, 240, 220, 255, 255, 255, 255, 255]);
+  toInk(px, [10, 10, 10]);
+  assert.ok(px[0] === px[1] && px[1] === px[2] && px[0] < 100, 'ink is neutral and dark');
+  assert.deepEqual([px[4], px[5], px[6]].map((v) => v >= 240), [true, true, true]);
+  assert.deepEqual([...px.slice(8, 11)], [255, 255, 255]);
+  assert.deepEqual(pageInk([{ color: [0, 0, 0] }, { color: [10, 10, 10] }, { color: [200, 0, 0] }]), [10, 0, 0]);
 });
