@@ -56,7 +56,7 @@ Every tool runs on your device. This list is generated from `src/lib/registry.ts
 - **Scan Editor**: Edit text in scanned PDFs using letters cloned from the scan itself — same typeface, same ink, same tilt.
 - **Scan Document**: Use your camera to scan a document, straighten it and save it as a PDF.
 - **Make Scanned Copy**: Turn a PDF, Word file or images into a realistic scanner copy — tilt, paper tone, grain — with text kept crisp.
-- **Clean Up Scan**: Rebuild a scan or photo as typed text on a clean white page. Unsure words, dust and marks show on a preview of the page with numbered approval boxes; nothing is removed until you approve it.
+- **Clean Up Scan**: Rebuild a scan or photo as typed text on a clean white page. Unsure words, dust, scanner-edge junk lines, dashed lines and marks show on a preview of the page with numbered approval boxes; nothing is removed or redrawn until you choose it, and more than 40 small marks on a page are offered as one group.
 - **Remove Shadows & Fingers**: Flatten shadows and uneven light and paint out fingers at the page edge on photos and scans of documents — images or PDFs, saved as PDF or images.
 - **Workflow Builder**: Chain several tools — compress, watermark, number — and run them in one go.
 - **PDF Filters**: Scan-app filters for any PDF or image — Magic colour, B&W, Whiteboard and more — per page or for all.

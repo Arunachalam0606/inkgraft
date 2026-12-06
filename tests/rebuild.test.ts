@@ -133,12 +133,34 @@ test('planPage: a patch stays inside its line band and moves with its line when 
   assert.ok(small.dy! > 0, 'the second line was pushed down, its patch goes with it');
 });
 
-test('planPage drops a line of unreadable edge junk entirely, with no patch', () => {
+test('planPage lists a line of unreadable edge junk as an item: kept by default, removed only once chosen', () => {
   const w = 500, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
   const row = (y: number, words: OcrWordPx[]) => ({ words, baseline: { x0: 0, y0: y, x1: 500, y1: y }, rowHeight: 20 });
   const p = planPage([row(28, [word('Hello', 99, 10, 10), word('world', 99, 80, 10)]), row(90, [word('x', 10, 10, 72), word('y', 20, 80, 72), word('Hello', 99, 150, 72)]), row(150, [word('x', 10, 10, 132), word('y', 20, 80, 132), word('q', 70, 150, 132)])], m, rgba, w, h, () => true, unit);
   assert.deepEqual(p.words.map((x) => x.text), ['Hello', 'world', 'Hello']);
-  assert.ok(p.patches.every((b) => b.y < 120), 'the junk line leaves no patch');
+  const item = pageItems(p, 0).find((i) => i.kind === 'junk')!;
+  assert.ok(item && item.box.y >= 100 && item.box.y < 150, 'the junk line is an item with its own box');
+  assert.equal(item.fallback, 'picture');
+  assert.equal(item.suggest, 'dust');
+  assert.deepEqual(item.options.sort(), ['dust', 'picture', 'text']);
+  assert.ok(def(p).patches.some((b) => b.y >= 100), 'kept as a picture by default');
+  assert.equal(def(p).dust.length, 0);
+  const gone = applyEdits(p, new Map([[item.id, { text: '', confirmed: true, choice: 'dust' as const }]]), 0, () => true);
+  assert.equal(gone.dust.length, 1);
+  assert.ok(gone.patches.every((b) => b.y < 120), 'removed once the person chooses it');
+  const typed = applyEdits(p, new Map([[item.id, { text: 'x y q', confirmed: true, choice: 'text' as const }]]), 0, () => true);
+  assert.equal(typed.extra.length, 1);
+});
+
+test('more than 40 specks, dots and junk lines are offered as one group', () => {
+  const { w, h, rgba } = page(800, 600), m = mask(w, h);
+  const specks = Array.from({ length: 45 }, (_, i) => row([word('.', 70, 20 + (i % 9) * 80, 40 + ((i / 9) | 0) * 100, 6, 6)], 46 + ((i / 9) | 0) * 100));
+  const p = planPage([row(Array.from({ length: 80 }, (_, i) => word('Invoice', 96, 10 + (i % 10) * 70, 10, 60, 20))), ...specks], m, rgba, w, h, () => true, unit);
+  const items = pageItems(p, 0), group = items.find((i) => i.kind === 'group')!;
+  assert.ok(group && items.every((i) => i.kind !== 'dust'), 'the specks fold into the group');
+  assert.equal(group.fallback, 'picture');
+  assert.equal(def(p).dust.length, 0);
+  assert.equal(applyEdits(p, new Map([[group.id, { text: '', confirmed: true, choice: 'dust' as const }]]), 0, () => true).dust.length, p.words.filter((x) => x.speck).length);
 });
 
 test('planPage: a page of many long lines is a drawing; a page of typed words is not', () => {
@@ -368,12 +390,14 @@ test('typed dashes become a rule that a person can keep as a picture, and the pr
   const { w, h, rgba } = page(600, 300), m = mask(w, h);
   const p = planPage([row([word('Name', 96, 10, 10, 60, 20), word('--------', 90, 100, 10, 200, 8)])], m, rgba, w, h, () => true, unit);
   const it = pageItems(p, 0).find((i) => i.kind === 'rule')!;
-  assert.ok(it && it.fallback === 'rule');
-  assert.equal(applyEdits(p, new Map(), 0, () => true).rules.length, p.rules.length);
-  const pic = applyEdits(p, new Map([[it.id, { text: '', confirmed: true, choice: 'picture' as const }]]), 0, () => true);
-  assert.equal(pic.rules.length, p.rules.length - 1);
-  assert.equal(pic.patches.length, 1);
-  const marks = changeMarks({ ...p, w, h }, def(p));
+  assert.ok(it && it.fallback === 'picture' && it.suggest === 'rule' && it.box.w > 100);
+  assert.deepEqual([...it.options], ['rule', 'picture']);
+  assert.equal(def(p).rules.length, p.rules.length - 1, 'the scan stays until the straight line is chosen');
+  assert.equal(def(p).patches.length, 1);
+  const straight = applyEdits(p, new Map([[it.id, { text: '', confirmed: true, choice: 'rule' as const }]]), 0, () => true);
+  assert.equal(straight.rules.length, p.rules.length);
+  assert.equal(straight.patches.length, 0);
+  const marks = changeMarks({ ...p, w, h }, straight);
   assert.ok(marks.some((x) => x.kind === 'text') && marks.some((x) => x.kind === 'rule'));
   assert.deepEqual(changeMarks({ ...p, w, h, drawing: true }, def(p)).map((x) => x.kind), ['drawing']);
 });
@@ -390,6 +414,7 @@ test('a dashed rule of slanted pieces becomes one straight dashed rule, and its 
   assert.equal(d.x0, 40); assert.equal(d.x1, 40 + 19 * 20 + 12);
   assert.deepEqual(d.dash!.map(Math.round), [12, 8]);
   assert.equal(r.covered.length, 20);
+  assert.ok(d.from && d.from.w >= 380 && d.from.x <= 41, 'item box spans the original dashes');
 });
 
 test('findDashRows leaves a few scattered pieces and solid rules alone', () => {

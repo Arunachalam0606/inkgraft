@@ -17,8 +17,9 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 
 const PREVIEW_DPI = 100;
 const ACCEPT = 'application/pdf,.pdf,image/jpeg,image/png,image/webp';
-const KIND: Record<ItemKind, string> = { word: 'Unsure word', dust: 'Looks like dust', dot: 'Small dot or mark', symbol: 'Mark the reader could not read', image: 'Picture, logo, stamp or signature', rule: 'Rule rebuilt from typed dashes', drawing: 'Drawing' };
-const CHOICE: Record<Choice, string> = { picture: 'Keep as picture', dust: 'It is dust, remove', text: 'Type it as text', rule: 'Draw it as a rule' };
+const KIND: Record<ItemKind, string> = { word: 'Unsure word', dust: 'Looks like dust', dot: 'Small dot or mark', symbol: 'Mark the reader could not read', image: 'Picture, logo, stamp or signature', junk: 'Scanner-edge junk line', group: 'Small marks', rule: 'Dashed line, can be drawn straight', drawing: 'Drawing' };
+const CHOICE: Record<Choice, string> = { picture: 'Keep as picture', dust: 'It is dust, remove', text: 'Type it as text', rule: 'Use the straight line' };
+const dustLabel = (k: ItemKind) => (k === 'junk' ? 'It is junk, remove' : k === 'group' ? 'They are dust, remove all' : CHOICE.dust);
 
 export function CleanScan() {
   // a hand-off left over from an abandoned click must not open later
@@ -129,7 +130,7 @@ export function CleanScan() {
                       const choice = itemChoice(w, edits);
                       return (
                         <li key={w.id} id={`item-${w.id}`} className={`space-y-2 rounded-[20px] bg-raised p-3 ${focus === w.id ? 'shadow-[inset_0_0_0_2px_var(--warning)]' : ''}`}>
-                          <p className="flex items-baseline justify-between gap-2 text-[13px] text-muted"><span>{n + 1} · {KIND[w.kind]}</span>{w.suggest && <span className="text-warning">looks like dust</span>}</p>
+                          <p className="flex items-baseline justify-between gap-2 text-[13px] text-muted"><span>{n + 1} · {w.kind === 'group' ? w.text : KIND[w.kind]}</span>{w.suggest && <span className="text-warning">{w.suggest === 'rule' ? 'a straight line fits' : w.kind === 'junk' ? 'looks like junk' : 'looks like dust'}</span>}</p>
                           <img src={w.crop} alt={`Original of item ${n + 1}`} className="max-h-14 max-w-full rounded-[10px] bg-white" />
                           {choice === 'text' && <input className={inputCls} dir="auto" aria-label={`Reading of item ${n + 1}`} value={editOf(w).text} onChange={(e) => setEdit(w, { text: e.target.value, choice: 'text' })} />}
                           {choice === 'text' && w.alts.length > 0 && (
@@ -137,7 +138,7 @@ export function CleanScan() {
                               {[w.text, ...w.alts].filter((t) => t !== editOf(w).text).map((t) => <Button key={t} size="sm" variant="ghost" ariaLabel={`Use reading ${t}`} onClick={() => setEdit(w, { text: t })}><span dir="auto">{t}</span></Button>)}
                             </div>
                           )}
-                          <Select size="sm" label={`What to do with item ${n + 1}`} value={choice} options={w.options.map((c) => ({ value: c, label: CHOICE[c] }))} onChange={(c) => setEdit(w, { choice: c })} />
+                          <Select size="sm" label={`What to do with item ${n + 1}`} value={choice} options={w.options.map((c) => ({ value: c, label: c === 'dust' ? dustLabel(w.kind) : CHOICE[c] }))} onChange={(c) => setEdit(w, { choice: c })} />
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <Checkbox checked={editOf(w).confirmed} onChange={(v) => setEdit(w, { confirmed: v })}>Approved</Checkbox>
                             <Button size="sm" variant="ghost" ariaLabel={`Jump to item ${n + 1}`} onClick={() => { setCur(w.page); setView('review'); setFocus(w.id); }}>Jump to word</Button>
@@ -146,7 +147,9 @@ export function CleanScan() {
                       );
                     })}
                   </ul>
-                  {review.some((w) => w.suggest) && <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits((m) => { const n = new Map(m); for (const w of review.filter((x) => x.suggest)) n.set(w.id, { text: w.text, ...n.get(w.id), choice: 'dust', confirmed: false }); return n; }); }}>Ignore all dust</Button>}
+                  {(['dust', 'rule'] as const).filter((s) => review.some((w) => w.suggest === s)).map((s) => (
+                    <Button key={s} variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits((m) => { const n = new Map(m); for (const w of review.filter((x) => x.suggest === s)) n.set(w.id, { text: w.text, ...n.get(w.id), choice: s, confirmed: false }); return n; }); }}>{s === 'dust' ? 'Ignore all dust' : 'Use all straight lines'}</Button>
+                  ))}
                   <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits((m) => new Map(review.map((w) => [w.id, { text: m.get(w.id)?.text ?? w.text, choice: itemChoice(w, m), confirmed: true }]))); }}>Confirm all</Button>
                   <Button variant="secondary" className="mt-3 w-full" disabled={!!status} onClick={() => busy(() => write(scan!, false))}>Update the preview</Button>
                 </Group>
