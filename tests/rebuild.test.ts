@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { applyEdits, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { applyEdits, changeMarks, pageItems, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -322,21 +322,62 @@ test('smoothBold: a tall box is never bold, and a short run on a long line needs
 const page = (w: number, h: number) => ({ w, h, rgba: new Uint8ClampedArray(w * h * 4).fill(255) });
 const row = (words: OcrWordPx[], y0 = 28) => ({ words, baseline: { x0: 0, y0, x1: 600, y1: y0 }, rowHeight: 23 });
 
-test('a lone low-confidence speck is suggested as dust; applyEdits drops it with no patch, unless kept as text', () => {
+test('a lone low-confidence speck is only suggested as dust: kept as a picture until the person confirms', () => {
   const { w, h, rgba } = page(600, 300), m = mask(w, h);
   const p = planPage([row([word('Invoice', 96, 10, 10, 80, 20), word('total', 96, 100, 10, 50, 20)]), row([word('.', 70, 300, 150, 6, 6)], 156)], m, rgba, w, h, () => true, unit);
   const dot = p.words.find((x) => x.text === '.')!;
   assert.ok(dot.unsure && dot.speck);
   assert.ok(!p.words.find((x) => x.text === 'Invoice')!.speck);
-  const dusted = applyEdits(p, new Map(), 0, () => true);
-  assert.deepEqual(dusted.words.map((x) => x.text), ['Invoice', 'total']);
-  assert.equal(dusted.dust.length, 1);
-  assert.equal(dusted.patches.length, 0, 'its pixels are not kept as a picture');
-  const typed = applyEdits(p, new Map([[`0-${dot.id}`, { text: '.', confirmed: true, dust: false }]]), 0, () => true);
-  assert.ok(typed.words.some((x) => x.text === '.') && !typed.dust.length);
-  const marked = applyEdits(p, new Map([[`0-${dot.id}`, { text: 'x', confirmed: false, dust: true }]]), 0, () => true);
-  assert.ok(!marked.words.some((x) => x.text === 'x'));
+  const items = pageItems(p, 0), item = items.find((i) => i.id === `0-${dot.id}`)!;
+  assert.equal(item.kind, 'dust');
+  assert.equal(item.suggest, 'dust');
+  assert.equal(item.fallback, 'picture');
+  const kept = applyEdits(p, new Map(), 0, () => true);
+  assert.deepEqual(kept.words.map((x) => x.text), ['Invoice', 'total']);
+  assert.equal(kept.dust.length, 0, 'a suggestion removes nothing');
+  assert.equal(kept.patches.length, 1, 'its pixels stay as a picture');
+  const typed = applyEdits(p, new Map([[`0-${dot.id}`, { text: '.', confirmed: true, choice: 'text' }]]), 0, () => true);
+  assert.ok(typed.words.some((x) => x.text === '.') && !typed.dust.length && !typed.patches.length);
+  const gone = applyEdits(p, new Map([[`0-${dot.id}`, { text: '.', confirmed: true, choice: 'dust' }]]), 0, () => true);
+  assert.ok(!gone.words.some((x) => x.text === '.'));
+  assert.equal(gone.dust.length, 1);
+  assert.equal(gone.patches.length, 0, 'confirmed dust is removed with no picture');
 });
+
+test('a small dot and a kept symbol are listed, kept by default, and can be removed or typed', () => {
+  const { w, h, rgba } = page(600, 400), blot = { x: 400, y: 300, w: 5, h: 5 }, m = mask(w, h, blot, { x: 10, y: 10, w: 130, h: 20 });
+  const p = planPage([row([word('Invoice', 96, 10, 10, 80, 20), word('total', 96, 100, 10, 50, 20), word('§', 40, 200, 10, 12, 20)])], m, rgba, w, h, () => true, unit, m);
+  const dot = pageItems(p, 0).find((i) => i.kind === 'dot' && i.id.startsWith('0-f'))!;
+  assert.ok(dot, 'an ink dot outside any word becomes a listed picture');
+  assert.equal(dot.fallback, 'picture');
+  const sym = pageItems(p, 0).find((i) => i.id.startsWith('0-p'))!;
+  assert.ok(sym.options.includes('text') && sym.text === '§');
+  const def = applyEdits(p, new Map(), 0, () => true);
+  assert.equal(def.figures.length, p.figures.length, 'every figure is kept by default');
+  assert.equal(def.patches.length, p.patches.length);
+  assert.equal(def.extra.length, 0);
+  const typed = applyEdits(p, new Map([[sym.id, { text: '§', confirmed: true, choice: 'text' as const }]]), 0, () => true);
+  assert.equal(typed.extra.length, 1);
+  assert.equal(typed.patches.length, p.patches.length - 1);
+  const gone = applyEdits(p, new Map([[dot.id, { text: '', confirmed: true, choice: 'dust' as const }]]), 0, () => true);
+  assert.equal(gone.figures.length, p.figures.length - 1);
+  assert.equal(gone.dust.length, 1);
+});
+
+test('typed dashes become a rule that a person can keep as a picture, and the preview marks are separate from the plan', () => {
+  const { w, h, rgba } = page(600, 300), m = mask(w, h);
+  const p = planPage([row([word('Name', 96, 10, 10, 60, 20), word('--------', 90, 100, 10, 200, 8)])], m, rgba, w, h, () => true, unit);
+  const it = pageItems(p, 0).find((i) => i.kind === 'rule')!;
+  assert.ok(it && it.fallback === 'rule');
+  assert.equal(applyEdits(p, new Map(), 0, () => true).rules.length, p.rules.length);
+  const pic = applyEdits(p, new Map([[it.id, { text: '', confirmed: true, choice: 'picture' as const }]]), 0, () => true);
+  assert.equal(pic.rules.length, p.rules.length - 1);
+  assert.equal(pic.patches.length, 1);
+  const marks = changeMarks({ ...p, w, h }, def(p));
+  assert.ok(marks.some((x) => x.kind === 'text') && marks.some((x) => x.kind === 'rule'));
+  assert.deepEqual(changeMarks({ ...p, w, h, drawing: true }, def(p)).map((x) => x.kind), ['drawing']);
+});
+const def = (p: Parameters<typeof applyEdits>[0]) => applyEdits(p, new Map(), 0, () => true);
 
 test('a dashed rule of slanted pieces becomes one straight dashed rule, and its pieces are covered', () => {
   const w = 600, h = 200, pieces: Box[] = [];
@@ -366,4 +407,13 @@ test('typed hyphens become a dashed vector rule and underscores a solid one, not
   assert.ok(hy && un);
   assert.equal(hy.x0, 10); assert.equal(hy.x1, 180);
   assert.ok(hy.color!.every((v) => v < 100), 'dark ink');
+});
+
+test('overlay marks never reach the output: they are computed from the plan without changing it, and the PDF writer does not use them', async () => {
+  const { w, h, rgba } = page(600, 300), p = planPage([row([word('Name', 96, 10, 10, 60, 20)])], mask(w, h), rgba, w, h, () => true, unit);
+  const before = structuredClone(p);
+  changeMarks({ ...p, w, h }, def(p));
+  assert.deepEqual(p, before);
+  const writer = (await import('node:fs')).readFileSync(new URL('../src/lib/rebuildPdf.ts', import.meta.url), 'utf8');
+  assert.ok(!/changeMarks|Mark\b/.test(writer), 'rebuildPdf.ts draws only the plan, never preview marks');
 });
