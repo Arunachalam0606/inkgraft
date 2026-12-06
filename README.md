@@ -10,7 +10,7 @@ The name is **ink** plus **graft**. When you edit a scanned or printed PDF, the 
 
 | Category | Tools |
 |---|---|
-| Scan & Workflow (5) | Scan Editor (edit scanned text with letters cloned from the page) · Scan Document (camera, automatic page detection, perspective correction) · Make Scanned Copy · Clean Up Scan (rebuild a scan or photo as an editable, typed PDF) · Workflow Builder (chain steps) |
+| Scan & Workflow (5) | Scan Editor (edit scanned text with letters cloned from the page) · Scan Document (camera, automatic page detection, perspective correction) · Make Scanned Copy · Clean Up Scan (rebuild a scan or photo as an editable, typed PDF) · Remove Shadows & Fingers (flatten shadows, paint out fingers at the page edge; also automatic in Scan Document; text hidden under a hand cannot be rebuilt) · Workflow Builder (chain steps) |
 | Page Management (17) | Merge · Split · Split by text · Split by bookmarks · Split by size · Compress · Organize · Rotate · Delete pages · Extract pages · Alternate & Mix · Why is my PDF big? · Split pages in half · Flip · Pages per sheet · Crop & resize · PDFs to ZIP |
 | Edit & Annotate (15) | Sign · Watermark (text or image) · Page numbers · Edit PDF (edit the real text in its own font, white-out, highlight, images, signature) · Fill form · Redact · Bates numbering · Headers & footers · Flatten · PDF filters · Invert colours · Text to handwriting · PDF to handwriting · Handwriting to PDF · Thumbmark maker |
 | Convert → PDF (12) | Images · Word · Excel · PowerPoint · Text · Markdown · HTML · CSV · Create PDF · Resume builder · eBook · Audio (transcribe speech to a PDF) |
