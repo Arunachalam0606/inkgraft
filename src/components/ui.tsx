@@ -154,7 +154,7 @@ export function Dropzone({ onFiles, accept = 'application/pdf,.pdf', multiple = 
   const title = label ?? `Drop ${noun} anywhere on this page`;
 
   return (
-    <div className={`relative flex w-full flex-col ${compact ? '' : 'min-h-[min(62dvh,560px)] flex-1'}`}>
+    <div className={`relative flex w-full flex-col ${compact ? '' : 'min-h-[min(54dvh,560px)] flex-1 md:min-h-[min(62dvh,560px)]'}`}>
       <button
         type="button" onClick={() => input.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}

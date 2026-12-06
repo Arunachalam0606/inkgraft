@@ -69,7 +69,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-dvh lg:grid lg:grid-cols-[280px_1fr]">
+      <div className="flex min-h-dvh flex-col lg:grid lg:grid-cols-[280px_1fr]">
         <aside className="sticky top-0 hidden h-dvh border-r border-line bg-bg lg:block">
           <Sidebar onSearch={() => setPalette(true)} />
         </aside>
@@ -94,13 +94,13 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        <main className="min-w-0 pb-[calc(60px+var(--safe-b))] md:pb-0">
+        <main className="flex min-w-0 flex-1 flex-col pb-[calc(60px+var(--safe-b))] md:pb-0">
           <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={path} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}>
+            <motion.div key={path} className="flex flex-1 flex-col" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}>
               <Route path={path} />
             </motion.div>
           </AnimatePresence>
-          <footer className="border-t border-line px-6 py-8 text-[13px] text-faint sm:px-10">
+          <footer className="mt-auto border-t border-line px-6 py-8 text-[13px] text-faint sm:px-10">
             inkgraft runs entirely in your browser. Files are processed on your device and never uploaded.{REPO_URL && <>{' '}·{' '}
             <a className="underline decoration-line-strong underline-offset-4 hover:text-fg" href={REPO_URL} target="_blank" rel="noreferrer">Open source</a></>}
           </footer>
