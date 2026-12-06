@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRun, buildRun, daysLeft, DAY, evictForRoom, FILE_CAP, isEncryptedPdf, isSensitiveTool, liveBlob, NEVER_COPY, purgeExpired, runBytes, safeName, TTL_MS, without, type BlobMap, type Run, type Store } from '../src/lib/history.ts';
+import { addRun, buildRun, daysLeft, DAY, evictForRoom, FILE_CAP, isSensitiveTool, liveBlob, NEVER_COPY, purgeExpired, runBytes, safeName, TTL_MS, without, type BlobMap, type Run, type Store } from '../src/lib/history.ts';
 
 function memory(quotaBytes = Infinity): Store & { runs: Map<string, Run>; blobs: Map<string, BlobMap> } {
   const runs = new Map<string, Run>(), blobs = new Map<string, BlobMap>();
@@ -60,12 +60,9 @@ test('a file over the per-file cap is listed by name only', () => {
   assert.equal(runBytes(run), 5);
 });
 
-test('sensitive tools and password-protected PDFs are never recorded', () => {
+test('sensitive tools are never recorded', () => {
   for (const id of ['encrypt', 'unlock', 'unlock-restrictions', 'redact', 'auto-redact', 'redaction-checker', 'privacy-scanner', 'scan-document', 'sign', 'p2p-share']) assert.ok(isSensitiveTool(id), id);
   assert.ok(!isSensitiveTool('merge') && !isSensitiveTool('fill-form'));
-  const enc = new TextEncoder().encode('%PDF-1.7 ... trailer << /Encrypt 12 0 R /Root 1 0 R >> %%EOF');
-  assert.ok(isEncryptedPdf(enc));
-  assert.ok(!isEncryptedPdf(new TextEncoder().encode('%PDF-1.7 trailer << /Root 1 0 R >> %%EOF')));
 });
 
 test('entry model: days left, safe stored names', () => {

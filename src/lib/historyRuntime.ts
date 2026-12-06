@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { historyMode, recent, type HistoryMode } from './prefs';
 import { toolById } from './registry';
-import { addRun, buildRun, FILE_CAP, isEncryptedPdf, isSensitiveTool, liveBlob, purgeExpired, without, type Run, type Store } from './history';
+import { addRun, buildRun, FILE_CAP, isSensitiveTool, liveBlob, purgeExpired, without, type Run, type Store } from './history';
 
 // ---------------------------------------------------------------- IndexedDB adapter
 
@@ -118,13 +118,10 @@ export function answerConsent(mode: Exclude<HistoryMode, 'ask'>) {
   if (mode === 'on' && b) void save(b);
 }
 
-/** A PDF with an /Encrypt entry is password-protected: never kept. Only its head and tail are read. */
+/** A password-protected PDF is never kept. Uses the same check as the tools; a file too large to keep is not stored, so not read. */
 async function protectedPdf(b: Blob, name: string) {
-  if (b.type !== 'application/pdf' && !/\.pdf$/i.test(name)) return false;
-  const [head, tail] = await Promise.all([b.slice(0, 8192).arrayBuffer(), b.slice(Math.max(0, b.size - 8192)).arrayBuffer()]);
-  const all = new Uint8Array(head.byteLength + tail.byteLength);
-  all.set(new Uint8Array(head)); all.set(new Uint8Array(tail), head.byteLength);
-  return isEncryptedPdf(all);
+  if ((b.type !== 'application/pdf' && !/\.pdf$/i.test(name)) || b.size > FILE_CAP) return false;
+  try { return await (await import('./ops')).isEncrypted(new Uint8Array(await b.arrayBuffer())); } catch { return false; }
 }
 
 /** About 96 px wide JPEG of a PDF's first page or of an image; nothing for other types. */

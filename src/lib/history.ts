@@ -31,12 +31,6 @@ export const blobKey = (side: 'in' | 'out', i: number) => `${side}${i}`;
 const SENSITIVE = new Set(['encrypt', 'unlock', 'unlock-restrictions', 'redact', 'auto-redact', 'redaction-checker', 'privacy-scanner', 'scan-document', 'sign', 'p2p-share']);
 export const isSensitiveTool = (id: string) => SENSITIVE.has(id);
 
-/** A PDF that carries an /Encrypt entry in its trailer (at the end, or near the start when linearized). */
-export function isEncryptedPdf(bytes: Uint8Array) {
-  const latin = (a: Uint8Array) => new TextDecoder('latin1').decode(a);
-  return latin(bytes.subarray(Math.max(0, bytes.length - 8192))).includes('/Encrypt') || latin(bytes.subarray(0, 8192)).includes('/Encrypt');
-}
-
 /** A file name that cannot escape a folder or carry control characters, for stored names shown or downloaded. */
 export const safeName = (name: string) => (name.replace(/[\\/\u0000-\u001f\u007f:*?"<>|]/g, '_').replace(/^\.+/, '').trim().slice(0, 120)) || 'file';
 
