@@ -6,7 +6,7 @@ import { ScanLamp } from '../components/ScanLamp';
 import { BeforeAfter, useFilterPages } from '../components/Filters';
 import { ORIGINAL, type Img } from '../lib/filters';
 import { shadowClean, shadowCleanDetailed } from '../lib/shadowClean';
-import { hiddenItems, paintHidden } from '../lib/hiddenText';
+import { hiddenItems, imgOf, MAX_HELD, paintHidden, pngOf, TOO_MANY_HELD } from '../lib/hiddenText';
 import { HiddenTextReview, type ReviewPage } from '../components/HiddenTextReview';
 import { safe } from '../lib/exportFormats';
 import { baseName, download, formatBytes, pixels, toCanvas } from '../lib/pdf';
@@ -39,7 +39,7 @@ export function ShadowClean() {
     try {
       const out = await PDFDocument.create(), zip = new JSZip(), stem = `${safe(baseName(files[0].name))}-clean`, mime = as === 'png' ? 'image/png' : 'image/jpeg';
       // clean every page and keep it as a picture; a page whose finger covered text is held back for the hidden-text step at the end
-      const shots: Blob[] = [], held: { i: number; img: Img; items: ReturnType<typeof hiddenItems> }[] = [], forReview: ReviewPage[] = [];
+      const shots: Blob[] = [], held: { i: number; png: Blob; items: ReturnType<typeof hiddenItems> }[] = [], forReview: ReviewPage[] = [];
       const encode = (img: Img) => { const c = toCanvas(img); return new Promise<Blob>((r) => c.toBlob((b) => { c.width = c.height = 0; r(b!); }, mime, QUALITY)); };
       for (let i = 0; i < pages.length; i++) {
         setStatus(`Cleaning page ${i + 1} of ${pages.length}`);
@@ -48,13 +48,15 @@ export function ShadowClean() {
         canvas.width = canvas.height = 0;
         const items = hiddenItems(regions);
         if (!items.length) { shots[i] = await encode(img); continue; }
-        held.push({ i, img, items }); forReview.push({ label: `Page ${i + 1} of ${pages.length}`, img, items, hands: regions.map((r) => r.box), shadow });
+        if (held.length >= MAX_HELD) throw new Error(TOO_MANY_HELD);
+        const png = await pngOf(img);
+        held.push({ i, png, items }); forReview.push({ label: `Page ${i + 1} of ${pages.length}`, png, items, hands: regions.map((r) => r.box), shadow });
       }
       if (held.length) {
         setStatus(undefined);
         const texts = await new Promise<string[][]>((resolve) => setReview({ pages: forReview, resolve }));
         setReview(undefined);
-        for (const [k, h] of held.entries()) shots[h.i] = await encode(paintHidden(h.img, h.items.map((it, j) => ({ box: it.box, text: texts[k][j] }))));
+        for (const [k, h] of held.entries()) shots[h.i] = await encode(paintHidden(await imgOf(h.png), h.items.map((it, j) => ({ box: it.box, text: texts[k][j] }))));
       }
       if (as === 'pdf') for (const [i, blob] of shots.entries()) out.addPage([pages[i].w, pages[i].h]).drawImage(await out.embedJpg(new Uint8Array(await blob.arrayBuffer())), { x: 0, y: 0, width: pages[i].w, height: pages[i].h });
       else for (const [i, blob] of shots.entries()) zip.file(`${stem}-p${String(i + 1).padStart(3, '0')}.${as}`, blob);

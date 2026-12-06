@@ -4,14 +4,14 @@ import { Button, Field, inputCls, Switch } from './ui';
 import { ScanLamp } from './ScanLamp';
 import { toCanvas } from '../lib/pdf';
 import { findEngine, suggest, type Engine } from '../lib/hiddenSuggest';
-import type { HiddenItem } from '../lib/hiddenText';
+import { imgOf, type HiddenItem } from '../lib/hiddenText';
 import type { Box } from '../lib/shadowClean';
 import type { Img } from '../lib/filters';
 
 export interface ReviewPage {
   label: string;
-  /** The cleaned page, without any typed text. */
-  img: Img;
+  /** The cleaned page, without any typed text, as a lossless PNG (decoded only while it is on screen). */
+  png: Blob;
   items: HiddenItem[];
   /** Every removed hand region (with or without text), for "Show changes". */
   hands: Box[];
@@ -34,13 +34,21 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
   const [notes, setNotes] = useState<Record<string, string>>({});
   const fields = useRef<Record<string, HTMLInputElement | null>>({});
   const page = pages[at];
+  const [img, setImg] = useState<Img>();
 
   useEffect(() => { void findEngine().then(setEngine); }, []);
+  useEffect(() => {
+    let live = true;
+    setImg(undefined);
+    void imgOf(page.png).then((i) => { if (live) setImg(i); });
+    return () => { live = false; };
+  }, [page]);
   const view = useMemo(() => {
-    const c = toCanvas(page.img), url = c.toDataURL('image/jpeg', 0.85);
+    if (!img) return undefined;
+    const c = toCanvas(img), url = c.toDataURL('image/jpeg', 0.85);
     // crop of each gap with some of the text around it
     const crops = page.items.map(({ box: b }) => {
-      const x = Math.max(0, b.x - Math.max(60, b.w * 0.4)), y = Math.max(0, b.y - b.h * 1.3), w = Math.min(page.img.width, b.x + b.w + Math.max(60, b.w * 0.4)) - x, h = Math.min(page.img.height, b.y + b.h * 2.3) - y;
+      const x = Math.max(0, b.x - Math.max(60, b.w * 0.4)), y = Math.max(0, b.y - b.h * 1.3), w = Math.min(img.width, b.x + b.w + Math.max(60, b.w * 0.4)) - x, h = Math.min(img.height, b.y + b.h * 2.3) - y;
       const o = document.createElement('canvas'), k = Math.min(1, 480 / w);
       o.width = Math.max(1, Math.round(w * k)); o.height = Math.max(1, Math.round(h * k));
       o.getContext('2d')!.drawImage(c, x, y, w, h, 0, 0, o.width, o.height);
@@ -50,20 +58,21 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
     });
     c.width = c.height = 0;
     return { url, crops };
-  }, [page]);
+  }, [page, img]);
 
   const set = (i: number, v: string) => setTexts((all) => all.map((row, p) => (p === at ? row.map((t, k) => (k === i ? v : t)) : row)));
   const guess = async (i: number) => {
     const key = `${at}:${i}`;
     setNotes((n) => ({ ...n, [key]: '' }));
     try {
-      const s = await suggest(page.img, page.items[i], engine!.engine!, (step) => setWorking({ key, step }));
+      const s = await suggest(img!, page.items[i], engine!.engine!, (step) => setWorking({ key, step }));
       if (s) { set(i, s); setNotes((n) => ({ ...n, [key]: 'A guess from the sentence: check it before you save.' })); } else setNotes((n) => ({ ...n, [key]: 'No likely words came to mind. Type them if you know them.' }));
     } catch (e) { setNotes((n) => ({ ...n, [key]: (e as Error).message })); }
     finally { setWorking(undefined); }
   };
   const total = pages.reduce((n, p) => n + p.items.length, 0), typed = texts.flat().filter((t) => t.trim()).length;
 
+  if (!img || !view) return <ScanLamp status="Opening the page" />;
   return (
     <div className="space-y-5">
       <div>
@@ -75,11 +84,11 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
           <div className="relative overflow-hidden rounded-2xl border border-line bg-surface-2 p-3">
             <div className="relative mx-auto w-fit max-w-full">
               <img src={view.url} alt={`${page.label}, cleaned`} className="block max-h-[72vh] max-w-full rounded shadow-lg" draggable={false} />
-              {changes && page.shadow && <i aria-hidden className="pointer-events-none absolute rounded border-2 border-dashed border-muted" style={place(page.shadow, page.img)} />}
-              {changes && page.hands.map((b, i) => <i key={`h${i}`} aria-hidden className="pointer-events-none absolute rounded border-2 border-dashed border-fg bg-fg/10" style={place(b, page.img)} />)}
+              {changes && page.shadow && <i aria-hidden className="pointer-events-none absolute rounded border-2 border-dashed border-muted" style={place(page.shadow, img)} />}
+              {changes && page.hands.map((b, i) => <i key={`h${i}`} aria-hidden className="pointer-events-none absolute rounded border-2 border-dashed border-fg bg-fg/10" style={place(b, img)} />)}
               {page.items.map((it, i) => (
                 <button key={it.id} type="button" aria-label={`Hidden text ${i + 1}: go to its field`} onClick={() => fields.current[`${at}:${i}`]?.focus()}
-                  className="absolute rounded border-2 border-warning bg-warning/15 transition-colors duration-150 active:bg-warning/30 pointer-coarse:min-h-11 pointer-coarse:min-w-11" style={place(it.box, page.img)}>
+                  className="absolute rounded border-2 border-warning bg-warning/15 transition-colors duration-150 active:bg-warning/30 pointer-coarse:min-h-11 pointer-coarse:min-w-11" style={place(it.box, img)}>
                   <span className="absolute -top-2.5 -left-2.5 grid size-5 place-items-center rounded-full bg-warning font-mono text-[11px] font-medium text-bg">{i + 1}</span>
                 </button>
               ))}

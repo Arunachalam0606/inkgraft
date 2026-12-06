@@ -9,7 +9,7 @@ import { download, formatBytes, pixels, toCanvas } from '../lib/pdf';
 import { warp, type Pt } from '../lib/warp';
 import { detectPage } from '../lib/edges';
 import { shadowClean, shadowCleanDetailed } from '../lib/shadowClean';
-import { hiddenItems, paintHidden } from '../lib/hiddenText';
+import { hiddenItems, imgOf, MAX_HELD, paintHidden, pngOf, TOO_MANY_HELD } from '../lib/hiddenText';
 import { HiddenTextReview, type ReviewPage } from '../components/HiddenTextReview';
 import { ORIGINAL, applyFilter, isBinary, type FilterSet, type Img } from '../lib/filters';
 
@@ -118,19 +118,21 @@ export function Scanner() {
   const save = async () => {
     setBusy(true);
     try {
-      const doc = await PDFDocument.create(), blobs: Blob[] = [], held: { i: number; img: Img; items: ReturnType<typeof hiddenItems> }[] = [], forReview: ReviewPage[] = [];
+      const doc = await PDFDocument.create(), blobs: Blob[] = [], held: { i: number; png: Blob; items: ReturnType<typeof hiddenItems> }[] = [], forReview: ReviewPage[] = [];
       const encode = (s: Shot, img: Img) => { const c = finish(s, img); return new Promise<Blob>((r) => c.toBlob((b) => { c.width = c.height = 0; r(b!); }, 'image/jpeg', isBinary(s.filter) ? 0.75 : 0.82)); };
       for (const [i, s] of shots.entries()) {
         const raw = straighten(s, 1240, 1754);
         const { img, regions, shadow } = clean ? shadowCleanDetailed(raw, { amount }) : { img: raw, regions: [], shadow: undefined }, items = hiddenItems(regions);
         // a page whose finger covered text waits for the hidden-text step; the others are encoded now to keep memory low
         if (!items.length) { blobs[i] = await encode(s, img); continue; }
-        held.push({ i, img, items }); forReview.push({ label: `Page ${i + 1} of ${shots.length}`, img, items, hands: regions.map((r) => r.box), shadow });
+        if (held.length >= MAX_HELD) throw new Error(TOO_MANY_HELD);
+        const png = await pngOf(img);
+        held.push({ i, png, items }); forReview.push({ label: `Page ${i + 1} of ${shots.length}`, png, items, hands: regions.map((r) => r.box), shadow });
       }
       if (held.length) {
         const texts = await new Promise<string[][]>((resolve) => setReview({ pages: forReview, resolve }));
         setReview(undefined);
-        for (const [k, h] of held.entries()) blobs[h.i] = await encode(shots[h.i], paintHidden(h.img, h.items.map((it, j) => ({ box: it.box, text: texts[k][j] }))));
+        for (const [k, h] of held.entries()) blobs[h.i] = await encode(shots[h.i], paintHidden(await imgOf(h.png), h.items.map((it, j) => ({ box: it.box, text: texts[k][j] }))));
       }
       for (const blob of blobs) {
         const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()));

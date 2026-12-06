@@ -54,6 +54,25 @@ export function cleanSuggestion(out: string, chars: number): string {
   return t.slice(0, Math.floor(chars * 1.6)).replace(/\s+\S*$/, '');
 }
 
+/** Pages waiting for review are kept as PNG, not as raw pixels (a 300 DPI page is ~35 MB of RGBA). */
+export const MAX_HELD = 20;
+export const TOO_MANY_HELD = `More than ${MAX_HELD} pages have text under a finger. Clean fewer pages at a time, or retake the photos without the hand over the page.`;
+export const pngOf = (img: Img) => new Promise<Blob>((resolve, reject) => {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+  c.toBlob((b) => { c.width = c.height = 0; if (b) resolve(b); else reject(new Error('Could not hold the page for review.')); }, 'image/png');
+});
+export async function imgOf(png: Blob): Promise<Img> {
+  const bmp = await createImageBitmap(png), c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(bmp, 0, 0); bmp.close();
+  const out = g.getImageData(0, 0, c.width, c.height);
+  c.width = c.height = 0;
+  return { data: out.data, width: out.width, height: out.height };
+}
+
 const FONT = 'Helvetica, Arial, "Liberation Sans", sans-serif';
 /** Draws each typed line into its box on a copy of the page, in the neighbours' ink colour; a line wider than the gap is condensed (down to 70%), never spread into the next line. */
 export function paintHidden(img: Img, entries: { box: Box; text: string }[]): Img {
