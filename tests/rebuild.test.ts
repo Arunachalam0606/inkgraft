@@ -141,6 +141,16 @@ test('planPage drops a line of unreadable edge junk entirely, with no patch', ()
   assert.ok(p.patches.every((b) => b.y < 120), 'the junk line leaves no patch');
 });
 
+test('planPage: a page of many long lines is a drawing; a page of typed words is not', () => {
+  const w = 800, h = 600, rgba = new Uint8ClampedArray(w * h * 4).fill(255);
+  const lines = Array.from({ length: 16 }, (_, i) => [{ x: 40, y: 30 + i * 32, w: 720, h: 2 }, { x: 40 + i * 45, y: 30, w: 2, h: 540 }]).flat();
+  const art = planPage([{ words: [word('A', 90, 300, 100, 14, 20)], baseline: { x0: 0, y0: 118, x1: 800, y1: 118 }, rowHeight: 20 }], mask(w, h, ...lines), rgba, w, h, () => true, unit);
+  assert.equal(art.drawing, true);
+  const ink = [{ x: 10, y: 10, w: 60, h: 20 }, { x: 80, y: 10, w: 60, h: 20 }];
+  const text = planPage([{ words: [word('hello', 99, 10, 10), word('there', 99, 80, 10)], baseline: { x0: 0, y0: 28, x1: 800, y1: 28 }, rowHeight: 20 }], mask(w, h, ...ink), rgba, w, h, () => true, unit);
+  assert.equal(text.drawing, false);
+});
+
 test('extendEdges fills the white wedges left by deskewing with the paper beside them', () => {
   const img = solid(80, 80, [230, 226, 215]);
   paint(img, { x: 0, y: 0, w: 6, h: 20 }, [255, 255, 255]);

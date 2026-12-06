@@ -171,7 +171,7 @@ async function typesetter(read: ReadPage[], extra: string) {
 }
 
 /** Pass 1: clean and read every page, plan it, and cut out the words a person should check. */
-export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: boolean; keepUnsure?: boolean; onStatus?: (s: string) => void } = {}): Promise<Scan> {
+export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: boolean; keepUnsure?: boolean; retype?: boolean; onStatus?: (s: string) => void } = {}): Promise<Scan> {
   const status = o.onStatus ?? (() => undefined);
   status('Loading the text engine');
   const worker = await ocrWorker(undefined, langs);
@@ -220,8 +220,10 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
     marks.width = marks.height = 0;
     const plan = planPage(src.lines, mask, img.data, img.width, img.height, set.hasGlyphs, set.unitWidth(src.family), inkMask(luma, img.width, img.height, 205), o.keepUnsure,
       Uint8Array.from(binarize({ data: luma, width: img.width, height: img.height }, 25).data, (v) => (v ? 0 : 1)));
+    if (o.retype) plan.drawing = false;
     scan.pages.push({ ...src, plan: { ...plan, fills: src.fills, w: img.width, h: img.height } });
-    for (const w of plan.words.filter((x) => x.unsure)) {
+    // a page kept as a picture types nothing, so there is nothing to check
+    for (const w of plan.drawing ? [] : plan.words.filter((x) => x.unsure)) {
       const pad = Math.round(w.size * 0.5), c = document.createElement('canvas');
       c.width = w.box.w + 2 * pad; c.height = w.box.h + 2 * pad;
       c.getContext('2d')!.drawImage(canvas, w.box.x - pad, w.box.y - pad, c.width, c.height, 0, 0, c.width, c.height);
@@ -246,6 +248,16 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     const plan: CleanPlan = { ...src.plan, words, patches };
     plans.push(plan);
     const page = doc.addPage([src.w, src.h]), k = src.w / plan.w;
+    if (plan.drawing) {
+      // line art with labels: the whitened page as one picture, its words as invisible text so it still searches and selects
+      const jpg = await doc.embedJpg(new Uint8Array(await (await toBlob(canvas, 'image/jpeg', 0.9)).arrayBuffer()));
+      page.drawImage(jpg, { x: 0, y: 0, width: src.w, height: src.h });
+      page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible));
+      for (const w of words) type(page, split(w.text, src.family, false), w.box.x * k, src.h - w.baseY * k, (w.size / ROW_TO_SIZE) * k, w.color);
+      page.pushOperators(popGraphicsState());
+      canvas.width = canvas.height = 0;
+      continue;
+    }
     for (const f of src.fills) page.drawRectangle({ x: f.x * k, y: src.h - (f.y + f.h) * k, width: f.w * k, height: f.h * k, color: color(f.color) });
 
     const crop = async (from: HTMLCanvasElement, b: Box, filter = 'none', dy = 0) => {
@@ -305,5 +317,5 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     });
   }
   const sum = (f: (p: CleanPlan) => number) => plans.reduce((n, p) => n + f(p), 0);
-  return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => p.patches.length), figures: sum((p) => p.figures.length) } };
+  return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => (p.drawing ? 0 : p.patches.length)), figures: sum((p) => (p.drawing ? 0 : p.figures.length)) } };
 }

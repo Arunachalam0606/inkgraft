@@ -27,6 +27,7 @@ export function CleanScan() {
   const [status, setStatus] = useState<string>();
   const [done, setDone] = useState<string>();
   const [keepUnsure, setKeepUnsure] = useState(false);
+  const [retype, setRetype] = useState(false);
   const [scan, setScan] = useState<Scan>();
   const [edits, setEdits] = useState<Edits>(new Map());
   const [jump, setJump] = useState<ReviewWord>();
@@ -85,7 +86,7 @@ export function CleanScan() {
   const run = () => busy(async () => {
     clear();
     // photos are always flattened; a page inside a PDF only when its sheet clearly sits inside a background (detectSheet)
-    const read = await readScan(pages, tesseractCodes(langs), { photo: files.every((f) => f.type.startsWith('image/')), keepUnsure, onStatus: setStatus });
+    const read = await readScan(pages, tesseractCodes(langs), { photo: files.every((f) => f.type.startsWith('image/')), keepUnsure, retype, onStatus: setStatus });
     setScan(read);
     await write(read, !read.review.length);
   });
@@ -125,6 +126,8 @@ export function CleanScan() {
                 {manifest && <p className="font-mono text-[11.5px] text-faint">Language data: {formatBytes(ocrBytes(manifest, langs))}, from this site</p>}
               </Group>
               <Switch checked={keepUnsure} disabled={!!status} onChange={(v) => { setKeepUnsure(v); clear(); }}>Keep unsure words as pictures</Switch>
+              <Switch checked={retype} disabled={!!status} onChange={(v) => { setRetype(v); clear(); }}>Retype drawings too</Switch>
+              {out?.plans[cur]?.drawing && <p className="text-[12.5px] leading-snug text-muted">This page looks like a drawing, so it was kept as a cleaned picture. Its words are searchable but not editable. Turn on “Retype drawings too” to type it anyway.</p>}
               {review.length > 0 && (
                 <Group label={`Words to check (${review.filter((w) => !editOf(w).confirmed && !dustOf(w)).length} of ${review.length} left)`}>
                   <ul className="space-y-3 md:max-h-[34vh] md:overflow-y-auto md:overscroll-contain md:pr-1">

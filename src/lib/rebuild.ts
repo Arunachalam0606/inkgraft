@@ -14,7 +14,7 @@ export interface Rule { x0: number; y0: number; x1: number; y1: number; t: numbe
 export interface PlacedWord { id: number; line: number; at: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[]; speck?: boolean }
 /** Original pixels kept on the page; `dy` moves the crop with the typed line it sits on (the layout may shift that line). */
 export type Patch = Box & { line?: number; dy?: number };
-export interface PagePlan { words: PlacedWord[]; patches: Patch[]; rules: Rule[]; figures: Box[]; boxes: (Box & { t: number; color?: Rgb })[]; layout: ScanLayout }
+export interface PagePlan { words: PlacedWord[]; patches: Patch[]; rules: Rule[]; figures: Box[]; drawing?: boolean; boxes: (Box & { t: number; color?: Rgb })[]; layout: ScanLayout }
 
 export const MIN_CONF = 85;
 export const MIN_CONF_DIGITS = 93; // a wrong digit or amount is worse than a patch of original pixels
@@ -321,11 +321,7 @@ export function findRules(mask: Uint8Array, w: number, h: number, text: Box[], d
   return [...solid, ...scanRules(rest, w, h, [], true)];
 }
 
-/**
- * Rules that make a table (three or more lines each way, found by clustering on y and x) become one straight grid across
- * the table's full extent; the slanted, split and dashed pieces inside it are dropped. Anything else is left alone.
- */
-export function snapGrid(rules: Rule[], w: number, h: number): Rule[] {
+function gridLines(rules: Rule[], w: number, h: number) {
   const tol = Math.max(2, Math.round(Math.min(w, h) * 0.01)), longest = (r: Rule) => Math.max(r.x1 - r.x0, r.y1 - r.y0);
   const cluster = (list: Rule[], at: (r: Rule) => number, side: number) => {
     const groups: Rule[][] = [];
@@ -336,7 +332,18 @@ export function snapGrid(rules: Rule[], w: number, h: number): Rule[] {
     // a line of the table spans a good part of the page; a short underline or tick does not
     return groups.filter((g) => g.reduce((n, r) => n + longest(r), 0) >= side * 0.1);
   };
-  const across = cluster(rules.filter((r) => r.y0 === r.y1), (r) => r.y0, w), down = cluster(rules.filter((r) => r.x0 === r.x1), (r) => r.x0, h);
+  return { tol, longest, across: cluster(rules.filter((r) => r.y0 === r.y1), (r) => r.y0, w), down: cluster(rules.filter((r) => r.x0 === r.x1), (r) => r.x0, h) };
+}
+
+/** A drawing has dozens of long strokes each way; a ruled table has many rows but few columns, or a dozen lines each way at most. */
+export const isDrawingGrid = (rules: Rule[], w: number, h: number) => { const { across, down } = gridLines(rules, w, h); return across.length > 12 && down.length > 12; };
+
+/**
+ * Rules that make a table (three or more lines each way, found by clustering on y and x) become one straight grid across
+ * the table's full extent; the slanted, split and dashed pieces inside it are dropped. Anything else is left alone.
+ */
+export function snapGrid(rules: Rule[], w: number, h: number): Rule[] {
+  const { tol, longest, across, down } = gridLines(rules, w, h);
   // a drawing has dozens of long strokes each way; a table has a dozen lines at most, so snapping would invent rules
   if (across.length < 3 || down.length < 3 || across.length > 12 || down.length > 12) return rules;
   const med = (g: Rule[], at: (r: Rule) => number) => at([...g].sort((a, b) => at(a) - at(b))[g.length >> 1]);
@@ -545,8 +552,27 @@ export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[] }, edit
   return { words, patches, dust };
 }
 
+/** A page of line art and labels, not of text: retyping its labels gives ghosts and stray words, so it is kept as a cleaned picture. */
+function looksLikeDrawing(plan: PagePlan, mask: Uint8Array, sheet: Uint8Array, w: number, h: number, read: number, grid: boolean) {
+  if (grid) return true;
+  if (plan.rules.length > 40) return false; // a long ruled table or form: its few words are still text
+  const gw = Math.floor(w / CELL);
+  // ruled lines are the page's structure, not a drawing: they do not count as ink outside the words
+  mask = mask.slice();
+  for (const r of plan.rules) { const b = grow(ruleBox(r), r.t / 2 + 2, w, h); for (let y = b.y; y < b.y + b.h; y++) mask.fill(0, y * w + b.x, y * w + b.x + b.w); }
+  let ink = 0, inWords = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x] && sheet[Math.min(gw - 1, (x / CELL) | 0) + ((y / CELL) | 0) * gw]) ink++;
+  for (const { box, unsure } of plan.words) {
+    if (unsure) continue;
+    for (let y = Math.max(0, box.y - 2); y < Math.min(h, box.y + box.h + 2); y++) for (let x = Math.max(0, box.x - 2); x < Math.min(w, box.x + box.w + 2); x++) inWords += mask[y * w + x];
+  }
+  const doubtful = plan.patches.length + plan.words.filter((o) => o.unsure).length;
+  return (ink > 0 && inWords < 0.5 * ink) || (read > 0 && read < 80 && doubtful / read > 0.35);
+}
+
 export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, hasGlyphs: (text: string) => boolean, unitWidth: (text: string, bold?: boolean) => number, faint = mask, keepUnsure = false, ruleMask = mask): PagePlan {
   const plan: PagePlan = { words: [], patches: [], rules: [], figures: [], boxes: [], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
+  let read = 0; // words that count toward the page
   const typedLines: OcrLinePx[] = [], bases: number[] = []; // bases: OCR baseline of each typed line
   const text: Box[] = [], typedRules: Rule[] = [];
   const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
@@ -564,6 +590,7 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     const words = line.words.filter((o) => !ruled.includes(o) && o.text.trim() && onSheet(o.box) && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
       .map((o) => ({ ...o, box: grow(o.box, 0, w, h) }));
     if (!words.length) continue;
+    read += words.length;
     const medianH = median(words.map((o) => o.box.h)), firstPatch = plan.patches.length;
     const shaky = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH));
     // pictures either way: no letters in our fonts, far taller than the line, or nothing readable (handwriting, stamps,
@@ -615,6 +642,7 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   for (const b of dashed.covered) for (let y = b.y; y < b.y + b.h; y++) left.fill(0, y * w + b.x, y * w + b.x + b.w);
   plan.figures = findFigures(left, w, h, text, plan.rules).filter((b) => onSheet(b) && onPaper(sheet, w, h, grow(b, 2 * CELL, w, h)) >= 0.9); // not the strip along the sheet's edge
   plan.patches = plan.patches.filter(onSheet);
+  plan.drawing = looksLikeDrawing(plan, mask, sheet, w, h, read, isDrawingGrid(found.concat(dashed.rules), w, h));
   Object.assign(plan, joinBoxes(plan.rules));
   return plan;
 }
