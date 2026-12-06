@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -221,4 +221,30 @@ test('smoothBold: a one-word line may be bold on its own', () => {
   const a = [rate('Invoice', 1.4), rate('x', 1), rate('y', 1), rate('z', 1)];
   smoothBold(a, [line(a[0].word), line(...a.slice(1).map((r) => r.word))]);
   assert.equal(a[0].word.bold, true);
+});
+
+const rule = (x0: number, y0: number, x1: number, y1: number, dash?: [number, number]) => ({ x0, y0, x1, y1, t: 2, ...(dash && { dash }) });
+
+test('snapGrid turns slanted, split and dashed table lines into a straight grid', () => {
+  const rules = [
+    rule(100, 200, 300, 200), rule(310, 203, 500, 203), // one row line, split and slanted
+    rule(100, 400, 500, 400, [6, 4]), rule(100, 401, 200, 401),
+    rule(100, 600, 500, 600),
+    rule(100, 200, 100, 600), rule(300, 200, 300, 350), rule(302, 360, 302, 600), rule(500, 200, 500, 600),
+    rule(200, 450, 260, 450, [3, 3]), // dashed fragment inside the table
+  ];
+  const out = snapGrid(rules, 700, 800);
+  assert.equal(out.filter((r) => r.dash).length, 0);
+  const across = out.filter((r) => r.y0 === r.y1), down = out.filter((r) => r.x0 === r.x1);
+  assert.equal(across.length, 3);
+  assert.equal(down.length, 3);
+  for (const r of across) assert.deepEqual([r.x0, r.x1], [100, 500]);
+  for (const r of down) assert.deepEqual([r.y0, r.y1], [200, 600]);
+});
+
+test('snapGrid leaves a lone underline and a table with too few lines alone', () => {
+  const under = [rule(100, 300, 400, 300)];
+  assert.deepEqual(snapGrid(under, 700, 800), under);
+  const few = [rule(100, 200, 500, 200), rule(100, 400, 500, 400), rule(100, 200, 100, 400), rule(500, 200, 500, 400), rule(200, 300, 260, 300, [3, 3])];
+  assert.deepEqual(snapGrid(few, 700, 800), few);
 });

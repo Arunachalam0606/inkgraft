@@ -312,6 +312,36 @@ export function findRules(mask: Uint8Array, w: number, h: number, text: Box[], d
   return [...solid, ...scanRules(rest, w, h, [], true)];
 }
 
+/**
+ * Rules that make a table (three or more lines each way, found by clustering on y and x) become one straight grid across
+ * the table's full extent; the slanted, split and dashed pieces inside it are dropped. Anything else is left alone.
+ */
+export function snapGrid(rules: Rule[], w: number, h: number): Rule[] {
+  const tol = Math.max(2, Math.round(Math.min(w, h) * 0.01)), longest = (r: Rule) => Math.max(r.x1 - r.x0, r.y1 - r.y0);
+  const cluster = (list: Rule[], at: (r: Rule) => number, side: number) => {
+    const groups: Rule[][] = [];
+    for (const r of [...list].sort((a, b) => at(a) - at(b))) {
+      const g = groups[groups.length - 1];
+      if (g && at(r) - at(g[g.length - 1]) <= tol) g.push(r); else groups.push([r]);
+    }
+    // a line of the table spans a good part of the page; a short underline or tick does not
+    return groups.filter((g) => g.reduce((n, r) => n + longest(r), 0) >= side * 0.1);
+  };
+  const across = cluster(rules.filter((r) => r.y0 === r.y1), (r) => r.y0, w), down = cluster(rules.filter((r) => r.x0 === r.x1), (r) => r.x0, h);
+  if (across.length < 3 || down.length < 3) return rules;
+  const med = (g: Rule[], at: (r: Rule) => number) => at([...g].sort((a, b) => at(a) - at(b))[g.length >> 1]);
+  const ys = across.map((g) => med(g, (r) => r.y0)), xs = down.map((g) => med(g, (r) => r.x0));
+  const area = { x0: Math.min(...across.flat().map((r) => r.x0)), x1: Math.max(...across.flat().map((r) => r.x1)), y0: Math.min(...down.flat().map((r) => r.y0)), y1: Math.max(...down.flat().map((r) => r.y1)) };
+  const made = new Set([...across.flat(), ...down.flat()]);
+  const keep = rules.filter((r) => !made.has(r) && !((r.dash || longest(r) < Math.min(w, h) * 0.1) && (r.x0 === r.x1 || r.y0 === r.y1) && r.x0 >= area.x0 - tol && r.x1 <= area.x1 + tol && r.y0 >= area.y0 - tol && r.y1 <= area.y1 + tol));
+  const t = (g: Rule[]) => Math.max(1, ...g.filter((r) => !r.dash).map((r) => r.t));
+  return [
+    ...keep,
+    ...across.map((g, i): Rule => ({ x0: area.x0, y0: ys[i], x1: area.x1, y1: ys[i], t: t(g) })),
+    ...down.map((g, i): Rule => ({ x0: xs[i], y0: area.y0, x1: xs[i], y1: area.y1, t: t(g) })),
+  ];
+}
+
 const ruleBox = (r: Rule): Box => ({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 });
 
 function scanRules(mask: Uint8Array, w: number, h: number, text: Box[], dashed: boolean): Rule[] {
@@ -475,7 +505,7 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   }
   plan.layout = layoutPage(typedLines, { pageW: w, para: typedLines.map((l) => l.para!) });
   const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
-  plan.rules = findRules(ruleMask, w, h, text).filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })).map((r) => ({ ...r, color: inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h)) }));
+  plan.rules = snapGrid(findRules(ruleMask, w, h, text).filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })), w, h).map((r) => ({ ...r, color: inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h)) }));
   // fainter marks still belong on the page
   plan.figures = findFigures(faint, w, h, text, plan.rules).filter(onSheet);
   plan.patches = plan.patches.filter(onSheet);
