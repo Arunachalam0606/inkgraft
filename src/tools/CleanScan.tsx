@@ -17,9 +17,9 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 
 const PREVIEW_DPI = 100;
 const ACCEPT = 'application/pdf,.pdf,image/jpeg,image/png,image/webp';
-const KIND: Record<ItemKind, string> = { word: 'Unsure word', dust: 'Looks like dust', dot: 'Small dot or mark', symbol: 'Mark the reader could not read', image: 'Picture, logo, stamp or signature', junk: 'Scanner-edge junk line', group: 'Small marks', rule: 'Dashed line, can be drawn straight', drawing: 'Drawing' };
+const KIND: Record<ItemKind, string> = { word: 'Unsure word', dust: 'Looks like dust', dot: 'Small dot or mark', symbol: 'Mark the reader could not read', image: 'Picture, logo, stamp or signature', junk: 'Scanner-edge junk line', edge: 'Marks off the sheet or at its edge', group: 'Small marks', rule: 'Dashed line, can be drawn straight', drawing: 'Drawing' };
 const CHOICE: Record<Choice, string> = { picture: 'Keep as picture', dust: 'It is dust, remove', text: 'Type it as text', rule: 'Use the straight line' };
-const dustLabel = (k: ItemKind) => (k === 'junk' ? 'It is junk, remove' : k === 'group' ? 'They are dust, remove all' : CHOICE.dust);
+const dustLabel = (k: ItemKind) => (k === 'junk' ? 'It is junk, remove' : k === 'group' ? 'They are dust, remove all' : k === 'edge' ? 'Remove the edge marks' : CHOICE.dust);
 
 export function CleanScan() {
   // a hand-off left over from an abandoned click must not open later
@@ -38,6 +38,7 @@ export function CleanScan() {
   const [scan, setScan] = useState<Scan>();
   const [edits, setEdits] = useState<Edits>(new Map());
   const [focus, setFocus] = useState<string>();
+  const [ask, setAsk] = useState(false);
   const [view, setView] = useState<'review' | 'compare'>('review');
   useEffect(() => { void loadOcrManifest().then(setManifest).catch(() => setManifest({})); }, []);
 
@@ -53,14 +54,16 @@ export function CleanScan() {
     setAfter(rendered.toDataURL('image/jpeg', 0.9));
   }, [rendered]);
 
-  const clear = () => { setScan(undefined); setOut(undefined); setDone(undefined); setEdits(new Map()); setFocus(undefined); };
+  const clear = () => { void out?.doc.loadingTask.destroy(); setAsk(false); setScan(undefined); setOut(undefined); setDone(undefined); setEdits(new Map()); setFocus(undefined); };
   const again = () => { reset(); clear(); };
 
   /** Write the PDF with the current corrections, show it, and optionally download it. */
-  const write = async (from: Scan, save: boolean) => {
-    const { bytes, plans, stats } = await writeScan(from, edits, setStatus);
+  const write = async (from: Scan, save: boolean, use: Edits = edits) => {
+    const { bytes, plans, stats } = await writeScan(from, use, setStatus);
     const name = `${baseName(files[0].name)}-clean.pdf`, file = new File([bytes as BlobPart], name, { type: 'application/pdf' });
+    const old = out?.doc;
     setOut({ doc: await openPdf(bytes.slice()), plans, file });
+    void old?.loadingTask.destroy(); // each preview opens a new document: free the last one
     if (!save) return file;
     const saved = await exportPdf(bytes, format, `${baseName(files[0].name)}-clean`);
     download(saved.data, saved.name, saved.type);
@@ -88,6 +91,8 @@ export function CleanScan() {
   };
   const focusCard = (id: string) => { setFocus(id); document.getElementById(`item-${id}`)?.scrollIntoView({ block: 'nearest' }); };
   const review = scan?.review ?? [];
+  const left = review.filter((w) => !edits.get(w.id)?.confirmed).length;
+  const confirmAll = (m: Edits) => new Map(review.map((w) => [w.id, { text: m.get(w.id)?.text ?? w.text, choice: itemChoice(w, m), confirmed: true }]));
   const src = scan?.pages[cur];
   const marks = useMemo(() => (src ? changeMarks(src.plan, applyEdits(src.plan, edits, cur, () => true)) : []), [src, edits, cur]);
 
@@ -130,7 +135,7 @@ export function CleanScan() {
                       const choice = itemChoice(w, edits);
                       return (
                         <li key={w.id} id={`item-${w.id}`} className={`space-y-2 rounded-[20px] bg-raised p-3 ${focus === w.id ? 'shadow-[inset_0_0_0_2px_var(--warning)]' : ''}`}>
-                          <p className="flex items-baseline justify-between gap-2 text-[13px] text-muted"><span>{n + 1} · {w.kind === 'group' ? w.text : KIND[w.kind]}</span>{w.suggest && <span className="text-warning">{w.suggest === 'rule' ? 'a straight line fits' : w.kind === 'junk' ? 'looks like junk' : 'looks like dust'}</span>}</p>
+                          <p className="flex items-baseline justify-between gap-2 text-[13px] text-muted"><span>{n + 1} · {w.kind === 'group' || w.kind === 'edge' ? w.text : KIND[w.kind]}</span>{w.suggest && <span className="text-warning">{w.suggest === 'rule' ? 'a straight line fits' : w.kind === 'junk' ? 'looks like junk' : 'looks like dust'}</span>}</p>
                           <img src={w.crop} alt={`Original of item ${n + 1}`} className="max-h-14 max-w-full rounded-[10px] bg-white" />
                           {choice === 'text' && <input className={inputCls} dir="auto" aria-label={`Reading of item ${n + 1}`} value={editOf(w).text} onChange={(e) => setEdit(w, { text: e.target.value, choice: 'text' })} />}
                           {choice === 'text' && w.alts.length > 0 && (
@@ -150,7 +155,7 @@ export function CleanScan() {
                   {(['dust', 'rule'] as const).filter((s) => review.some((w) => w.suggest === s)).map((s) => (
                     <Button key={s} variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits((m) => { const n = new Map(m); for (const w of review.filter((x) => x.suggest === s)) n.set(w.id, { text: w.text, ...n.get(w.id), choice: s, confirmed: false }); return n; }); }}>{s === 'dust' ? 'Ignore all dust' : 'Use all straight lines'}</Button>
                   ))}
-                  <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits((m) => new Map(review.map((w) => [w.id, { text: m.get(w.id)?.text ?? w.text, choice: itemChoice(w, m), confirmed: true }]))); }}>Confirm all</Button>
+                  <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits(confirmAll); }}>Confirm all</Button>
                   <Button variant="secondary" className="mt-3 w-full" disabled={!!status} onClick={() => busy(() => write(scan!, false))}>Update the preview</Button>
                 </Group>
               )}
@@ -160,12 +165,18 @@ export function CleanScan() {
                   <p className="text-[12.5px] leading-snug text-muted">Opens the result in Edit PDF, with your corrections. Typed words can be changed there. Anything still a picture, such as a signature or stamp, needs a Cover and new Text.</p>
                 </div>
               )}
-              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of are typed and listed for you to check; the PDF itself carries no marks. Handwriting, signatures, logos, stamps, symbols and small dots stay as original pixels unless you remove them in the approval list. Paper tone, shadows and tilt are removed; curved pages are not flattened. A word read with confidence can still be wrong, so check names, amounts and numbers against the original. Text inside pictures is not searchable. Emptying a word in the check list keeps its original picture; it does not remove it.</p>
+              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of stay as pictures of the original and are listed for you to check; they are typed only once you approve them. The PDF itself carries no marks. Handwriting, signatures, logos, stamps, symbols, small dots, junk lines, dashed lines and marks at the sheet edge stay as original pixels unless you remove them or choose the straight line in the approval list. Paper tone, shadows and tilt are removed; curved pages are not flattened. A word read with confidence can still be wrong, so check names, amounts and numbers against the original. Text inside pictures is not searchable. Emptying a word in the check list keeps its original picture; it does not remove it.</p>
+              {scan?.pages.some((p) => p.fixed.includes('cropped to the scanned image')) && <p className="text-[12.5px] leading-snug text-muted">A page was cropped to the scanned image placed on it; the rest of that page was blank.</p>}
               <ErrorNote error={error} />
             </div>
           }
           action={review.length
-            ? <><FormatPicker value={format} onChange={setFormat} /><Button busy={!!status} onClick={() => busy(() => write(scan!, true))} className="mt-3 w-full">Download</Button></>
+            ? <><FormatPicker value={format} onChange={setFormat} />
+              {ask && left > 0
+                ? <div className="mt-3 space-y-2"><p className="text-[12.5px] leading-snug text-muted">{left} item{left > 1 ? 's' : ''} unapproved. Unapproved items stay as pictures of the original; nothing unsure is typed.</p>
+                  <Button busy={!!status} onClick={() => { const all = confirmAll(edits); setEdits(all); setAsk(false); void busy(() => write(scan!, true, all)); }} className="w-full">Confirm all and download</Button>
+                  <Button variant="secondary" busy={!!status} onClick={() => { setAsk(false); void busy(() => write(scan!, true)); }} className="w-full">Download anyway</Button></div>
+                : <Button busy={!!status} onClick={() => (left > 0 ? setAsk(true) : busy(() => write(scan!, true)))} className="mt-3 w-full">{left > 0 ? `Download (${left} item${left > 1 ? 's' : ''} unapproved)` : 'Download'}</Button>}</>
             : <><FormatPicker value={format} onChange={setFormat} /><Button busy={!!status} onClick={run} disabled={!manifest} className="mt-3 w-full">Rebuild</Button></>}
         />
       </div>

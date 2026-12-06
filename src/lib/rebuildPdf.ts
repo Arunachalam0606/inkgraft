@@ -182,7 +182,7 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       const p = pages[i], rendered = await p.render(Math.min(DPI, (MAX_SIDE * 72) / Math.max(p.w, p.h)));
       let img: Img = pixels(rendered);
       rendered.width = rendered.height = 0;
-      const flat0 = flatten(img, !!o.photo), turned0 = deskew(flat0), fixed = [...(flat0 !== img ? ['cropped'] : []), ...(turned0 !== flat0 ? ['straightened'] : [])];
+      const flat0 = flatten(img, !!o.photo), turned0 = deskew(flat0), fixed = [...(p.cropped ? ['cropped to the scanned image'] : []), ...(flat0 !== img ? ['cropped'] : []), ...(turned0 !== flat0 ? ['straightened'] : [])];
       img = turned0;
       const input = toCanvas(img);
       // first only deskew (rotateAuto); the deskewed image comes back as imageColor
@@ -270,9 +270,9 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       c.width = c.height = 0;
       page.drawImage(jpg, { x: b.x * k, y: src.h - (b.y + b.h + dy) * k, width: b.w * k, height: b.h * k });
     };
-    if (figures.length) {
-      // words that will be typed are blanked out of the pictures, or they would show twice
-      const blank = document.createElement('canvas');
+    // words that will be typed, and dust, are blanked out of every picture, or they would show twice or come back
+    const blank = document.createElement('canvas'), blanked = figures.length > 0 || dust.length > 0;
+    if (blanked) {
       blank.width = plan.w; blank.height = plan.h;
       const x = blank.getContext('2d')!;
       x.drawImage(canvas, 0, 0);
@@ -284,9 +284,9 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
         x.fillRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
       }
       for (const f of figures) await crop(blank, f);
-      blank.width = blank.height = 0;
     }
-    for (const p of plan.patches) await crop(canvas, p, 'none', p.dy); // the page is already whitened against its own paper tone
+    for (const p of plan.patches) await crop(blanked ? blank : canvas, p, 'none', p.dy); // the page is already whitened against its own paper tone
+    blank.width = blank.height = 0;
     canvas.width = canvas.height = 0;
     for (const r of rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt, ...(r.dash && { dashArray: r.dash.map((v) => v * k) }) });
     for (const b of plan.boxes) page.drawRectangle({ x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k, borderWidth: b.t * k, borderColor: color(b.color!) });
