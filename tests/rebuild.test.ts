@@ -450,3 +450,42 @@ test('overlay marks never reach the output: they are computed from the plan with
   const writer = (await import('node:fs')).readFileSync(new URL('../src/lib/rebuildPdf.ts', import.meta.url), 'utf8');
   assert.ok(!/changeMarks|Mark\b/.test(writer), 'rebuildPdf.ts draws only the plan, never preview marks');
 });
+
+test('an unsure word is typed only once confirmed; unconfirmed it stays a picture', () => {
+  const { w, h, rgba } = page(600, 300), m = mask(w, h);
+  const p = planPage([row([word('tota1', 70, 100, 10, 50, 20), ...Array.from({ length: 90 }, (_, i) => word('Invoice', 96, 10 + (i % 10) * 20, 10, 15, 20))])], m, rgba, w, h, () => true, unit);
+  const it = pageItems(p, 0).find((i) => i.kind === 'word')!;
+  assert.equal(it.fallback, 'picture');
+  const none = def(p);
+  assert.ok(!none.words.some((x) => x.text === 'tota1'));
+  assert.equal(none.patches.length, 1);
+  const typed = applyEdits(p, new Map([[it.id, { text: 'total', confirmed: true, choice: 'text' as const }]]), 0, () => true);
+  assert.ok(typed.words.some((x) => x.text === 'total'));
+  assert.equal(applyEdits(p, new Map([[it.id, { text: 'total', confirmed: false, choice: 'text' as const }]]), 0, () => true).words.length, 90, 'a changed reading needs its confirmation');
+});
+
+test('words off the sheet are an edge-marks item, kept as a picture by default and removed only when chosen', () => {
+  const w = 800, h = 400, rgba = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let y = 0; y < h; y++) for (let x = 640; x < w; x++) rgba.fill(20, (y * w + x) * 4, (y * w + x) * 4 + 3); // desk on the right
+  const p = planPage([row([word('Invoice', 96, 10, 10, 80, 20), word('hidden', 96, 700, 10, 60, 20)])], mask(w, h), rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => x.text), ['Invoice']);
+  const it = pageItems(p, 0).find((i) => i.kind === 'edge')!;
+  assert.ok(it && it.text === '1 edge marks' && it.fallback === 'picture' && it.suggest === 'dust');
+  assert.equal(def(p).patches.length, 1);
+  const gone = applyEdits(p, new Map([[it.id, { text: '', confirmed: true, choice: 'dust' as const }]]), 0, () => true);
+  assert.equal(gone.patches.length, 0); assert.equal(gone.dust.length, 1);
+});
+
+test('findDashRows gives up on a halftone of thousands of specks', () => {
+  const w = 800, h = 800, specks: Box[] = [];
+  for (let y = 5; y < h - 5; y += 10) for (let x = 5; x < w - 5; x += 10) specks.push({ x, y, w: 3, h: 3 });
+  assert.ok(specks.length > 4000);
+  assert.deepEqual(findDashRows(mask(w, h, ...specks), w, h, [], []), { rules: [], covered: [] });
+});
+
+test('a page with more than 300 items is kept as a picture', () => {
+  const { w, h, rgba } = page(800, 1200), m = mask(w, h);
+  const lines = Array.from({ length: 320 }, (_, i) => row([word('abc', 70, 10 + (i % 8) * 90, 10 + ((i / 8) | 0) * 28, 60, 20)], 28 + ((i / 8) | 0) * 28));
+  const p = planPage([row(Array.from({ length: 120 }, (_, i) => word('okay', 99, 10 + (i % 10) * 70, 5, 60, 6)))].concat(lines), m, rgba, w, h, () => true, unit);
+  assert.equal(p.drawing, true);
+});
