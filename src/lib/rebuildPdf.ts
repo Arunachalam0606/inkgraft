@@ -7,7 +7,7 @@ import { detectPage } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
-import { binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, flagUnsure, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb } from './rebuild';
+import { binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb } from './rebuild';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
 import { warp, type Pt } from './warp.ts';
 import { woffToSfnt } from './woff.ts';
@@ -217,12 +217,11 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
   return scan;
 }
 
-/** Pass 2: draw the planned pages with the person's corrections. A word nobody confirmed is highlighted. */
+/** Pass 2: draw the planned pages with the person's corrections. Unsure words are typed like the rest; the page carries no marks. */
 export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: (s: string) => void = () => undefined) {
   const set = await typesetter(scan.pages, [...edits.values()].map((e) => e.text).join(' '));
   const { doc, split, type, color, hasGlyphs } = set;
   const plans: CleanPlan[] = [];
-  let unchecked = 0;
   for (let i = 0; i < scan.pages.length; i++) {
     onStatus(`Rebuilding page ${i + 1} of ${scan.pages.length}`);
     await new Promise((r) => setTimeout(r));
@@ -270,9 +269,8 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     for (const b of plan.boxes) page.drawRectangle({ x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k, borderWidth: b.t * k, borderColor: color(b.color!) });
     for (const w of words) {
       type(page, split(w.text, src.family, w.bold), w.box.x * k, src.h - w.baseY * k, w.size * k, w.box.w * k, w.color, { bold: w.bold });
-      if (!w.checked) { unchecked++; flagUnsure(doc, page, [w.box.x * k, src.h - (w.box.y + w.box.h) * k, (w.box.x + w.box.w) * k, src.h - w.box.y * k]); }
     }
   }
   const sum = (f: (p: CleanPlan) => number) => plans.reduce((n, p) => n + f(p), 0);
-  return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => p.patches.length), figures: sum((p) => p.figures.length), unchecked } };
+  return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => p.patches.length), figures: sum((p) => p.figures.length) } };
 }
