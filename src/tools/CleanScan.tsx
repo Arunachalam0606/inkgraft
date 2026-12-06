@@ -40,6 +40,7 @@ export function CleanScan() {
   const [focus, setFocus] = useState<string>();
   const [ask, setAsk] = useState(false);
   const [view, setView] = useState<'review' | 'compare'>('review');
+  useEffect(() => () => void out?.doc.loadingTask.destroy(), [out]); // free the document when it is replaced or the tool closes
   useEffect(() => { void loadOcrManifest().then(setManifest).catch(() => setManifest({})); }, []);
 
   useEffect(() => {
