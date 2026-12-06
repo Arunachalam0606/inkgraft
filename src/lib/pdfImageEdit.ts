@@ -4,7 +4,7 @@ import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream, type PDFConte
 
 import { latin1, fmtNum, parseContent, type ContentOp, type PdfValue } from './pdfContent.ts';
 import { streamBytes } from './pdfFonts.ts';
-import { apply, dropOrphans, invert, mul, readPageContent, replacePageContent, type Mat } from './pdfTextEdit.ts';
+import { apply, dropOrphans, invert, mul, reach, readPageContent, replacePageContent, type Mat } from './pdfTextEdit.ts';
 import type { Box } from './transform.ts';
 
 export interface Clip { path: Uint8Array; ctm: Mat; evenOdd: boolean }
@@ -215,33 +215,10 @@ export function rewritePageImages(doc: PDFDocument, a: PageImageAnalysis, edits:
   }
 
   const candidates = removeUnused(doc, a, deleted);
-  if (deleted.length) {
-    // the page's own thumbnail still shows the deleted picture
-    const node = doc.getPage(a.page - 1).node;
-    reach(doc.context, node.get(PDFName.of('Thumb')), candidates);
-    node.delete(PDFName.of('Thumb'));
-  }
   replacePageContent(doc, a.page - 1, concat(pieces), candidates);
   if (orphans) orphans.push(...candidates);
   else dropOrphans(doc, candidates);
   return replaced.size;
-}
-
-/** Collect every indirect object reachable from `start`, itself included. A stack: object chains can be very deep. */
-function reach(ctx: PDFContext, start: PDFObject | undefined, into: PDFRef[]) {
-  const stack = [start];
-  const seen = new Set<PDFObject>();
-  while (stack.length) {
-    const o = stack.pop();
-    if (!o || seen.has(o)) continue;
-    seen.add(o);
-    if (o instanceof PDFRef) {
-      into.push(o);
-      stack.push(ctx.lookup(o));
-    } else if (o instanceof PDFArray) for (const x of o.asArray()) stack.push(x);
-    else if (o instanceof PDFDict) for (const x of o.values()) stack.push(x);
-    else if (o instanceof PDFStream) stack.push(o.dict);
-  }
 }
 
 /** Names drawn by forms that have no /Resources of their own, and so look them up in the page's. */
@@ -272,11 +249,19 @@ function removeUnused(doc: PDFDocument, a: PageImageAnalysis, deleted: PageImage
   if (!names.size) return [];
   note(node.get(PDFName.of('Resources')));
   note(res.get(PDFName.of('XObject')));
+  // other pages may share this XObject dictionary: a name none of them draws goes from the shared dict too,
+  // or the dictionary would keep the picture alive
+  const drawn = new Set<string>();
+  for (const p of doc.getPages()) {
+    if (p.node === node || get(ctx, p.node.Resources()?.get(PDFName.of('XObject'))) !== xo) continue;
+    for (const { op, args } of parseContent(readPageContent(ctx, p))) if (op === 'Do') drawn.add(nameArg(args[0]) ?? '');
+  }
   const ownRes = res.clone(ctx), ownXo = xo.clone(ctx);
   for (const name of names) {
     // everything it reaches too (a form's inner picture, /SMask, /Mask); dropOrphans keeps what others still use
     reach(ctx, ownXo.get(PDFName.of(name)), refs);
     ownXo.delete(PDFName.of(name));
+    if (!drawn.has(name)) xo.delete(PDFName.of(name));
   }
   ownRes.set(PDFName.of('XObject'), ownXo);
   node.set(PDFName.of('Resources'), ownRes);
