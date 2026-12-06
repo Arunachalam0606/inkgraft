@@ -31,7 +31,8 @@ export function csvFromXlsx(xlsx: Uint8Array) {
   }).join('\n');
 }
 
-const safe = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+/, '') || 'document';
+/** A file name that is safe on every OS: no separators or control characters, no Windows device names, at most 120 characters. */
+export const safe = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+/, '').slice(0, 120).replace(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i, '_$1$2') || 'document';
 
 const MAX_SIDE = 4096;
 const MAX_IMAGE_PAGES = 200;

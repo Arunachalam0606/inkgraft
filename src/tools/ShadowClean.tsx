@@ -6,6 +6,7 @@ import { ScanLamp } from '../components/ScanLamp';
 import { BeforeAfter, useFilterPages } from '../components/Filters';
 import { ORIGINAL } from '../lib/filters';
 import { shadowClean } from '../lib/shadowClean';
+import { safe } from '../lib/exportFormats';
 import { addImagePage } from '../lib/raster';
 import { baseName, download, formatBytes, pixels, toCanvas } from '../lib/pdf';
 
@@ -33,7 +34,7 @@ export function ShadowClean() {
   const run = async () => {
     setBusy(true); setError(undefined);
     try {
-      const out = await PDFDocument.create(), zip = new JSZip(), stem = `${baseName(files[0].name)}-clean`, mime = as === 'png' ? 'image/png' : 'image/jpeg';
+      const out = await PDFDocument.create(), zip = new JSZip(), stem = `${safe(baseName(files[0].name))}-clean`, mime = as === 'png' ? 'image/png' : 'image/jpeg';
       for (let i = 0; i < pages.length; i++) {
         setStatus(`Cleaning page ${i + 1} of ${pages.length}`);
         await new Promise((r) => setTimeout(r)); // let the progress paint between heavy pages

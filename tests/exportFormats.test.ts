@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
-import { csvFromXlsx, isFormulaText, zipFiles, EXPORT_FORMATS } from '../src/lib/exportFormats.ts';
+import { csvFromXlsx, isFormulaText, safe, zipFiles, EXPORT_FORMATS } from '../src/lib/exportFormats.ts';
 
 test('csv carries every sheet of the spreadsheet, quoting commas', () => {
   const wb = XLSX.utils.book_new();
@@ -40,4 +40,13 @@ test('each format has a unique extension and a MIME type', () => {
 test('isFormulaText flags tab/CR starts and leading spaces, not numbers or mid-text signs', () => {
   for (const v of [' =1+1', '\t=cmd', '\t', '\rx', '=1', '@SUM(A1)', '+cmd|x']) assert.equal(isFormulaText(v), true, JSON.stringify(v));
   for (const v of ['a;=1', '-1', ' +3.5e2', 'hello']) assert.equal(isFormulaText(v), false, JSON.stringify(v));
+});
+
+test('safe names are capped, and Windows device names are prefixed', () => {
+  assert.equal(safe('a'.repeat(300)).length, 120);
+  assert.equal(safe('con.txt'), '_con.txt');
+  assert.equal(safe('NUL'), '_NUL');
+  assert.equal(safe('lpt1'), '_lpt1');
+  assert.equal(safe('console.txt'), 'console.txt');
+  assert.equal(safe('a/b:c'), 'a_b_c');
 });
