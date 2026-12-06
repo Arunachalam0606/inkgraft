@@ -80,3 +80,20 @@ test('a removed file is dropped from the list of inputs waiting to be recorded',
   assert.deepEqual(without([a, b], a), [b]);
   assert.deepEqual(without([a], b), [a]);
 });
+
+test('a change to a preference made in another tab (storage event) applies here', async () => {
+  const data = new Map<string, string>();
+  Object.assign(globalThis, {
+    window: new EventTarget(),
+    localStorage: { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) },
+    document: { documentElement: { dataset: {} }, querySelector: () => null },
+  });
+  const { historyMode } = await import('../src/lib/prefs.ts');
+  assert.equal(historyMode.get(), 'ask');
+  data.set('ig.history', '"off"');
+  (globalThis as unknown as { window: EventTarget }).window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ig.history' }));
+  assert.equal(historyMode.get(), 'off');
+  data.set('ig.history', '"on"');
+  (globalThis as unknown as { window: EventTarget }).window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ig.other' }));
+  assert.equal(historyMode.get(), 'off');
+});

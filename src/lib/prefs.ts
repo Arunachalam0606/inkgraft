@@ -7,6 +7,8 @@ const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.st
 function store<T>(key: string, initial: T) {
   let value = read(key, initial);
   const ls = new Set<() => void>();
+  // A change made in another tab (History switched off, for one) applies here too.
+  if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === key) { value = read(key, initial); ls.forEach((l) => l()); } });
   return {
     get: () => value,
     set(next: T) { value = next; write(key, next); ls.forEach((l) => l()); },

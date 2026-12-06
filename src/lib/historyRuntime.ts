@@ -1,7 +1,7 @@
 // The browser side of History: an IndexedDB store, and the two central hooks (file intake in Dropzone, download() in
 // pdf.ts) that record a run without any tool knowing. Bytes never leave the device and never touch localStorage.
 import { useSyncExternalStore } from 'react';
-import { historyMode, type HistoryMode } from './prefs';
+import { historyMode, recent, type HistoryMode } from './prefs';
 import { toolById } from './registry';
 import { addRun, buildRun, FILE_CAP, isEncryptedPdf, isSensitiveTool, purgeExpired, runBytes, without, type Run, type Store } from './history';
 
@@ -51,7 +51,13 @@ export async function loadHistory(): Promise<Run[]> {
 }
 export const startHistory = () => { void loadHistory(); };
 export const deleteRun = (id: string) => idb.remove(id);
-export const clearHistory = async () => { await idb.clear(); historyVersion.set(historyVersion.get() + 1); };
+/** Deletes every saved run and forgets whatever this tab was about to save, and the recent tools. */
+export const clearHistory = async () => {
+  epoch++; clearTimeout(timer); timer = undefined; batch = undefined; session.files = [];
+  pendingConsent.set(undefined); recent.set([]);
+  await idb.clear();
+  historyVersion.set(historyVersion.get() + 1);
+};
 export const getBlob = (id: string, key: string) => idb.blob(id, key);
 export const storageUsed = async () => (await loadHistory()).reduce((n, r) => n + runBytes(r), 0);
 
@@ -74,6 +80,8 @@ export function noteRemoved(file: File) {
   if (p) pendingConsent.set({ ...p, inputs: without(p.inputs, file) });
 }
 
+/** Bumped by clearHistory so a save already under way does not write after the clear. */
+let epoch = 0;
 let batch: Batch | undefined, timer: ReturnType<typeof setTimeout> | undefined;
 /** The first run finished before the person chose: held in memory (not stored) until they do. */
 export const pendingConsent = signal<Batch | undefined>(undefined);
@@ -135,11 +143,14 @@ async function thumbnail(b: Blob, name: string): Promise<Blob | undefined> {
 }
 
 async function save(b: Batch) {
+  const started = epoch;
   try {
+    if (historyMode.get() !== 'on') return; // switched off (here or in another tab) while this waited
     for (const f of [...b.inputs.map((i) => ({ blob: i as Blob, name: i.name })), ...b.outputs]) if (await protectedPdf(f.blob, f.name)) return;
     const t = toolById(b.tool)!;
     const inputs = await Promise.all(b.inputs.map(async (f) => ({ meta: { name: f.name, type: f.type, size: f.size, thumb: f.size <= FILE_CAP ? await thumbnail(f, f.name) : undefined }, blob: f as Blob })));
     const outputs = b.outputs.map((o) => ({ meta: { name: o.name, type: o.blob.type, size: o.blob.size }, blob: o.blob }));
+    if (historyMode.get() !== 'on' || started !== epoch) return; // thumbnails take a while: look again just before writing
     const { run, blobs } = buildRun({ id: crypto.randomUUID(), ts: Date.now(), tool: t.id, title: t.name, inputs, outputs });
     if (await addRun(idb, run, blobs, Date.now())) historyVersion.set(historyVersion.get() + 1);
   } catch { /* history is a convenience: never break a download */ }
