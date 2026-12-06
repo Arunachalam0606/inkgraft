@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, planPage, prepForOcr, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -88,6 +88,28 @@ test('findFills keeps flat rectangles in their colour, ignores round shapes; sep
   assert.equal(at(flat, 60, 50), 255, 'fill background is not a mark');
   assert.ok(at(flat, 100, 62) < 100, 'white text on dark is a mark');
   assert.ok(at(clean, 100, 62) > 240);
+});
+
+test('findFills drops boxes beyond the sheet and near-white tints, keeps a real header fill', () => {
+  const raw = solid(400, 300, [170, 150, 120]); // desk
+  paint(raw, { x: 80, y: 0, w: 320, h: 300 }, [225, 225, 225]); // sheet
+  paint(raw, { x: 8, y: 100, w: 48, h: 80 }, [110, 90, 80]); // stain on the desk
+  paint(raw, { x: 120, y: 40, w: 160, h: 40 }, [250, 250, 240]); // tint round a word
+  paint(raw, { x: 120, y: 160, w: 200, h: 48 }, [20, 40, 90]); // header
+  assert.deepEqual(findFills(raw).map((f) => [f.x, f.y, f.w, f.h]), [[120, 160, 200, 48]]);
+});
+
+test('paperMask finds the sheet, fills holes, and planPage drops figures and rules outside it', () => {
+  const w = 400, h = 300, img = solid(w, h, [120, 100, 80]);
+  paint(img, { x: 80, y: 0, w: 320, h: 300 }, [250, 250, 250]);
+  paint(img, { x: 200, y: 100, w: 40, h: 40 }, [20, 40, 90]); // dark fill inside the sheet is paper
+  const sheet = paperMask(img);
+  assert.equal(onPaper(sheet, w, h, { x: 0, y: 0, w: 60, h: 300 }), 0);
+  assert.equal(onPaper(sheet, w, h, { x: 200, y: 100, w: 40, h: 40 }), 1);
+  const m = mask(w, h, { x: 10, y: 50, w: 50, h: 40 }, { x: 10, y: 200, w: 60, h: 3 }, { x: 120, y: 50, w: 50, h: 40 });
+  const p = planPage([], m, img.data, w, h, () => true, unit);
+  assert.deepEqual(p.figures.map((b) => b.x > 80), [true]);
+  assert.equal(p.rules.length, 0);
 });
 
 test('planPage keeps each word with its own colour and its place in the layout', () => {

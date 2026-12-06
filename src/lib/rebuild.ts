@@ -108,12 +108,67 @@ const apart = (a: ArrayLike<number>, i: number, c: ArrayLike<number>) => Math.ma
 const CELL = 8;
 
 /**
+ * Where the sheet is, at cell level (CELL px): the largest bright connected region, with holes filled in so dark fills
+ * and dense text count as paper. Desk, table and scanner lid beyond the sheet stay outside. All paper if none is found.
+ */
+export function paperMask(img: { data: ArrayLike<number>; width: number; height: number }): Uint8Array {
+  const { data: d, width: w, height: h } = img, gw = Math.floor(w / CELL), gh = Math.floor(h / CELL), lum = new Float32Array(gw * gh);
+  for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
+    let sum = 0, n = 0;
+    for (let y = cy * CELL; y < (cy + 1) * CELL; y += 2) for (let x = cx * CELL; x < (cx + 1) * CELL; x += 2, n++) { const i = (y * w + x) * 4; sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; }
+    lum[cy * gw + cx] = sum / n;
+  }
+  const cut = 0.75 * [...lum].sort((a, b) => a - b)[Math.floor(0.9 * (lum.length - 1))];
+  const label = new Int32Array(gw * gh), sizes = [0];
+  const flood = (s: number, ok: (k: number) => boolean, mark: number) => {
+    const stack = [s];
+    let n = 0;
+    label[s] = mark;
+    while (stack.length) {
+      const k = stack.pop()!, cx = k % gw, cy = (k / gw) | 0;
+      n++;
+      for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]]) {
+        const j = ny * gw + nx;
+        if (nx >= 0 && ny >= 0 && nx < gw && ny < gh && !label[j] && ok(j)) { label[j] = mark; stack.push(j); }
+      }
+    }
+    return n;
+  };
+  for (let s = 0; s < lum.length; s++) if (!label[s] && lum[s] >= cut) sizes.push(flood(s, (k) => lum[k] >= cut, sizes.length));
+  const big = sizes.indexOf(Math.max(...sizes)), out = new Uint8Array(gw * gh).fill(1);
+  if (!lum.length || sizes.length < 2) return out;
+  // outside = what the image edge reaches without crossing the sheet; the rest is the sheet with its holes
+  const seen = new Uint8Array(gw * gh);
+  const stack: number[] = [];
+  for (let k = 0; k < lum.length; k++) if ((k % gw === 0 || k % gw === gw - 1 || k < gw || k >= lum.length - gw) && label[k] !== big) { seen[k] = 1; stack.push(k); }
+  while (stack.length) {
+    const k = stack.pop()!, cx = k % gw, cy = (k / gw) | 0;
+    out[k] = 0;
+    for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]]) {
+      const j = ny * gw + nx;
+      if (nx >= 0 && ny >= 0 && nx < gw && ny < gh && !seen[j] && label[j] !== big) { seen[j] = 1; stack.push(j); }
+    }
+  }
+  return out;
+}
+
+/** The share of `b` (px) that lies on the sheet, per `paperMask`. */
+export function onPaper(mask: Uint8Array, w: number, h: number, b: Box): number {
+  const gw = Math.floor(w / CELL), gh = Math.floor(h / CELL);
+  const x0 = Math.min(gw - 1, Math.max(0, Math.floor(b.x / CELL))), x1 = Math.min(gw - 1, Math.max(x0, Math.floor((b.x + b.w) / CELL)));
+  const y0 = Math.min(gh - 1, Math.max(0, Math.floor(b.y / CELL))), y1 = Math.min(gh - 1, Math.max(y0, Math.floor((b.y + b.h) / CELL)));
+  let on = 0, all = 0;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++, all++) on += mask[y * gw + x];
+  return all ? on / all : 1;
+}
+
+/**
  * Flat shaded rectangles (table headers, bands, boxes) in a deskewed scan, before any tone correction: regions of one
  * colour with straight sides that differ from the paper just around them. `color` is corrected for the paper's own tint
  * and shading; `raw` is what the scan holds.
  */
 export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
-  const { data: d, width: w, height: h } = img, gw = Math.floor(w / CELL), gh = Math.floor(h / CELL);
+  const { data: d, width: w, height: h } = img, gw = Math.floor(w / CELL), gh = Math.floor(h / CELL), sheet = paperMask(img);
   const cells = new Uint8Array(gw * gh * 3), px: number[][] = [[], [], []];
   for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
     for (const c of px) c.length = 0;
@@ -152,6 +207,9 @@ export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
     if (!ring.length) continue;
     const raw = colorOf(list), paper = colorOf(ring);
     if (Math.max(...raw.map((v, c) => Math.abs(v - paper[c]))) <= 14 || Math.max(...paper) < 150) continue;
+    // beyond the sheet, or only the paper's own tint (a faint box round a word): not a fill
+    const color = raw.map((v, c) => Math.min(255, Math.round((v * 255) / Math.max(1, paper[c])))) as Rgb;
+    if (onPaper(sheet, w, h, { x: x0 * CELL, y: y0 * CELL, w: bw * CELL, h: bh * CELL }) < 0.5 || Math.min(...color) > 232) continue;
     const grey = Math.max(...raw) - Math.min(...raw) < 20;
     if (grey && (x0 === 0 || y0 === 0 || x1 === gw - 1 || y1 === gh - 1)) continue; // a scanner's dark border
     // cell edges are coarse: move each side to the first line of pixels that is mostly this colour
@@ -167,7 +225,7 @@ export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
       return i;
     };
     const left = edge(true, box.x, 1, w), right = edge(true, box.r - 1, -1, w) + 1, top = edge(false, box.y, 1, h), bottom = edge(false, box.b - 1, -1, h) + 1;
-    out.push({ x: left, y: top, w: right - left, h: bottom - top, raw, paper, color: raw.map((v, c) => Math.min(255, Math.round((v * 255) / Math.max(1, paper[c])))) as Rgb });
+    out.push({ x: left, y: top, w: right - left, h: bottom - top, raw, paper, color });
   }
   return out.sort((a, b) => b.w * b.h - a.w * a.h);
 }
@@ -215,9 +273,25 @@ export function extendEdges({ data: d, width: w, height: h }: RgbaImg) {
   for (let x = 0; x < w; x++) { run(x * 4, w * 4, h / 4); run(((h - 1) * w + x) * 4, -w * 4, h / 4); }
 }
 
-export function whitenPaper(img: { data: Uint8ClampedArray }) {
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] > 215) d[i] = d[i + 1] = d[i + 2] = 255;
+const lumaAt = (d: ArrayLike<number>, i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+
+/**
+ * Paper becomes white: pixels within 30 of the paper tone round them (per 64 px tile, so tinted or unevenly lit paper
+ * goes white too); tiles that are not light (desk) fall back to a plain brightness cut. Ink and shading darker than
+ * luma 160 are never touched.
+ */
+export function whitenPaper(img: { data: Uint8ClampedArray; width?: number; height?: number }) {
+  const d = img.data, w = img.width ?? d.length / 4, h = img.height ?? 1, T = 64;
+  for (let ty = 0; ty < h; ty += T) for (let tx = 0; tx < w; tx += T) {
+    const idx: number[] = [];
+    for (let y = ty; y < Math.min(h, ty + T); y += 2) for (let x = tx; x < Math.min(w, tx + T); x += 2) idx.push((y * w + x) * 4);
+    idx.sort((a, b) => lumaAt(d, a) - lumaAt(d, b));
+    const t = idx[Math.floor(0.85 * (idx.length - 1))], tone = lumaAt(d, t) >= 170 ? [d[t], d[t + 1], d[t + 2]] : undefined;
+    for (let y = ty; y < Math.min(h, ty + T); y++) for (let x = tx; x < Math.min(w, tx + T); x++) {
+      const i = (y * w + x) * 4, l = lumaAt(d, i);
+      if (tone ? l >= 160 && Math.max(Math.abs(d[i] - tone[0]), Math.abs(d[i + 1] - tone[1]), Math.abs(d[i + 2] - tone[2])) <= 30 : l > 215) d[i] = d[i + 1] = d[i + 2] = 255;
+    }
+  }
 }
 
 const minRun = (side: number) => Math.max(40, Math.round(side * 0.04));
@@ -400,9 +474,11 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     if (typed.length) typedLines.push({ words: typed, baseline: line.baseline, rowHeight: size * ROW_TO_SIZE, para: line.para });
   }
   plan.layout = layoutPage(typedLines, { pageW: w, para: typedLines.map((l) => l.para!) });
-  plan.rules = findRules(ruleMask, w, h, text).map((r) => ({ ...r, color: inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h)) }));
+  const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
+  plan.rules = findRules(ruleMask, w, h, text).filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })).map((r) => ({ ...r, color: inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h)) }));
   // fainter marks still belong on the page
-  plan.figures = findFigures(faint, w, h, text, plan.rules);
+  plan.figures = findFigures(faint, w, h, text, plan.rules).filter(onSheet);
+  plan.patches = plan.patches.filter(onSheet);
   Object.assign(plan, joinBoxes(plan.rules));
   return plan;
 }

@@ -261,7 +261,7 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       for (const f of plan.figures) await crop(blank, f);
       blank.width = blank.height = 0;
     }
-    for (const p of plan.patches) await crop(canvas, p, 'brightness(0.92) contrast(1.6)'); // faint originals sit better beside typed text
+    for (const p of plan.patches) await crop(canvas, p); // the page is already whitened against its own paper tone
     canvas.width = canvas.height = 0;
     for (const r of plan.rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt, ...(r.dash && { dashArray: r.dash.map((v) => v * k) }) });
     for (const b of plan.boxes) page.drawRectangle({ x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k, borderWidth: b.t * k, borderColor: color(b.color!) });
