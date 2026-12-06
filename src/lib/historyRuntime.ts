@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { historyMode, recent, type HistoryMode } from './prefs';
 import { toolById } from './registry';
-import { addRun, buildRun, FILE_CAP, isEncryptedPdf, isSensitiveTool, liveBlob, purgeExpired, runBytes, without, type Run, type Store } from './history';
+import { addRun, buildRun, FILE_CAP, isEncryptedPdf, isSensitiveTool, liveBlob, purgeExpired, without, type Run, type Store } from './history';
 
 // ---------------------------------------------------------------- IndexedDB adapter
 
@@ -64,7 +64,6 @@ export const clearHistory = async () => {
   historyVersion.set(historyVersion.get() + 1);
 };
 export const getBlob = (id: string, key: string) => liveBlob(idb, id, key, Date.now());
-export const storageUsed = async () => (await loadHistory()).reduce((n, r) => n + runBytes(r), 0);
 
 // ---------------------------------------------------------------- central hooks
 

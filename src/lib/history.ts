@@ -45,7 +45,7 @@ export const without = <T,>(list: T[], x: T) => list.filter((y) => y !== x);
 
 export const expired = (r: Run, now: number) => now - r.ts >= TTL_MS;
 export const daysLeft = (r: Run, now: number) => Math.max(0, Math.ceil((r.ts + TTL_MS - now) / DAY));
-export const runBytes = (r: Run) => [...r.inputs, ...r.outputs].reduce((n, f) => n + (f.kept ? f.size : 0), 0);
+export const runBytes = (r: Run) => [...r.inputs, ...r.outputs].reduce((n, f) => n + (f.kept ? f.size + (f.thumb?.size ?? 0) : 0), 0);
 
 /** Build a run: files over the per-file cap lose their bytes and thumbnail but stay listed by name. */
 export function buildRun(init: { id: string; ts: number; tool: string; title: string; inputs: { meta: Omit<FileMeta, 'kept'>; blob: Blob }[]; outputs: { meta: Omit<FileMeta, 'kept'>; blob: Blob }[] }) {

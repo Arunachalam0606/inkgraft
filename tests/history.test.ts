@@ -105,3 +105,8 @@ test('a run past its 7 days is refused even before the purge has run', async () 
   assert.ok(await liveBlob(s, 'new', 'out0', NOW));
   assert.equal(await liveBlob(s, 'gone', 'out0', NOW), undefined);
 });
+
+test('stored bytes count the thumbnails too', () => {
+  const { run } = buildRun({ id: 't', ts: NOW, tool: 'merge', title: 'Merge', inputs: [{ meta: { name: 'a.pdf', type: 'application/pdf', size: 10, thumb: new Blob(['12345']) }, blob: new Blob(['x']) }], outputs: [file('o.pdf', 7)] });
+  assert.equal(runBytes(run), 22);
+});

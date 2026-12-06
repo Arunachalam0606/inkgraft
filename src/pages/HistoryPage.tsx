@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toolById, type Tool } from '../lib/registry';
 import { navigate } from '../lib/router';
 import { historyMode, recent } from '../lib/prefs';
-import { daysLeft, EXPIRY_COPY, KEPT_COPY, NEVER_COPY, safeName, type FileMeta, type Run } from '../lib/history';
-import { answerConsent, clearHistory, deleteRun, getBlob, historyAvailable, historyVersion, loadHistory, pendingConsent, setPreload, storageUsed } from '../lib/historyRuntime';
+import { daysLeft, EXPIRY_COPY, KEPT_COPY, NEVER_COPY, runBytes, safeName, type FileMeta, type Run } from '../lib/history';
+import { answerConsent, clearHistory, deleteRun, getBlob, historyAvailable, historyVersion, loadHistory, pendingConsent, setPreload } from '../lib/historyRuntime';
 import { download, formatBytes } from '../lib/pdf';
 import { Button, EASE_OUT, FileIcon, Select, Switch, fileKind, badgeOf, type FileKind } from '../components/ui';
 import { ToolRow } from '../components/ToolRow';
@@ -153,20 +153,29 @@ export function SettingsPage() {
   const mode = historyMode.use();
   const available = historyAvailable.use();
   const version = historyVersion.use();
-  const [used, setUsed] = useState<number>();
+  const [runs, setRuns] = useState<Run[]>();
   const [sure, setSure] = useState(false);
-  useEffect(() => { void storageUsed().then(setUsed); }, [version]);
+  const [offAsk, setOffAsk] = useState(false);
+  useEffect(() => { void loadHistory().then(setRuns); }, [version]);
+  const used = runs?.reduce((n, r) => n + runBytes(r), 0);
   return (
     <section className="px-6 pt-16 pb-24 sm:px-10">
       <h1 data-large-title className="text-[clamp(1.8rem,3vw,2.4rem)] font-medium tracking-[-0.04em]">Settings</h1>
       <div className="mt-8 max-w-[640px] rounded-[20px] bg-surface p-5 sm:p-6">
         <h2 className="text-[17px] font-medium tracking-[-0.02em]">History</h2>
         <p className="mt-1 text-[14.5px] text-muted">{KEPT_COPY} {EXPIRY_COPY} {NEVER_COPY} Your browser may clear this storage on its own.</p>
-        <Switch className="mt-4" checked={mode === 'on' && available} disabled={!available} onChange={(v) => historyMode.set(v ? 'on' : 'off')}>Keep a history on this device</Switch>
+        <Switch className="mt-4" checked={mode === 'on' && available} disabled={!available} onChange={(v) => { historyMode.set(v ? 'on' : 'off'); setOffAsk(!v && !!runs?.length); }}>Keep a history on this device</Switch>
         {!available && <p className="mt-2 text-[13.5px] text-muted">Storage is not available in this window, so history stays off.</p>}
+        {offAsk && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-[14px]">Delete saved files now?</span>
+            <Button size="sm" onClick={async () => { await clearHistory(); setOffAsk(false); }}>Delete</Button>
+            <Button size="sm" variant="ghost" onClick={() => setOffAsk(false)}>Keep them until they expire</Button>
+          </div>
+        )}
         <p className="mt-4 font-mono text-[12px] text-muted">Storage used: {used === undefined ? '…' : formatBytes(used)}</p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {!sure ? <Button size="sm" variant="secondary" onClick={() => setSure(true)} disabled={!used}>Clear history now</Button> : (
+          {!sure ? <Button size="sm" variant="secondary" onClick={() => setSure(true)} disabled={!runs?.length}>Clear history now</Button> : (
             <>
               <span className="text-[14px]">Delete every saved file now?</span>
               <Button size="sm" onClick={async () => { await clearHistory(); setSure(false); }}>Delete all</Button>
