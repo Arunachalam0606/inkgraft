@@ -14,10 +14,21 @@ export const EXPORT_FORMATS: { value: ExportFormat; label: string; ext: string; 
   { value: 'zip', label: 'ZIP', ext: 'zip', type: 'application/zip' },
 ];
 
-/** CSV of every sheet of an .xlsx, one after the other. */
+const NUMERIC = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+
+/** Text that a spreadsheet would run as a formula: it starts with = + - @ tab or CR and is not a plain number. */
+export const isFormulaText = (v: string) => /^[=+\-@\t\r]/.test(v) && !NUMERIC.test(v.trim());
+
+/** CSV of every sheet of an .xlsx, one after the other. Text cells that could run as formulas get a leading quote. */
 export function csvFromXlsx(xlsx: Uint8Array) {
   const wb = XLSX.read(xlsx, { type: 'array' });
-  return wb.SheetNames.map((n) => XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\n');
+  return wb.SheetNames.map((n) => {
+    const sheet = wb.Sheets[n];
+    for (const [addr, cell] of Object.entries(sheet)) {
+      if (addr[0] !== '!' && cell.t === 's' && typeof cell.v === 'string' && isFormulaText(cell.v)) cell.v = cell.w = `'${cell.v}`;
+    }
+    return XLSX.utils.sheet_to_csv(sheet);
+  }).join('\n');
 }
 
 /** Zip of named files. */

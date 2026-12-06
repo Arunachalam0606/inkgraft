@@ -12,6 +12,15 @@ test('csv carries every sheet of the spreadsheet, quoting commas', () => {
   assert.equal(csv, 'item,cost\n"pen, blue",3\nx');
 });
 
+test('csv defuses formulas in text cells but leaves numbers alone', () => {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([['=HYPERLINK("x")', '@SUM(1)', '-12.50', 'plain', -3]]);
+  ws.C1 = { t: 's', v: '-12.50' }; // OCR text that only looks like a number
+  XLSX.utils.book_append_sheet(wb, ws, 'A');
+  const csv = csvFromXlsx(new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })));
+  assert.equal(csv, `"'=HYPERLINK(""x"")",'@SUM(1),-12.50,plain,-3`);
+});
+
 test('zip holds the named files', async () => {
   const zip = await JSZip.loadAsync(await zipFiles([{ name: 'a.txt', data: 'hi' }, { name: 'b.bin', data: new Uint8Array([1, 2]) }]));
   assert.deepEqual(Object.keys(zip.files).sort(), ['a.txt', 'b.bin']);
