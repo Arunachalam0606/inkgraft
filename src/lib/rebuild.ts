@@ -566,7 +566,7 @@ const isSpeck = (o: OcrWordPx, onLine: number) => onLine === 1 && o.conf < MIN_C
 /** What a person decides for one item: keep the original pixels, remove it as dust, type what was read, or draw the rule. */
 export type Choice = 'picture' | 'dust' | 'text' | 'rule';
 export type ItemKind = 'word' | 'dust' | 'symbol' | 'image' | 'dot' | 'junk' | 'group' | 'edge' | 'rule' | 'drawing';
-export type EditMap = Map<string, { text: string; confirmed: boolean; choice?: Choice }>;
+export type EditMap = Map<string, { text: string; confirmed: boolean; choice?: Choice; explicit?: boolean }>;
 /** One thing on a page a person approves. `id` is `page-w`/`p`/`f`/`r` plus the index; `fallback` is the choice until they make one. `suggest` only suggests: nothing is removed until it is chosen. */
 export interface PageItem { id: string; page: number; kind: ItemKind; box: Box; text: string; alts: string[]; options: Choice[]; fallback: Choice; suggest?: 'dust' | 'rule' }
 const isDot = (b: Box) => Math.max(b.w, b.h) <= 40;
@@ -632,8 +632,23 @@ export function pageItems(plan: PagePlan, page: number): PageItem[] {
   const ids = new Set(small.map((m) => m.id));
   return [{ id: groupId(page), page, kind: 'group', box: union(small.map((m) => m.box)), text: `${small.length} small marks`, alts: [], options: ['picture', 'dust'], fallback: 'picture', suggest: 'dust' }, ...items.filter((it) => !ids.has(it.id))];
 }
-/** The choice that 'Confirm all' applies: one the person made, else the suggestion for clear edge marks (removal), else what stays by default. */
-export const confirmChoice = (it: Pick<PageItem, 'id' | 'fallback' | 'kind' | 'suggest'>, edits: EditMap): Choice => edits.get(it.id)?.choice ?? (it.kind === 'edge' && it.suggest === 'dust' ? 'dust' : it.fallback);
+/** The choice that 'Confirm all' applies: one the person set themselves (explicit) always wins, else the item's suggestion (remove dust, straight line), else what stays by default. Unsure words, symbols, pictures and drawings carry no suggestion, so they stay pictures. */
+export const confirmChoice = (it: Pick<PageItem, 'id' | 'fallback' | 'kind' | 'suggest'>, edits: EditMap): Choice => {
+  const e = edits.get(it.id);
+  return e?.explicit && e.choice ? e.choice : it.suggest ?? it.fallback;
+};
+/** One line saying what 'Confirm all suggestions' will do, from the items that would change and those kept as pictures. */
+export function confirmSummary(items: Pick<PageItem, 'id' | 'fallback' | 'kind' | 'suggest'>[], edits: EditMap): string {
+  const n = (kinds: ItemKind[], c: Choice) => items.filter((i) => kinds.includes(i.kind) && confirmChoice(i, edits) === c).length;
+  const part = (count: number, one: string, many = `${one}s`) => (count ? [`${count} ${count > 1 ? many : one}`] : []);
+  const does = [
+    ...part(n(['edge'], 'dust'), 'edge strip'), ...part(n(['dust', 'dot'], 'dust'), 'likely speck'), ...part(n(['junk'], 'dust'), 'junk line'), ...part(n(['group'], 'dust'), 'group of small marks', 'groups of small marks'),
+  ];
+  const lines = n(['rule'], 'rule'), unsure = n(['word'], 'picture'), pics = items.filter((i) => ['symbol', 'image', 'drawing'].includes(i.kind) && confirmChoice(i, edits) === 'picture').length;
+  const out = [does.length ? `removes ${does.join(', ')}` : '', ...(lines ? [`straightens ${lines} dashed line${lines > 1 ? 's' : ''}`] : [])].filter(Boolean).join(', ');
+  const keeps = [...part(unsure, 'unsure word'), ...part(pics, 'symbol or picture', 'symbols or pictures')].join(' and ');
+  return [out, keeps && `keeps ${keeps} as pictures`].filter(Boolean).join('; ') || 'keeps everything as it is';
+}
 export const itemChoice = (it: Pick<PageItem, 'id' | 'fallback'>, edits: EditMap) => edits.get(it.id)?.choice ?? it.fallback;
 
 /** The plan after the person's choices. Nothing is removed unless they chose dust: a suggestion alone keeps the original pixels. `extra` are kept marks they chose to type. */

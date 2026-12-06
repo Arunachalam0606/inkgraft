@@ -11,7 +11,7 @@ import { language } from '../lib/lang';
 import { loadOcrManifest, ocrBytes, ocrLanguages, tesseractCodes, type OcrManifest } from '../lib/ocrLangs';
 import { baseName, download, formatBytes, openPdf, renderPage, toCanvas } from '../lib/pdf';
 import { handoff, navigate } from '../lib/router';
-import { applyEdits, changeMarks, confirmChoice, itemChoice, type Choice, type ItemKind } from '../lib/rebuild';
+import { applyEdits, changeMarks, confirmChoice, confirmSummary, itemChoice, type Choice, type ItemKind } from '../lib/rebuild';
 import { readScan, writeScan, type CleanPlan, type Edits, type ReviewWord, type Scan } from '../lib/rebuildPdf';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
@@ -90,12 +90,12 @@ export function CleanScan() {
   // a changed choice or reading needs its own confirmation
   const setEdit = (w: ReviewWord, change: { text?: string; confirmed?: boolean; choice?: Choice }) => {
     setDone(undefined);
-    setEdits((m) => new Map(m).set(w.id, { text: w.text, choice: itemChoice(w, m), ...m.get(w.id), confirmed: false, ...change }));
+    setEdits((m) => new Map(m).set(w.id, { text: w.text, choice: itemChoice(w, m), ...m.get(w.id), confirmed: false, ...change, ...(change.choice && { explicit: true }) }));
   };
   const focusCard = (id: string) => { setFocus(id); document.getElementById(`item-${id}`)?.scrollIntoView({ block: 'nearest' }); };
   const review = scan?.review ?? [];
   const left = review.filter((w) => !edits.get(w.id)?.confirmed).length;
-  const confirmAll = (m: Edits) => new Map(review.map((w) => [w.id, { text: m.get(w.id)?.text ?? w.text, choice: confirmChoice(w, m), confirmed: true }]));
+  const confirmAll = (m: Edits) => new Map(review.map((w) => [w.id, { text: m.get(w.id)?.text ?? w.text, choice: confirmChoice(w, m), explicit: m.get(w.id)?.explicit, confirmed: true }]));
   const src = scan?.pages[cur];
   const marks = useMemo(() => (src ? changeMarks(src.plan, applyEdits(src.plan, edits, cur, () => true)) : []), [src, edits, cur]);
 
@@ -132,7 +132,7 @@ export function CleanScan() {
               {out?.plans[cur]?.drawing && <p className="text-[12.5px] leading-snug text-muted">This page looks like a drawing, so it was kept as a cleaned picture. Its words are searchable but not editable. Turn on “Retype drawings too” to type it anyway.</p>}
               {review.length > 0 && (
                 <Group label={`Needs your approval (${review.filter((w) => !editOf(w).confirmed).length} of ${review.length} left)`}>
-                  <p className="text-[12.5px] leading-snug text-muted">Nothing here is removed unless you say so. Each item stays as a picture of the original until you choose. “Confirm all suggestions” removes the edge marks it suggests as dust; switch an item to “Keep as picture” first to keep it.</p>
+                  <p className="text-[12.5px] leading-snug text-muted">Nothing here is removed unless you say so. Each item stays as a picture of the original until you choose. “Confirm all suggestions” applies every suggestion: it removes edge strips, likely specks, small marks and junk lines, and draws dashed lines straight. Unsure words, symbols, pictures, logos, stamps and signatures stay as pictures. Switch an item to “Keep as picture” first to keep it, then use “Show changes” on the page to check before you download.</p>
                   <ul className="space-y-3 md:max-h-[34vh] md:overflow-y-auto md:overscroll-contain md:pr-1">
                     {review.map((w, n) => {
                       const choice = itemChoice(w, edits);
@@ -156,9 +156,10 @@ export function CleanScan() {
                     })}
                   </ul>
                   {(['dust', 'rule'] as const).filter((s) => review.some((w) => w.suggest === s)).map((s) => (
-                    <Button key={s} variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits((m) => { const n = new Map(m); for (const w of review.filter((x) => x.suggest === s)) n.set(w.id, { text: w.text, ...n.get(w.id), choice: s, confirmed: false }); return n; }); }}>{s === 'dust' ? 'Ignore all dust' : 'Use all straight lines'}</Button>
+                    <Button key={s} variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits((m) => { const n = new Map(m); for (const w of review.filter((x) => x.suggest === s)) n.set(w.id, { text: w.text, ...n.get(w.id), choice: s, explicit: true, confirmed: false }); return n; }); }}>{s === 'dust' ? 'Ignore all dust' : 'Use all straight lines'}</Button>
                   ))}
-                  <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits(confirmAll); }}>{review.some((w) => w.kind === 'edge') ? 'Confirm all suggestions' : 'Confirm all'}</Button>
+                  <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits(confirmAll); }}>{review.some((w) => w.suggest) ? 'Confirm all suggestions' : 'Confirm all'}</Button>
+                  {review.some((w) => w.suggest) && <p className="mt-1.5 text-[12.5px] leading-snug text-muted">{`Confirming ${confirmSummary(review, edits)}.`}</p>}
                   <Button variant="secondary" className="mt-3 w-full" disabled={!!status} onClick={() => busy(() => write(scan!, false))}>Update the preview</Button>
                 </Group>
               )}
@@ -168,7 +169,7 @@ export function CleanScan() {
                   <p className="text-[12.5px] leading-snug text-muted">Opens the result in Edit PDF, with your corrections. Typed words can be changed there. Anything still a picture, such as a signature or stamp, needs a Cover and new Text.</p>
                 </div>
               )}
-              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of stay as pictures of the original and are listed for you to check; they are typed only once you approve them. The PDF itself carries no marks. Handwriting, signatures, logos, stamps, symbols, small dots, junk lines, dashed lines and marks at the sheet edge stay as original pixels unless you remove them (Confirm all removes the edge marks) or choose the straight line in the approval list. Paper tone, shadows and tilt are removed; curved pages are not flattened. A word read with confidence can still be wrong, so check names, amounts and numbers against the original. Text inside pictures is not searchable. Emptying a word in the check list keeps its original picture; it does not remove it.</p>
+              <p className="text-[12.5px] leading-snug text-muted">Latin text is retyped in a face like Arial or Times, other scripts in Noto Sans; italics are not detected. Words the reader is unsure of stay as pictures of the original and are listed for you to check; they are typed only once you approve them. The PDF itself carries no marks. Handwriting, signatures, logos, stamps, symbols, small dots, junk lines, dashed lines and marks at the sheet edge stay as original pixels unless you remove them (Confirm all suggestions applies the suggested removals and straight lines) or choose the straight line in the approval list. Paper tone, shadows and tilt are removed; curved pages are not flattened. A word read with confidence can still be wrong, so check names, amounts and numbers against the original. Text inside pictures is not searchable. Emptying a word in the check list keeps its original picture; it does not remove it.</p>
               {scan?.pages.some((p) => p.fixed.includes('cropped to the scanned image')) && <p className="text-[12.5px] leading-snug text-muted">A page was cropped to the scanned image placed on it; the rest of that page was blank.</p>}
               <ErrorNote error={error} />
             </div>

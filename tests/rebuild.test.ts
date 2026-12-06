@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { applyEdits, changeMarks, confirmChoice, pageInk, pageItems, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { applyEdits, changeMarks, confirmChoice, confirmSummary, pageInk, pageItems, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -522,14 +522,47 @@ test('more than 4 rebuilt dashed lines on a page are one item that keeps or stra
   assert.equal(applyEdits(plan as never, new Map([[items[0].id, { text: '', confirmed: true, choice: 'rule' as const }]]), 0, () => true).rules.length, 6);
 });
 
-test('Confirm all removes clear edge marks unless the person chose to keep them, and leaves other items as they are', () => {
+test('Confirm all applies the suggestion of every kind unless the person chose otherwise', () => {
   const edge = { id: '0-e', fallback: 'picture' as const, kind: 'edge' as const, suggest: 'dust' as const };
   const dot = { id: '0-p0', fallback: 'picture' as const, kind: 'dot' as const, suggest: 'dust' as const };
   assert.equal(confirmChoice(edge, new Map()), 'dust');
-  assert.equal(confirmChoice(edge, new Map([['0-e', { text: '', confirmed: false, choice: 'picture' as const }]])), 'picture');
-  assert.equal(confirmChoice(dot, new Map()), 'picture');
+  assert.equal(confirmChoice(edge, new Map([['0-e', { text: '', confirmed: false, choice: 'picture' as const, explicit: true }]])), 'picture');
+  assert.equal(confirmChoice(dot, new Map()), 'dust');
   // before anyone confirms, nothing is removed
   const plan = { words: [], patches: [], rules: [], figures: [], boxes: [], edge: [{ x: 0, y: 0, w: 5, h: 100 }], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
   assert.equal(applyEdits(plan as never, new Map(), 0, () => true).dust.length, 0);
   assert.equal(applyEdits(plan as never, new Map([['0-e', { text: '', confirmed: true, choice: confirmChoice(edge, new Map()) }]]), 0, () => true).dust.length, 1);
+});
+
+test('Confirm all applies each kind: specks, junk, groups, edge and dashed lines go; unsure words and pictures stay; explicit Keep wins', () => {
+  const mk = (id: string, kind: string, suggest?: 'dust' | 'rule') => ({ id, kind: kind as never, suggest, fallback: 'picture' as const });
+  const items = [mk('0-e', 'edge', 'dust'), mk('0-w1', 'dust', 'dust'), mk('0-p0', 'dot', 'dust'), mk('0-p1', 'junk', 'dust'), mk('0-g', 'group', 'dust'), mk('0-r0', 'rule', 'rule'), mk('0-w2', 'word'), mk('0-p2', 'symbol'), mk('0-f0', 'image')];
+  const got = items.map((i) => confirmChoice(i, new Map()));
+  assert.deepEqual(got, ['dust', 'dust', 'dust', 'dust', 'dust', 'rule', 'picture', 'picture', 'picture']);
+  const kept = new Map([['0-w1', { text: '', confirmed: false, choice: 'picture' as const, explicit: true }], ['0-r0', { text: '', confirmed: false, choice: 'picture' as const }]]);
+  assert.equal(confirmChoice(items[1], kept), 'picture', 'explicit Keep wins');
+  assert.equal(confirmChoice(items[5], kept), 'rule', 'a default stamp is not an explicit choice');
+  assert.match(confirmSummary(items, new Map()), /^removes 1 edge strip, 2 likely specks, 1 junk line, 1 group of small marks, straightens 1 dashed line; keeps 1 unsure word and 2 symbols or pictures as pictures$/);
+  assert.equal(confirmSummary([mk('a', 'word')], new Map()), 'keeps 1 unsure word as pictures');
+});
+
+test('applyEdits with the confirmed choices removes specks, junk and a group, straightens a rule, and keeps an unsure word as a picture', () => {
+  const box = (x: number) => ({ x, y: 10, w: 8, h: 8 });
+  const word = (id: number, x: number, speck: boolean) => ({ id, line: id, text: speck ? '.' : 'quxz', box: box(x), unsure: true, speck, conf: 10 });
+  const rule = { x0: 10, y0: 200, x1: 200, y1: 200, t: 1, color: [0, 0, 0] as [number, number, number], from: { x: 10, y: 195, w: 190, h: 10 } };
+  const plan = { words: [word(1, 20, true), word(2, 60, false)], patches: [{ ...box(100), kind: 'junk' as const }, { ...box(120), kind: 'dot' as const }], rules: [rule], figures: [{ x: 300, y: 300, w: 100, h: 60 }], edge: [{ x: 0, y: 0, w: 5, h: 100 }], boxes: [], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
+  const items = pageItems(plan as never, 0);
+  const edits = new Map(items.map((i) => [i.id, { text: i.text, confirmed: true, choice: confirmChoice(i, new Map()) }]));
+  const out = applyEdits(plan as never, edits, 0, () => true);
+  assert.equal(out.dust.length, 4, 'speck, junk, dot and the edge strip are removed');
+  assert.equal(out.rules.length, 1, 'the dashed rule is straightened');
+  assert.equal(out.figures.length, 1, 'the logo stays a picture');
+  assert.equal(out.words.length, 0, 'the unsure word is not typed');
+  assert.ok(out.patches.length >= 1, 'the unsure word stays as pixels');
+  // a group: more than 4 small marks are one item whose suggestion removes them all
+  const many = { ...plan, words: [], rules: [], figures: [], edge: [], patches: Array.from({ length: 6 }, (_, i) => ({ ...box(i * 20), kind: 'dot' as const })) };
+  const g = pageItems(many as never, 0);
+  assert.equal(g.length, 1);
+  assert.equal(applyEdits(many as never, new Map([[g[0].id, { text: '', confirmed: true, choice: confirmChoice(g[0], new Map()) }]]), 0, () => true).dust.length, 6);
+  assert.equal(applyEdits(many as never, new Map([[g[0].id, { text: '', confirmed: true, choice: confirmChoice(g[0], new Map([[g[0].id, { text: '', confirmed: false, choice: 'picture' as const, explicit: true }]])) }]]), 0, () => true).dust.length, 0);
 });
