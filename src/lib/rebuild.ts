@@ -573,6 +573,28 @@ function smallMarks(plan: { words: PlacedWord[]; patches: Patch[]; figures?: Box
     ...(plan.figures ?? []).flatMap((f, i) => (isDot(f) ? [{ id: `${page}-f${i}`, box: f }] : [])),
   ];
 }
+const isSliver = (w: PlacedWord) => !!w.unsure && !w.speck && (w.text.trim().length <= 2 || !/[\p{L}\p{N}]/u.test(w.text));
+/** An unsure sliver (one or two characters, or punctuation only) beside a word on its line is judged with that word, not on its own: sliver id to that word. */
+export function joinSlivers(words: PlacedWord[]): Map<number, PlacedWord> {
+  const next = new Map<number, PlacedWord>();
+  for (const w of words) {
+    if (!isSliver(w)) continue;
+    let best: PlacedWord | undefined, near = Infinity;
+    for (const o of words) {
+      if (o === w || o.line !== w.line || o.speck) continue;
+      const gap = Math.max(o.box.x - (w.box.x + w.box.w), w.box.x - (o.box.x + o.box.w), 0);
+      if (gap <= 0.8 * Math.max(o.box.h, w.box.h) && gap < near) { best = o; near = gap; }
+    }
+    if (best) next.set(w.id, best);
+  }
+  const joined = new Map<number, PlacedWord>();
+  for (const w of words) {
+    let to = next.get(w.id);
+    for (let i = 0; to && next.has(to.id) && i < 5; i++) to = next.get(to.id); // a sliver beside a sliver follows it to a real word
+    if (to && !next.has(to.id)) joined.set(w.id, to);
+  }
+  return joined;
+}
 const groupId = (page: number) => `${page}-g`;
 const edgeId = (page: number) => `${page}-e`;
 
@@ -580,7 +602,12 @@ const edgeId = (page: number) => `${page}-e`;
 export function pageItems(plan: PagePlan, page: number): PageItem[] {
   if (plan.drawing) return [];
   const items: PageItem[] = [];
-  for (const w of plan.words) if (w.unsure) items.push({ id: `${page}-${w.id}`, page, kind: w.speck ? 'dust' : 'word', box: w.box, text: w.text, alts: w.alts ?? [], options: ['text', 'picture', 'dust'], fallback: 'picture', ...(w.speck && { suggest: 'dust' as const }) });
+  const joined = joinSlivers(plan.words);
+  for (const w of plan.words) if (w.unsure && !joined.has(w.id)) items.push({ id: `${page}-${w.id}`, page, kind: w.speck ? 'dust' : 'word', box: w.box, text: w.text, alts: w.alts ?? [], options: ['text', 'picture', 'dust'], fallback: 'picture', ...(w.speck && { suggest: 'dust' as const }) });
+  for (const [id, to] of joined) { // the item of the word a sliver joins covers the sliver too
+    const it = items.find((i) => i.id === `${page}-${to.id}`);
+    if (it) it.box = union([it.box, plan.words.find((w) => w.id === id)!.box]);
+  }
   plan.patches.forEach((p, i) => items.push({ id: `${page}-p${i}`, page, kind: p.kind ?? 'symbol', box: p, text: p.read?.text ?? '', alts: [], options: p.read ? ['picture', 'dust', 'text'] : ['picture', 'dust'], fallback: 'picture', ...((p.kind === 'dot' || p.kind === 'junk') && { suggest: 'dust' as const }) }));
   plan.figures.forEach((f, i) => items.push({ id: `${page}-f${i}`, page, kind: isDot(f) ? 'dot' : 'image', box: f, text: '', alts: [], options: ['picture', 'dust'], fallback: 'picture', ...(isDot(f) && { suggest: 'dust' as const }) }));
   // a rule found or rebuilt from dashes: the scan's own pixels stay until the person picks the straight line
@@ -599,8 +626,9 @@ export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figure
   const members = new Set(smallMarks(plan as { words: PlacedWord[]; patches: Patch[]; figures?: Box[] }, page).map((m) => m.id)), grouped = members.size > MAX_SMALL;
   const get = (id: string) => edits.get(grouped && members.has(id) ? groupId(page) : id);
   const kept = (b: Box) => patches.push({ x: Math.max(0, b.x - 2), y: Math.max(0, b.y - 2), w: b.w + 4, h: b.h + 4 });
+  const joined = joinSlivers(plan.words);
   for (const w of plan.words) {
-    const edit = w.unsure ? get(`${page}-${w.id}`) : undefined, text = edit ? edit.text.trim() : w.text, choice = edit?.confirmed ? (edit.choice ?? 'text') : edit?.choice === 'dust' ? 'dust' : 'picture'; // nothing unsure is typed until a person confirms it
+    const key = joined.get(w.id) ?? w, edit = w.unsure ? get(`${page}-${key.id}`) : undefined, text = edit && key === w ? edit.text.trim() : w.text, choice = edit?.confirmed ? (edit.choice ?? 'text') : edit?.choice === 'dust' ? 'dust' : 'picture'; // nothing unsure is typed until a person confirms it
     if (w.unsure && choice === 'dust') dust.push(w);
     else if (w.unsure && choice === 'picture') kept(w.box);
     else if (text && hasGlyphs(text)) words.push({ ...w, text, checked: !w.unsure || !!edit?.confirmed });

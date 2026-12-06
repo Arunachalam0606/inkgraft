@@ -489,3 +489,16 @@ test('a page with more than 300 items is kept as a picture', () => {
   const p = planPage([row(Array.from({ length: 120 }, (_, i) => word('okay', 99, 10 + (i % 10) * 70, 5, 60, 6)))].concat(lines), m, rgba, w, h, () => true, unit);
   assert.equal(p.drawing, true);
 });
+
+test('an unsure sliver beside a word on its line is judged with that word, not as its own item', () => {
+  const pw = (id: number, text: string, x: number, line = 0, unsure = true) => ({ id, line, at: id, text, box: { x, y: 10, w: text.length * 10, h: 20 }, baseY: 28, size: 12, bold: false, color: [0, 0, 0] as [number, number, number], unsure });
+  const plan = { words: [pw(0, ':', 10), pw(1, 'Beam', 30), pw(2, 'B', 200, 1), pw(3, 'eam', 215, 1, false), pw(4, 'far', 500, 2), pw(5, '.', 900, 2)], patches: [], rules: [], figures: [], boxes: [], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
+  const items = pageItems(plan as never, 0);
+  // ':' joins unsure 'Beam' (one item, box grown over both); 'B' sits by a confident word and stays pixels; the far '.' joins nothing near and stays its own item with 'far'
+  assert.deepEqual(items.map((i) => i.id), ['0-1', '0-4', '0-5']);
+  assert.equal(items[0].box.x, 10);
+  const all = applyEdits(plan as never, new Map([['0-1', { text: 'Beam', confirmed: true, choice: 'text' as const }]]), 0, () => true);
+  assert.deepEqual(all.words.map((x) => x.text), [':', 'Beam', 'eam']);
+  const gone = applyEdits(plan as never, new Map([['0-1', { text: 'Beam', confirmed: false, choice: 'dust' as const }]]), 0, () => true);
+  assert.equal(gone.dust.length, 2);
+});
