@@ -474,9 +474,11 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   const typedLines: OcrLinePx[] = [];
   const text: Box[] = [];
   const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
+  const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
   for (const line of lines) {
     // a long "|" or "___" word is a ruled line the OCR read as text: leave it to the rule finder
-    const words = line.words.filter((o) => o.text.trim() && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
+    // words off the sheet (desk, or a dark band the paper mask drops) would be typed over a blank page: leave them out
+    const words = line.words.filter((o) => o.text.trim() && onSheet(o.box) && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
       .map((o) => ({ ...o, box: grow(o.box, 0, w, h) }));
     if (!words.length) continue;
     const medianH = median(words.map((o) => o.box.h));
@@ -505,10 +507,9 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     if (typed.length) typedLines.push({ words: typed, baseline: line.baseline, rowHeight: size * ROW_TO_SIZE, para: line.para });
   }
   plan.layout = layoutPage(typedLines, { pageW: w, para: typedLines.map((l) => l.para!) });
-  const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
   plan.rules = snapGrid(findRules(ruleMask, w, h, text).filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })), w, h).map((r) => ({ ...r, color: inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h)) }));
   // fainter marks still belong on the page
-  plan.figures = findFigures(faint, w, h, text, plan.rules).filter(onSheet);
+  plan.figures = findFigures(faint, w, h, text, plan.rules).filter((b) => onSheet(b) && onPaper(sheet, w, h, grow(b, 2 * CELL, w, h)) >= 0.9); // not the strip along the sheet's edge
   plan.patches = plan.patches.filter(onSheet);
   Object.assign(plan, joinBoxes(plan.rules));
   return plan;
