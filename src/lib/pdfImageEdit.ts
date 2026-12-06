@@ -222,9 +222,10 @@ export function rewritePageImages(doc: PDFDocument, a: PageImageAnalysis, edits:
 }
 
 /** Names drawn by forms that have no /Resources of their own, and so look them up in the page's. */
-function borrowedNames(ctx: PDFContext, xo: PDFDict): Set<string> {
+function borrowedNames(ctx: PDFContext, xo: PDFDict, only?: Set<string>): Set<string> {
   const names = new Set<string>();
-  for (const value of xo.values()) {
+  for (const [key, value] of xo.entries()) {
+    if (only && !only.has(key.decodeText())) continue;
     const form = get(ctx, value);
     if (!(form instanceof PDFStream) || subtype(form) !== '/Form' || form.dict.get(PDFName.of('Resources'))) continue;
     for (const { op, args } of parseContent(streamBytes(form) ?? new Uint8Array())) if (op === 'Do') names.add(nameArg(args[0]) ?? '');
@@ -256,6 +257,8 @@ function removeUnused(doc: PDFDocument, a: PageImageAnalysis, deleted: PageImage
     if (p.node === node || get(ctx, p.node.Resources()?.get(PDFName.of('XObject'))) !== xo) continue;
     for (const { op, args } of parseContent(readPageContent(ctx, p))) if (op === 'Do') drawn.add(nameArg(args[0]) ?? '');
   }
+  // a form those pages draw may itself draw a name through the shared dictionary
+  for (const name of borrowedNames(ctx, xo, new Set(drawn))) drawn.add(name);
   const ownRes = res.clone(ctx), ownXo = xo.clone(ctx);
   for (const name of names) {
     // everything it reaches too (a form's inner picture, /SMask, /Mask); dropOrphans keeps what others still use

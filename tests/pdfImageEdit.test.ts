@@ -179,6 +179,16 @@ test('a picture also drawn by a form without its own resources keeps its name', 
   assert.equal(await paints(doc), 1);
 });
 
+test('a picture another page draws through a form without resources stays when page 1 deletes it', async () => {
+  const doc = await fixture(ONE, '/Borrow Do');
+  const ctx = doc.context;
+  const xo = doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject')) as PDFDict;
+  xo.set(PDFName.of('Borrow'), ctx.register(ctx.stream(latin1('q 20 0 0 20 5 5 cm /Im1 Do Q'), { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50] })));
+  applyImageEdits(doc, remove('p1-img0'));
+  assert.notEqual(await fileContains(await doc.save(), MARK), null);
+  assert.equal(await paints(doc, 2), 1);
+});
+
 test('pictures under a text clip or a flattened clip are not movable', async () => {
   const doc = await fixture(
     `q BT 7 Tr (A) Tj ET ${ONE} Q ${ONE}`,
