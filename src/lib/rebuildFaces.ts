@@ -44,9 +44,20 @@ export function smoothBold(rated: RatedWord[], lines: OcrLinePx[]) {
   for (const line of lines) {
     const ws = line.words;
     for (let i = 0; i < ws.length; i++) if (raw.has(ws[i]) && ws.length > 1 && !raw.has(ws[i - 1]) && !raw.has(ws[i + 1])) ws[i].bold = false;
-    // a word must also stand clear of its own line's usual stroke, or it is a weak call
-    const mine = rated.filter((r) => ws.includes(r.word)), plain = mine.filter((r) => !raw.has(r.word)).map((r) => r.over);
-    if (plain.length > 1) for (const r of mine) if (r.over < median(plain) * 1.15) { raw.delete(r.word); r.word.bold = false; }
+    // a word must also stand clear of its own line's usual stroke, or it is a weak call; a word much taller than the
+    // line is a row-spanning box that swallowed the next row's ink, so its weight means nothing
+    const mine = rated.filter((r) => ws.includes(r.word)), plain = mine.filter((r) => !raw.has(r.word)).map((r) => r.over), usualH = median(ws.map((w) => w.box.h));
+    const drop = (r: RatedWord) => { raw.delete(r.word); r.word.bold = false; };
+    if (plain.length > 1) for (const r of mine) if (r.over < median(plain) * 1.3 || r.word.box.h > 1.4 * usualH) drop(r);
+    // on a long line a short run of bold words is more often noise than emphasis: it needs clearer proof
+    if (plain.length > 1 && ws.length >= 6) {
+      for (let i = 0; i < ws.length; i++) {
+        if (!raw.has(ws[i]) || raw.has(ws[i - 1])) continue;
+        let j = i;
+        while (raw.has(ws[j + 1])) j++;
+        if (j - i < 2) for (const r of mine.filter((m) => ws.indexOf(m.word) >= i && ws.indexOf(m.word) <= j)) if (r.over < median(plain) * 1.4) drop(r);
+      }
+    }
     if (ws.filter((w) => raw.has(w)).length >= 0.6 * ws.length) for (const w of ws) w.bold = true;
   }
 }

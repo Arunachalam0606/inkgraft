@@ -296,6 +296,19 @@ test('smoothBold: a word only a little heavier than its own line is not bold', (
   assert.ok(a.every((r) => !r.word.bold), 'a whole line at one weight is not marked bold word by word');
 });
 
+test('smoothBold: a tall box is never bold, and a short run on a long line needs 1.4x', () => {
+  const a = [rate('as', 1), rate('per', 1), rate('the', 1), rate('plan', 1), rate('given', 1.5), rate('here', 1.5)];
+  a[4].word.box.h = 40; a[5].word.box.h = 40; // row-spanning boxes twice the line's usual height
+  smoothBold(a, [line(...a.map((r) => r.word))]);
+  assert.ok(a.every((r) => !r.word.bold));
+  const b = [rate('as', 1), rate('per', 1), rate('the', 1), rate('plan', 1), rate('Given', 1.35), rate('Here', 1.35)];
+  smoothBold(b, [line(...b.map((r) => r.word))]);
+  assert.ok(b.every((r) => !r.word.bold), '1.35x is enough on a short line, not for a pair on a six-word line');
+  const c = [rate('as', 1), rate('per', 1), rate('the', 1), rate('plan', 1), rate('Given', 1.5), rate('Here', 1.5)];
+  smoothBold(c, [line(...c.map((r) => r.word))]);
+  assert.deepEqual(c.map((r) => !!r.word.bold), [false, false, false, false, true, true]);
+});
+
 const page = (w: number, h: number) => ({ w, h, rgba: new Uint8ClampedArray(w * h * 4).fill(255) });
 const row = (words: OcrWordPx[], y0 = 28) => ({ words, baseline: { x0: 0, y0, x1: 600, y1: y0 }, rowHeight: 23 });
 
