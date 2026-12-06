@@ -175,7 +175,7 @@ Every tool runs on your device. This list is generated from `src/lib/registry.ts
 
 ## AI and models (on device)
 
-Nothing is sent to an AI service. The AI tools run models in your browser. Some use the browser's own built-in AI where it exists (Chrome's Summarizer and Prompt APIs). The rest download an open model **once** from Hugging Face (`huggingface.co`, and its CDN `us.aws.cdn.hf.co`), cache it in the browser and run it locally. Those two hosts are the only network addition to the page's allow-list. They serve model files only, never your documents.
+This app sends nothing to an AI service. The AI tools run models in your browser. Some use the browser's own built-in AI where it exists (Chrome's Summarizer and Prompt APIs). That model is provided and run by the browser, not by this app, so what it does with text is up to the browser; this page cannot promise that text never leaves the device for that engine. Check your browser's own AI privacy settings. Tools that use it say so. The rest download an open model **once** from Hugging Face (`huggingface.co`, and its CDN `us.aws.cdn.hf.co`), cache it in the browser and run it locally. Those two hosts are the only network addition to the page's allow-list. They serve model files only, never your documents.
 
 | Model | Used for | Download size | Licence |
 |---|---|---|---|
