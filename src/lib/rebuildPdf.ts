@@ -3,7 +3,7 @@
 import { LineCapStyle, PDFDocument, TextRenderingMode, popGraphicsState, pushGraphicsState, rgb, setLineWidth, setStrokingColor, setTextRenderingMode, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import { siteFonts } from './compose.ts';
 import { hasKana, loadBank, splitFaces } from './composeFonts.ts';
-import { detectPage } from './edges.ts';
+import { detectPage, detectSheet } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
@@ -18,10 +18,10 @@ export type CleanPlan = PagePlan & { w: number; h: number; fills: Fill[] };
 type Bbox = { x0: number; y0: number; x1: number; y1: number };
 interface TLine { para?: number; baseline: Bbox; bbox: Bbox; rowAttributes?: { row_height?: number; rowHeight?: number }; words: { text: string; confidence: number; bbox: Bbox }[] }
 
-/** A photo of a page: find its edges and flatten it. The page keeps its width in points and takes the new shape. */
-function flatten(src: Img): Img {
-  const { corners: c, found } = detectPage(src);
-  if (!found) return src;
+/** A photo of a page: find its edges and flatten it. A page that is only inside a PDF is flattened only when the sheet clearly sits inside a background. The page keeps its width in points and takes the new shape. */
+function flatten(src: Img, photo: boolean): Img {
+  const c = photo ? (({ corners, found }) => (found ? corners : undefined))(detectPage(src)) : detectSheet(src);
+  if (!c) return src;
   const side = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const W = Math.round(Math.max(side(c[0], c[1]), side(c[3], c[2]))), H = Math.round(Math.max(side(c[0], c[3]), side(c[1], c[2])));
   return { data: warp(src, c, W, H), width: W, height: H };
@@ -166,7 +166,7 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       const p = pages[i], rendered = await p.render(Math.min(DPI, (MAX_SIDE * 72) / Math.max(p.w, p.h)));
       let img: Img = pixels(rendered);
       rendered.width = rendered.height = 0;
-      if (o.photo) img = flatten(img);
+      img = flatten(img, !!o.photo);
       const input = toCanvas(img);
       // first only deskew (rotateAuto); the deskewed image comes back as imageColor
       const turned = await worker.recognize(input, { rotateAuto: true }, { imageColor: true, text: false, blocks: false, hocr: false, tsv: false });

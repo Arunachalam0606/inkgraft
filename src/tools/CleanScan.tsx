@@ -84,7 +84,7 @@ export function CleanScan() {
   };
   const run = () => busy(async () => {
     clear();
-    // shortcut: edge detection runs only when every file is an image; mixed PDF + photo input is not flattened
+    // photos are always flattened; a page inside a PDF only when its sheet clearly sits inside a background (detectSheet)
     const read = await readScan(pages, tesseractCodes(langs), { photo: files.every((f) => f.type.startsWith('image/')), keepUnsure, onStatus: setStatus });
     setScan(read);
     await write(read, !read.review.length);
