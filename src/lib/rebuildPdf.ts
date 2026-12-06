@@ -7,7 +7,7 @@ import { detectPage, detectSheet } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
-import { binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
+import { applyEdits, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
 import { warp, type Pt } from './warp.ts';
 import { woffToSfnt } from './woff.ts';
@@ -94,9 +94,10 @@ async function readLines(worker: Worker, bare: HTMLCanvasElement, status: (s: st
 
 type ReadPage = { png: Blob; flat: Blob; w: number; h: number; lines: OcrLinePx[]; fills: Fill[]; family: Family };
 /** One word for a person to check: where it is, what the original looks like and what was read. */
-export interface ReviewWord { id: string; page: number; box: Box; crop: string; text: string; alts: string[] }
+export interface ReviewWord { id: string; page: number; box: Box; crop: string; text: string; alts: string[]; speck: boolean }
 export interface Scan { pages: (ReadPage & { plan: CleanPlan })[]; review: ReviewWord[] }
-export type Edits = Map<string, { text: string; confirmed: boolean }>;
+/** `dust`: not text, a speck or mark; it is neither typed nor kept as a picture. Unset follows the word's own `speck` suggestion. */
+export type Edits = Map<string, { text: string; confirmed: boolean; dust?: boolean }>;
 
 /** A new document with the faces these words need embedded, and what is needed to measure and type them. */
 async function typesetter(read: ReadPage[], extra: string) {
@@ -208,7 +209,7 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       const pad = Math.round(w.size * 0.5), c = document.createElement('canvas');
       c.width = w.box.w + 2 * pad; c.height = w.box.h + 2 * pad;
       c.getContext('2d')!.drawImage(canvas, w.box.x - pad, w.box.y - pad, c.width, c.height, 0, 0, c.width, c.height);
-      scan.review.push({ id: `${i}-${w.id}`, page: i, box: w.box, crop: c.toDataURL('image/png'), text: w.text, alts: w.alts ?? [] });
+      scan.review.push({ id: `${i}-${w.id}`, page: i, box: w.box, crop: c.toDataURL('image/png'), text: w.text, alts: w.alts ?? [], speck: !!w.speck });
     }
     canvas.width = canvas.height = 0;
   }
@@ -224,13 +225,8 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     onStatus(`Rebuilding page ${i + 1} of ${scan.pages.length}`);
     await new Promise((r) => setTimeout(r));
     const src = scan.pages[i], canvas = draw(await createImageBitmap(src.png));
-    // an unsure word the person emptied, or typed in letters we have no font for, goes back to being a picture
-    const words: (PlacedWord & { checked: boolean })[] = [], patches = [...src.plan.patches];
-    for (const w of src.plan.words) {
-      const edit = edits.get(`${i}-${w.id}`), text = w.unsure && edit ? edit.text.trim() : w.text;
-      if (text && hasGlyphs(text)) words.push({ ...w, text, checked: !w.unsure || !!edit?.confirmed });
-      else patches.push({ x: Math.max(0, w.box.x - 2), y: Math.max(0, w.box.y - 2), w: w.box.w + 4, h: w.box.h + 4 });
-    }
+    // an unsure word the person emptied, or typed in letters we have no font for, goes back to being a picture; dust is dropped
+    const { words, patches, dust } = applyEdits(src.plan, edits, i, hasGlyphs);
     const plan: CleanPlan = { ...src.plan, words, patches };
     plans.push(plan);
     const page = doc.addPage([src.w, src.h]), k = src.w / plan.w;
@@ -251,7 +247,7 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       blank.width = plan.w; blank.height = plan.h;
       const x = blank.getContext('2d')!;
       x.drawImage(canvas, 0, 0);
-      for (const { box } of plan.words) {
+      for (const { box } of [...plan.words, ...dust]) {
         // blank with the colour behind the word: the smallest fill holding its centre, else paper
         const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
         const under = src.fills.findLast((f) => cx >= f.x && cx < f.x + f.w && cy >= f.y && cy < f.y + f.h);

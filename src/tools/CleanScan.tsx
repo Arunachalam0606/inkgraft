@@ -91,7 +91,8 @@ export function CleanScan() {
   });
   const editOf = (w: ReviewWord) => edits.get(w.id) ?? { text: w.text, confirmed: false };
   // a changed reading needs its own confirmation
-  const setEdit = (w: ReviewWord, change: { text?: string; confirmed?: boolean }) => {
+  const dustOf = (w: ReviewWord) => edits.get(w.id)?.dust ?? w.speck;
+  const setEdit = (w: ReviewWord, change: { text?: string; confirmed?: boolean; dust?: boolean }) => {
     setDone(undefined);
     setEdits((m) => new Map(m).set(w.id, { ...(m.get(w.id) ?? { text: w.text }), confirmed: false, ...change }));
   };
@@ -125,17 +126,18 @@ export function CleanScan() {
               </Group>
               <Switch checked={keepUnsure} disabled={!!status} onChange={(v) => { setKeepUnsure(v); clear(); }}>Keep unsure words as pictures</Switch>
               {review.length > 0 && (
-                <Group label={`Words to check (${review.filter((w) => !editOf(w).confirmed).length} of ${review.length} left)`}>
+                <Group label={`Words to check (${review.filter((w) => !editOf(w).confirmed && !dustOf(w)).length} of ${review.length} left)`}>
                   <ul className="space-y-3 md:max-h-[34vh] md:overflow-y-auto md:overscroll-contain md:pr-1">
                     {review.map((w, n) => (
                       <li key={w.id} className="space-y-2 rounded-[20px] bg-raised p-3">
                         <img src={w.crop} alt={`Original of word ${n + 1}`} className="max-h-14 max-w-full rounded-[10px] bg-white" />
-                        <input className={inputCls} dir="auto" aria-label={`Reading of word ${n + 1}`} value={editOf(w).text} onChange={(e) => setEdit(w, { text: e.target.value })} />
+                        <input className={inputCls} dir="auto" aria-label={`Reading of word ${n + 1}`} value={editOf(w).text} onChange={(e) => setEdit(w, { text: e.target.value, dust: false })} />
                         {w.alts.length > 0 && (
                           <div className="flex flex-wrap gap-2">
                             {[w.text, ...w.alts].filter((t) => t !== editOf(w).text).map((t) => <Button key={t} size="sm" variant="ghost" ariaLabel={`Use reading ${t}`} onClick={() => setEdit(w, { text: t })}><span dir="auto">{t}</span></Button>)}
                           </div>
                         )}
+                        <Switch checked={dustOf(w)} onChange={(v) => setEdit(w, { text: editOf(w).text, dust: v })}>Dust or mark, not text{w.speck ? ' (suggested)' : ''}</Switch>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <Checkbox checked={editOf(w).confirmed} onChange={(v) => setEdit(w, { text: editOf(w).text, confirmed: v })}>Checked</Checkbox>
                           <Button size="sm" variant="ghost" ariaLabel={`Jump to word ${n + 1}`} onClick={() => { setCur(w.page); setJump({ ...w }); }}>Jump to word</Button>
@@ -143,7 +145,8 @@ export function CleanScan() {
                       </li>
                     ))}
                   </ul>
-                  <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits(new Map(review.map((w) => [w.id, { text: editOf(w).text, confirmed: true }]))); }}>Confirm all</Button>
+                  {review.some((w) => w.speck) && <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits((m) => { const n = new Map(m); for (const w of review.filter((x) => x.speck)) n.set(w.id, { ...editOf(w), ...n.get(w.id), dust: true }); return n; }); }}>Ignore all dust</Button>}
+                  <Button variant="secondary" className="mt-3 w-full" onClick={() => { setDone(undefined); setEdits(new Map(review.map((w) => [w.id, { text: editOf(w).text, confirmed: true, dust: dustOf(w) }]))); }}>Confirm all</Button>
                 </Group>
               )}
               {out && <Checkbox checked={show} onChange={setShow}>Show areas kept from the original</Checkbox>}

@@ -11,7 +11,7 @@ export interface RgbaImg { data: Uint8ClampedArray; width: number; height: numbe
 export interface OcrLinePx { words: OcrWordPx[]; baseline: { x0: number; y0: number; x1: number; y1: number }; rowHeight: number; para?: number }
 export interface Rule { x0: number; y0: number; x1: number; y1: number; t: number; color?: Rgb; dash?: [on: number, off: number] }
 /** `unsure`: typed, but below the confidence bar, so a person should check it. `line`/`at`: the word's place in `layout`'s input (line, word). */
-export interface PlacedWord { id: number; line: number; at: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[] }
+export interface PlacedWord { id: number; line: number; at: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[]; speck?: boolean }
 export interface PagePlan { words: PlacedWord[]; patches: Box[]; rules: Rule[]; figures: Box[]; boxes: (Box & { t: number; color?: Rgb })[]; layout: ScanLayout }
 
 export const MIN_CONF = 85;
@@ -467,18 +467,92 @@ export function findFigures(mask: Uint8Array, w: number, h: number, text: Box[],
   return boxes;
 }
 
+/** A fast run of straight, evenly spaced dashes or dots (even slanted a few degrees) becomes one axis-aligned rule: median line, first to last piece, one dash pattern. `covered` are the pieces it replaces. */
+export function findDashRows(mask: Uint8Array, w: number, h: number, skip: Box[], rules: Rule[]): { rules: Rule[]; covered: Box[] } {
+  const rest = mask.slice();
+  const clear = (b: Box) => { for (let y = b.y; y < b.y + b.h; y++) rest.fill(0, y * w + b.x, y * w + b.x + b.w); };
+  for (const b of skip) clear(grow(b, 0, w, h));
+  for (const r of rules) clear(grow(ruleBox(r), r.t / 2 + 2, w, h));
+  const seen = new Uint8Array(w * h), pieces: Box[] = [];
+  for (let s = 0; s < rest.length; s++) {
+    if (!rest[s] || seen[s]) continue;
+    const stack = [s];
+    let x0 = w, y0 = h, x1 = 0, y1 = 0, n = 0;
+    seen[s] = 1;
+    while (stack.length) {
+      const k = stack.pop()!, x = k % w, y = (k / w) | 0;
+      n++; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
+        const j = yy * w + xx;
+        if (rest[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    const b = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+    if (n >= 3 && Math.min(b.w, b.h) <= 10 && Math.max(b.w, b.h) <= 80) pieces.push(b);
+  }
+  const out: Rule[] = [], covered: Box[] = [];
+  for (const vertical of [false, true]) {
+    // along = the rule's direction, across = its thickness
+    const lo = (p: Box) => (vertical ? p.y : p.x), len = (p: Box) => (vertical ? p.h : p.w), thick = (p: Box) => (vertical ? p.w : p.h), mid = (p: Box) => (vertical ? p.x + p.w / 2 : p.y + p.h / 2);
+    const chains: Box[][] = [];
+    for (const p of [...pieces].sort((a, b) => lo(a) - lo(b))) {
+      let best: Box[] | undefined, at = Infinity;
+      for (const c of chains) {
+        const q = c[c.length - 1], d = lo(p) - lo(q);
+        // a few degrees of slant is fine; a piece off the line is not
+        if (d > 0 && d < 3 * Math.max(len(p), len(q)) + 12 && Math.abs(mid(p) - mid(q)) <= 2.5 + 0.1 * d && d < at) { best = c; at = d; }
+      }
+      if (best) best.push(p); else chains.push([p]);
+    }
+    for (const c of chains) {
+      if (c.length < 5) continue;
+      const pitches = c.slice(1).map((p, i) => lo(p) - lo(c[i])), pitch = median(pitches), on = median(c.map(len)), t = median(c.map(thick));
+      if (t > 8 || pitches.filter((d) => Math.abs(d - pitch) <= 0.4 * pitch).length < 0.7 * pitches.length) continue;
+      const a0 = lo(c[0]), a1 = lo(c[c.length - 1]) + len(c[c.length - 1]), at = median(c.map(mid)), off = pitch - on;
+      out.push({ ...(vertical ? { x0: at, y0: a0, x1: at, y1: a1 } : { x0: a0, y0: at, x1: a1, y1: at }), t: Math.max(1, t), ...(off >= Math.max(1.5, 0.2 * on) && { dash: [on, off] as [number, number] }) });
+      covered.push(...c.map((p) => grow(p, 1, w, h)));
+    }
+  }
+  // a drawing or a halftone is full of aligned specks; a page has a handful of dashed rules
+  return out.length > 40 ? { rules: [], covered: [] } : { rules: out, covered };
+}
+
+/** Runs of hyphens, dashes or underscores the reader took for a word. */
+const RULE_TEXT = /^[_\-–—]{3,}$/;
 export const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+
+/** Likely a speck of dust or ink, not text: one low-confidence punctuation mark, tiny, alone on its line. Only a suggestion. */
+const isSpeck = (o: OcrWordPx, onLine: number) => onLine === 1 && o.conf < MIN_CONF && !/[\p{L}\p{N}]/u.test(o.text) && o.text.trim().length <= 2 && o.box.w <= 14 && o.box.h <= 14;
+
+/** Typed words and picture patches after the person's choices: a word marked dust is dropped, with no patch either. */
+export function applyEdits(plan: { words: PlacedWord[]; patches: Box[] }, edits: Map<string, { text: string; confirmed: boolean; dust?: boolean }>, page: number, hasGlyphs: (t: string) => boolean) {
+  const words: (PlacedWord & { checked: boolean })[] = [], patches = [...plan.patches], dust: PlacedWord[] = [];
+  for (const w of plan.words) {
+    const edit = w.unsure ? edits.get(`${page}-${w.id}`) : undefined, text = edit ? edit.text.trim() : w.text;
+    if (w.unsure && (edit?.dust ?? !!w.speck)) dust.push(w);
+    else if (text && hasGlyphs(text)) words.push({ ...w, text, checked: !w.unsure || !!edit?.confirmed });
+    else patches.push({ x: Math.max(0, w.box.x - 2), y: Math.max(0, w.box.y - 2), w: w.box.w + 4, h: w.box.h + 4 });
+  }
+  return { words, patches, dust };
+}
 
 export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, hasGlyphs: (text: string) => boolean, unitWidth: (text: string, bold?: boolean) => number, faint = mask, keepUnsure = false, ruleMask = mask): PagePlan {
   const plan: PagePlan = { words: [], patches: [], rules: [], figures: [], boxes: [], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
   const typedLines: OcrLinePx[] = [];
-  const text: Box[] = [];
+  const text: Box[] = [], typedRules: Rule[] = [];
   const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
   const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
   for (const line of lines) {
     // a long "|" or "___" word is a ruled line the OCR read as text: leave it to the rule finder
     // words off the sheet (desk, or a dark band the paper mask drops) would be typed over a blank page: leave them out
-    const words = line.words.filter((o) => o.text.trim() && onSheet(o.box) && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
+    // typed hyphens or underscores are a rule: drawn across the word's box, dashed for hyphens, solid for the rest
+    const ruled = line.words.filter((o) => RULE_TEXT.test(o.text.trim()) && o.box.w >= 3 * o.box.h && onSheet(o.box));
+    for (const o of ruled) {
+      const n = o.text.trim().length, hyphens = !/_/.test(o.text), pitch = o.box.w / n, cy = o.box.y + o.box.h / 2, t = Math.max(1, Math.min(6, o.box.h));
+      typedRules.push({ x0: o.box.x, y0: cy, x1: o.box.x + o.box.w, y1: cy, t, ...(hyphens && pitch >= 2 && { dash: [0.6 * pitch, 0.4 * pitch] as [number, number] }) });
+      text.push(o.box);
+    }
+    const words = line.words.filter((o) => !ruled.includes(o) && o.text.trim() && onSheet(o.box) && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
       .map((o) => ({ ...o, box: grow(o.box, 0, w, h) }));
     if (!words.length) continue;
     const medianH = median(words.map((o) => o.box.h));
@@ -501,15 +575,22 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     words.forEach((o, i) => {
       if (kept[i]) { patch(o.box); return; }
       const baseY = y0 + slope * (o.box.x + o.box.w / 2 - x0);
-      plan.words.push({ id: plan.words.length, line: typedLines.length, at: typed.length, text: o.text, box: o.box, baseY, size, bold: !!o.bold, color: inkColor(rgba, mask, w, o.box), ...(shaky[i] && { unsure: true, alts: o.alts ?? [] }) });
+      plan.words.push({ id: plan.words.length, line: typedLines.length, at: typed.length, text: o.text, box: o.box, baseY, size, bold: !!o.bold, color: inkColor(rgba, mask, w, o.box), ...(shaky[i] && { unsure: true, alts: o.alts ?? [], ...(isSpeck(o, words.length) && { speck: true }) }) });
       typed.push({ ...o, box: { ...o.box, y: baseY - o.box.h } }); // the layout reads a baseline from the word bottoms: use the OCR baseline, not descenders
     });
     if (typed.length) typedLines.push({ words: typed, baseline: line.baseline, rowHeight: size * ROW_TO_SIZE, para: line.para });
   }
   plan.layout = layoutPage(typedLines, { pageW: w, para: typedLines.map((l) => l.para!) });
-  plan.rules = snapGrid(findRules(ruleMask, w, h, text).filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })), w, h).map((r) => ({ ...r, color: inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h)) }));
-  // fainter marks still belong on the page
-  plan.figures = findFigures(faint, w, h, text, plan.rules).filter((b) => onSheet(b) && onPaper(sheet, w, h, grow(b, 2 * CELL, w, h)) >= 0.9); // not the strip along the sheet's edge
+  const found = findRules(ruleMask, w, h, text), dashed = findDashRows(ruleMask, w, h, text, found);
+  plan.rules = snapGrid([...found, ...dashed.rules, ...typedRules].filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })), w, h).map((r) => {
+    const c = inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h));
+    // a dashed rule is sampled from faint, blended pieces: draw it in the text ink, not lavender
+    return { ...r, color: r.dash && lumaAt(c, 0) > 110 && Math.max(...c) - Math.min(...c) < 40 ? ([28, 30, 34] as Rgb) : c };
+  });
+  // fainter marks still belong on the page; the pieces of a dashed rule are drawn as that rule
+  const left = faint.slice();
+  for (const b of dashed.covered) for (let y = b.y; y < b.y + b.h; y++) left.fill(0, y * w + b.x, y * w + b.x + b.w);
+  plan.figures = findFigures(left, w, h, text, plan.rules).filter((b) => onSheet(b) && onPaper(sheet, w, h, grow(b, 2 * CELL, w, h)) >= 0.9); // not the strip along the sheet's edge
   plan.patches = plan.patches.filter(onSheet);
   Object.assign(plan, joinBoxes(plan.rules));
   return plan;

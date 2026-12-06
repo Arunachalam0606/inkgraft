@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { applyEdits, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -261,4 +261,53 @@ test('smoothBold: a word only a little heavier than its own line is not bold', (
   const a = [rate('as', 1.5), rate('per', 1.5), rate('the', 1.45), rate('plan', 1.4), rate('given', 1.4), rate('here', 1.4)];
   smoothBold(a, [line(...a.map((r) => r.word))]);
   assert.ok(a.every((r) => !r.word.bold), 'a whole line at one weight is not marked bold word by word');
+});
+
+const page = (w: number, h: number) => ({ w, h, rgba: new Uint8ClampedArray(w * h * 4).fill(255) });
+const row = (words: OcrWordPx[], y0 = 28) => ({ words, baseline: { x0: 0, y0, x1: 600, y1: y0 }, rowHeight: 23 });
+
+test('a lone low-confidence speck is suggested as dust; applyEdits drops it with no patch, unless kept as text', () => {
+  const { w, h, rgba } = page(600, 300), m = mask(w, h);
+  const p = planPage([row([word('Invoice', 96, 10, 10, 80, 20), word('total', 96, 100, 10, 50, 20)]), row([word('.', 70, 300, 150, 6, 6)], 156)], m, rgba, w, h, () => true, unit);
+  const dot = p.words.find((x) => x.text === '.')!;
+  assert.ok(dot.unsure && dot.speck);
+  assert.ok(!p.words.find((x) => x.text === 'Invoice')!.speck);
+  const dusted = applyEdits(p, new Map(), 0, () => true);
+  assert.deepEqual(dusted.words.map((x) => x.text), ['Invoice', 'total']);
+  assert.equal(dusted.dust.length, 1);
+  assert.equal(dusted.patches.length, 0, 'its pixels are not kept as a picture');
+  const typed = applyEdits(p, new Map([[`0-${dot.id}`, { text: '.', confirmed: true, dust: false }]]), 0, () => true);
+  assert.ok(typed.words.some((x) => x.text === '.') && !typed.dust.length);
+  const marked = applyEdits(p, new Map([[`0-${dot.id}`, { text: 'x', confirmed: false, dust: true }]]), 0, () => true);
+  assert.ok(!marked.words.some((x) => x.text === 'x'));
+});
+
+test('a dashed rule of slanted pieces becomes one straight dashed rule, and its pieces are covered', () => {
+  const w = 600, h = 200, pieces: Box[] = [];
+  for (let i = 0; i < 20; i++) pieces.push({ x: 40 + i * 20, y: 100 + Math.round(i * 0.9), w: 12, h: 3 }); // ~2.6 degrees
+  const r = findDashRows(mask(w, h, ...pieces), w, h, [], []);
+  assert.equal(r.rules.length, 1);
+  const [d] = r.rules;
+  assert.equal(d.y0, d.y1);
+  assert.ok(Math.abs(d.y0 - 109) <= 2, 'median line');
+  assert.equal(d.x0, 40); assert.equal(d.x1, 40 + 19 * 20 + 12);
+  assert.deepEqual(d.dash!.map(Math.round), [12, 8]);
+  assert.equal(r.covered.length, 20);
+});
+
+test('findDashRows leaves a few scattered pieces and solid rules alone', () => {
+  const w = 600, h = 200;
+  assert.equal(findDashRows(mask(w, h, { x: 10, y: 10, w: 8, h: 3 }, { x: 60, y: 90, w: 8, h: 3 }, { x: 300, y: 40, w: 8, h: 3 }), w, h, [], []).rules.length, 0);
+  const solid = findRules(mask(w, h, { x: 20, y: 80, w: 400, h: 2 }), w, h, []);
+  assert.equal(solid.length, 1); assert.equal(solid[0].dash, undefined);
+});
+
+test('typed hyphens become a dashed vector rule and underscores a solid one, not text', () => {
+  const { w, h, rgba } = page(600, 300), m = mask(w, h);
+  const p = planPage([row([word('Amount', 96, 10, 10, 80, 20)]), row([word('-----------------', 90, 10, 60, 170, 3)], 62), row([word('______', 90, 10, 120, 60, 2)], 122)], m, rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => x.text), ['Amount']);
+  const hy = p.rules.find((r) => r.dash && r.y0 < 100)!, un = p.rules.find((r) => !r.dash && r.y0 > 100)!;
+  assert.ok(hy && un);
+  assert.equal(hy.x0, 10); assert.equal(hy.x1, 180);
+  assert.ok(hy.color!.every((v) => v < 100), 'dark ink');
 });
