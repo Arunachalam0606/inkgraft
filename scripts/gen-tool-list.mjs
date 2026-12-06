@@ -22,7 +22,7 @@ for (const c of cats) {
 const block = out.join('\n').trimEnd();
 const file = new URL('../README.md', import.meta.url);
 const md = readFileSync(file, 'utf8');
-const re = /(<!-- tools:start[^>]*-->\n)[\s\S]*?(\n<!-- tools:end -->)/;
+const re = /(<!-- tools:start[^>]*-->)[\s\S]*?(<!-- tools:end -->)/;
 if (!re.test(md)) throw new Error('README.md has no tools:start / tools:end markers');
-writeFileSync(file, md.replace(re, (_, a, b) => `${a}\n${block}\n${b}`));
+writeFileSync(file, md.replace(re, (_, a, b) => `${a}\n\n${block}\n\n${b}`));
 console.log(`README tool list updated: ${total} tools, ${cats.length} categories`);
