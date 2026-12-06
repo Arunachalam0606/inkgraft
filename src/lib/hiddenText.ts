@@ -38,7 +38,8 @@ export const SUGGEST_SYSTEM = 'You complete a sentence in a document where some 
 
 /** The prompt: only the text before and after the gap leaves nothing else to go on, so the model cannot invent the page. */
 export function suggestMessages(before: string, after: string, chars: number): Msg[] {
-  const tidy = (t: string) => t.replace(/\s+/g, ' ').trim();
+  // OCR text is untrusted: control and format characters (bidi overrides) and double quotes could break out of the quoted slot
+  const tidy = (t: string) => t.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/["\u201c\u201d]/g, "'").replace(/\s+/g, ' ').trim();
   return [
     { role: 'system', content: SUGGEST_SYSTEM },
     { role: 'user', content: `Text before the gap: "${tidy(before)}"\nText after the gap: "${tidy(after)}"\nThe gap holds about ${chars} characters. Reply with the missing words only.` },
@@ -48,7 +49,7 @@ export function suggestMessages(before: string, after: string, chars: number): M
 /** A model answer as one editable line: no thinking block, quotes, markdown or "Missing words:" label, and no more than the gap can hold (plus a little slack). */
 export function cleanSuggestion(out: string, chars: number): string {
   let t = out.replace(/<think>[\s\S]*?<\/think>/g, '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
-  t = t.replace(/^(?:the )?(?:missing )?(?:words?|text)\s*:\s*/i, '').replace(/[*_`]/g, '').replace(/^["“'‘]+|["”'’]+$/g, '').trim();
+  t = t.replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/^(?:the )?(?:missing )?(?:words?|text)\s*:\s*/i, '').replace(/[*_`]/g, '').replace(/^["“'‘]+|["”'’]+$/g, '').trim();
   if (t.length <= chars * 1.6) return t;
   return t.slice(0, Math.floor(chars * 1.6)).replace(/\s+\S*$/, '');
 }
@@ -64,9 +65,10 @@ export function paintHidden(img: Img, entries: { box: Box; text: string }[]): Im
   g.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
   for (const { box, text } of typed) {
     const { size, baseline } = planText(box), [r, gr, b] = inkColour(img, box), t = text.trim();
+    g.save(); g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip(); // a long line never leaves its gap
     g.font = `${size}px ${FONT}`; g.fillStyle = `rgb(${r},${gr},${b})`; g.textBaseline = 'alphabetic';
     const k = Math.max(0.7, Math.min(1, box.w / Math.max(1, g.measureText(t).width)));
-    g.save(); g.translate(box.x, baseline); g.scale(k, 1); g.fillText(t, 0, 0); g.restore();
+    g.translate(box.x, baseline); g.scale(k, 1); g.fillText(t, 0, 0); g.restore();
   }
   const out = g.getImageData(0, 0, c.width, c.height);
   c.width = c.height = 0;

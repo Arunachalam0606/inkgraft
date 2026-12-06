@@ -36,3 +36,10 @@ test('an answer becomes one plain editable line, capped to what the gap can hold
   assert.equal(cleanSuggestion('', 20), '');
   assert.ok(cleanSuggestion('one two three four five six seven eight nine ten', 10).length <= 16);
 });
+
+test('control and format characters, such as a right-to-left override, never reach a suggestion or the prompt', () => {
+  assert.equal(cleanSuggestion('next\u202e Friday\u200b\u0007', 20), 'next Friday');
+  const [, user] = suggestMessages('say "hi"\u202e \u201cthere\u201d', 'x\u0000y', 5);
+  assert.ok(!/[\u202e\u0000]/.test(user.content));
+  assert.equal(user.content.split('"').length, 5, 'only the two pairs of quotes the template adds');
+});
