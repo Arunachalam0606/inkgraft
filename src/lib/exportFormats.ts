@@ -16,8 +16,8 @@ export const EXPORT_FORMATS: { value: ExportFormat; label: string; ext: string; 
 
 const NUMERIC = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 
-/** Text that a spreadsheet would run as a formula: it starts with = + - @ tab or CR (after any spaces) and is not a plain number. */
-export const isFormulaText = (v: string) => /^\s*[=+\-@]/.test(v) && !NUMERIC.test(v.trim());
+/** Text that a spreadsheet would run as a formula: it starts with a tab or CR, or with = + - @ after any spaces, and is not a plain number. */
+export const isFormulaText = (v: string) => (/^[\t\r]/.test(v) || /^\s*[=+\-@]/.test(v)) && !NUMERIC.test(v.trim());
 
 /** CSV of every sheet of an .xlsx, one after the other. Text cells that could run as formulas get a leading quote. */
 export function csvFromXlsx(xlsx: Uint8Array) {
