@@ -1,6 +1,5 @@
 // Remove shadows, uneven light, fingers and hands from a photo of a page (pure RGBA buffers, no DOM). tests/shadowClean.test.ts
 import { gauss, type Img } from './filters.ts';
-import { whitenPaper } from './rebuild.ts';
 
 export interface CleanOpts {
   /** 0..1, how far the paper is pulled to flat white (default 0.85: conservative, keeps a hint of the real paper). */
@@ -140,6 +139,7 @@ export function shadowClean(src: Img, { amount = 0.85, shadows = true, hands = t
       d[o + c] = v;
     }
   }
-  if (shadows) whitenPaper(out);
+  // a plain brightness cut: the tile-tone whitenPaper in rebuild.ts would whiten a skin-coloured printed photo as paper
+  if (shadows) for (let i = 0; i < d.length; i += 4) if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] > 215) d[i] = d[i + 1] = d[i + 2] = 255;
   return out;
 }

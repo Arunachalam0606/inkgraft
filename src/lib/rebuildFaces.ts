@@ -30,6 +30,38 @@ function grid(c: CanvasRenderingContext2D, draw: () => void) {
 
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 1;
 
+export interface RatedWord { word: OcrWordPx; over: number; step: number; shape: number }
+
+/** Sets `bold` on the rated words. Ink weight alone is noisy, so short words need clearer proof, a lone bold word needs a bold neighbour, and a mostly bold line is bold throughout. */
+export function smoothBold(rated: RatedWord[], lines: OcrLinePx[]) {
+  const usual = median(rated.map((r) => r.over));
+  // large letters have enough pixels for their shape to decide; small ones are judged by weight alone
+  for (const r of rated) {
+    const k = r.word.text.length <= 3 ? 0.9 : 0.45;
+    r.word.bold = r.word.box.h >= 44 ? r.shape > 0 : r.over > usual * (1 + k * (r.step - 1));
+  }
+  const raw = new Set(rated.filter((r) => r.word.bold).map((r) => r.word));
+  for (const line of lines) {
+    const ws = line.words;
+    for (let i = 0; i < ws.length; i++) if (raw.has(ws[i]) && ws.length > 1 && !raw.has(ws[i - 1]) && !raw.has(ws[i + 1])) ws[i].bold = false;
+    // a word must also stand clear of its own line's usual stroke, or it is a weak call; a word much taller than the
+    // line is a row-spanning box that swallowed the next row's ink, so its weight means nothing
+    const mine = rated.filter((r) => ws.includes(r.word)), plain = mine.filter((r) => !raw.has(r.word)).map((r) => r.over), usualH = median(ws.map((w) => w.box.h));
+    const drop = (r: RatedWord) => { raw.delete(r.word); r.word.bold = false; };
+    if (plain.length > 1) for (const r of mine) if (r.over < median(plain) * 1.3 || r.word.box.h > 1.4 * usualH) drop(r);
+    // on a long line a short run of bold words is more often noise than emphasis: it needs clearer proof
+    if (plain.length > 1 && ws.length >= 6) {
+      for (let i = 0; i < ws.length; i++) {
+        if (!raw.has(ws[i]) || raw.has(ws[i - 1])) continue;
+        let j = i;
+        while (raw.has(ws[j + 1])) j++;
+        if (j - i < 2) for (const r of mine.filter((m) => ws.indexOf(m.word) >= i && ws.indexOf(m.word) <= j)) if (r.over < median(plain) * 1.4) drop(r);
+      }
+    }
+    if (ws.filter((w) => raw.has(w)).length >= 0.6 * ws.length) for (const w of ws) w.bold = true;
+  }
+}
+
 /** Sets `bold` on the words of `lines` and returns the page's family. `mask` is the page's ink. */
 export async function matchFaces(lines: OcrLinePx[], mask: Uint8Array, width: number): Promise<Family> {
   await load();
@@ -67,8 +99,6 @@ export async function matchFaces(lines: OcrLinePx[], mask: Uint8Array, width: nu
     const regular = render(word.text, family, false), bold = render(word.text, family, true);
     return { word, over: total(ink) / (total(regular) || 1), step: total(bold) / (total(regular) || 1), shape: overlap(ink, bold) - overlap(ink, regular) };
   });
-  const usual = median(rated.map((r) => r.over));
-  // large letters have enough pixels for their shape to decide; small ones are judged by weight alone
-  for (const r of rated) r.word.bold = r.word.box.h >= 44 ? r.shape > 0 : r.over > usual * (1 + 0.45 * (r.step - 1));
+  smoothBold(rated, lines);
   return family;
 }

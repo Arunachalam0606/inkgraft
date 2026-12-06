@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extendEdges, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, planPage, prepForOcr, separate, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { smoothBold } from '../src/lib/rebuildFaces.ts';
+import { applyEdits, changeMarks, pageItems, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -89,20 +90,87 @@ test('findFills keeps flat rectangles in their colour, ignores round shapes; sep
   assert.ok(at(clean, 100, 62) > 240);
 });
 
-test('planPage joins same-style neighbours into one run and keeps each colour', () => {
+test('findFills drops boxes beyond the sheet and near-white tints, keeps a real header fill', () => {
+  const raw = solid(400, 300, [170, 150, 120]); // desk
+  paint(raw, { x: 80, y: 0, w: 320, h: 300 }, [225, 225, 225]); // sheet
+  paint(raw, { x: 8, y: 100, w: 48, h: 80 }, [110, 90, 80]); // stain on the desk
+  paint(raw, { x: 120, y: 40, w: 160, h: 40 }, [250, 250, 240]); // tint round a word
+  paint(raw, { x: 120, y: 160, w: 200, h: 48 }, [20, 40, 90]); // header
+  assert.deepEqual(findFills(raw).map((f) => [f.x, f.y, f.w, f.h]), [[120, 160, 200, 48]]);
+});
+
+test('paperMask finds the sheet, fills holes, and planPage drops figures and rules outside it', () => {
+  const w = 400, h = 300, img = solid(w, h, [120, 100, 80]);
+  paint(img, { x: 80, y: 0, w: 320, h: 300 }, [250, 250, 250]);
+  paint(img, { x: 200, y: 100, w: 40, h: 40 }, [20, 40, 90]); // dark fill inside the sheet is paper
+  const sheet = paperMask(img);
+  assert.equal(onPaper(sheet, w, h, { x: 0, y: 0, w: 60, h: 300 }), 0);
+  assert.equal(onPaper(sheet, w, h, { x: 200, y: 100, w: 40, h: 40 }), 1);
+  const m = mask(w, h, { x: 10, y: 50, w: 50, h: 40 }, { x: 10, y: 200, w: 60, h: 3 }, { x: 120, y: 50, w: 50, h: 40 });
+  const p = planPage([], m, img.data, w, h, () => true, unit);
+  assert.deepEqual(p.figures.map((b) => b.x > 80), [true]);
+  assert.equal(p.rules.length, 0);
+});
+
+test('planPage keeps each word with its own colour and its place in the layout', () => {
   const w = 600, h = 100, rgba = new Uint8ClampedArray(w * h * 4), m = mask(w, h);
   const ink = (b: Box, c: number[]) => { for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { m[y * w + x] = 1; rgba.set(c, (y * w + x) * 4); } };
   const words = [word('abcd', 99, 10, 10, 40), word('ef', 99, 60, 10, 20), word('red', 99, 90, 10, 30), word('white', 99, 130, 10, 50)];
   ink(words[0].box, [10, 10, 10]); ink(words[1].box, [10, 10, 10]); ink(words[2].box, [200, 20, 20]); ink(words[3].box, [250, 250, 250]);
   const p = planPage([{ words, baseline: { x0: 0, y0: 28, x1: 600, y1: 28 }, rowHeight: 17.6 }], m, rgba, w, h, () => true, unit);
-  assert.deepEqual(p.words.map((x) => [x.text, x.color]), [['abcd ef', [28, 30, 34]], ['red', [200, 20, 20]], ['white', [255, 255, 255]]]);
+  assert.deepEqual(p.words.map((x) => [x.text, x.color]), [['abcd', [28, 30, 34]], ['ef', [28, 30, 34]], ['red', [200, 20, 20]], ['white', [255, 255, 255]]]);
+  assert.deepEqual(p.words.map((x) => [x.line, x.at]), [[0, 0], [0, 1], [0, 2], [0, 3]]);
+  assert.equal(p.layout.lines[0].segments.length, 1);
+});
+
+test('planPage: a patch stays inside its line band and moves with its line when the layout pushes that line down', () => {
+  const w = 500, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
+  const line = (y: number, tall: Box) => ({ words: [word('abc', 99, 10, y - 18, 60, 20), { ...word('zz', 20), box: tall }], baseline: { x0: 0, y0: y, x1: 500, y1: y }, rowHeight: 20 });
+  const p = planPage([line(28, { x: 300, y: 10, w: 60, h: 60 }), line(33, { x: 300, y: 15, w: 60, h: 20 })], m, rgba, w, h, () => true, unit);
+  const [spanning, small] = p.patches;
+  assert.ok(spanning.y + spanning.h <= 28 + 0.35 * 20 + 1e-9, 'a box spanning two rows is cut at the row band');
+  assert.deepEqual([spanning.line, small.line], [0, 1]);
+  assert.ok(small.dy! > 0, 'the second line was pushed down, its patch goes with it');
+});
+
+test('planPage drops a line of unreadable edge junk entirely, with no patch', () => {
+  const w = 500, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
+  const row = (y: number, words: OcrWordPx[]) => ({ words, baseline: { x0: 0, y0: y, x1: 500, y1: y }, rowHeight: 20 });
+  const p = planPage([row(28, [word('Hello', 99, 10, 10), word('world', 99, 80, 10)]), row(90, [word('x', 10, 10, 72), word('y', 20, 80, 72), word('Hello', 99, 150, 72)]), row(150, [word('x', 10, 10, 132), word('y', 20, 80, 132), word('q', 70, 150, 132)])], m, rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => x.text), ['Hello', 'world', 'Hello']);
+  assert.ok(p.patches.every((b) => b.y < 120), 'the junk line leaves no patch');
+});
+
+test('planPage: a page of many long lines is a drawing; a page of typed words is not', () => {
+  const w = 800, h = 600, rgba = new Uint8ClampedArray(w * h * 4).fill(255);
+  const lines = Array.from({ length: 16 }, (_, i) => [{ x: 40, y: 30 + i * 32, w: 720, h: 2 }, { x: 40 + i * 45, y: 30, w: 2, h: 540 }]).flat();
+  const art = planPage([{ words: [word('A', 90, 300, 100, 14, 20)], baseline: { x0: 0, y0: 118, x1: 800, y1: 118 }, rowHeight: 20 }], mask(w, h, ...lines), rgba, w, h, () => true, unit);
+  assert.equal(art.drawing, true);
+  const ink = [{ x: 10, y: 10, w: 60, h: 20 }, { x: 80, y: 10, w: 60, h: 20 }];
+  const text = planPage([{ words: [word('hello', 99, 10, 10), word('there', 99, 80, 10)], baseline: { x0: 0, y0: 28, x1: 800, y1: 28 }, rowHeight: 20 }], mask(w, h, ...ink), rgba, w, h, () => true, unit);
+  assert.equal(text.drawing, false);
 });
 
 test('extendEdges fills the white wedges left by deskewing with the paper beside them', () => {
   const img = solid(80, 80, [230, 226, 215]);
   paint(img, { x: 0, y: 0, w: 6, h: 20 }, [255, 255, 255]);
-  extendEdges(img);
+  extendEdges(img, 0.1);
   assert.deepEqual([...img.data.slice(0, 3)], [230, 226, 215]);
+});
+
+test('extendEdges fills only the true wedge and never with ink or a dark tone', () => {
+  const img = solid(200, 200, [255, 255, 255]);
+  paint(img, { x: 3, y: 0, w: 197, h: 200 }, [230, 226, 215]); // 3 px wedge at the left, margin-free paper
+  paint(img, { x: 3, y: 0, w: 40, h: 30 }, [40, 40, 40]); // dark text right at the edge
+  extendEdges(img, 0.01);
+  const px = (x: number, y: number) => img.data[(y * 200 + x) * 4];
+  assert.equal(px(0, 100), 230); // wedge filled with paper
+  assert.equal(px(0, 10), 255); // beside ink: left untouched, not dark
+  assert.ok(Array.from({ length: 200 * 200 }, (_, p) => img.data[p * 4]).every((v, p) => v >= 170 || (p % 200 >= 3 && p % 200 < 43 && p < 200 * 30)));
+  const wide = solid(400, 50, [255, 255, 255]);
+  paint(wide, { x: 60, y: 0, w: 340, h: 50 }, [230, 226, 215]); // 60 px white margin: only a wedge-sized run is filled
+  extendEdges(wide, 0.01);
+  assert.deepEqual([0, 2, 3, 30].map((x) => wide.data[(25 * 400 + x) * 4]), [230, 230, 255, 255]);
 });
 
 test('findRules does not draw a line down the middle of a solid round shape', () => {
@@ -131,7 +199,7 @@ test('mergeReadings: a lone retry never becomes sure, agreement does', () => {
   assert.deepEqual([two.conf, two.agreed], [96, true]);
 });
 
-test('planPage types unsure words one by one and flags them; unreadable marks stay pictures', () => {
+test('planPage types unsure words one by one, unflagged; unreadable marks stay pictures', () => {
   const w = 600, h = 100, rgba = new Uint8ClampedArray(w * h * 4), m = mask(w, h, { x: 5, y: 5, w: 300, h: 30 });
   const words = [word('Ref', 96, 10, 10, 30), word('A1', 80, 50, 10, 20), word('B2', 80, 80, 10, 20), word('xq', 20, 200, 10, 20), word('~', 40, 240, 10, 10), word('ok', 20, 260, 10, 20)];
   words[5].agreed = true;
@@ -171,4 +239,181 @@ test('a closed box of four lines becomes one rectangle', () => {
   const { rules, boxes } = joinBoxes(findRules(m, 500, 400, []));
   assert.deepEqual([rules.length, boxes.length], [0, 1]);
   assert.deepEqual([boxes[0].x, boxes[0].y, boxes[0].w, boxes[0].h].map(Math.round), [101, 101, 200, 150]);
+});
+
+const rate = (text: string, over: number) => ({ word: word(text, 90), over, step: 1.5, shape: 0 });
+const line = (...ws: OcrWordPx[]) => ({ words: ws, baseline: { x0: 0, y0: 0, x1: 0, y1: 0 }, rowHeight: 20 });
+
+test('smoothBold: a short word needs more ink than a long one, and a lone heavy word is dropped', () => {
+  const a = [rate('and', 1.3), rate('which', 1.3), rate('plain', 1), rate('words', 1), rate('here', 1)];
+  smoothBold(a, [line(...a.map((r) => r.word))]);
+  assert.deepEqual(a.map((r) => !!r.word.bold), [false, false, false, false, false]); // 'which' has no bold neighbour
+});
+
+test('smoothBold: neighbours keep each other bold and a mostly bold line turns bold throughout', () => {
+  const a = [rate('Total', 1.4), rate('amount', 1.4), rate('due', 1), rate('on', 1), rate('receipt', 1), rate('today', 1)];
+  smoothBold(a, [line(...a.map((r) => r.word))]);
+  assert.deepEqual(a.map((r) => !!r.word.bold), [true, true, false, false, false, false]);
+  const b = [rate('Total', 1.4), rate('amount', 1.4), rate('payable', 1.4), rate('in', 1)];
+  const c = ['due', 'on', 'receipt', 'today', 'here', 'now'].map((t) => rate(t, 1));
+  smoothBold([...b, ...c], [line(...b.map((r) => r.word)), line(...c.map((r) => r.word))]);
+  assert.ok(b.every((r) => r.word.bold)); // 3 of 4 bold
+});
+
+test('smoothBold: a one-word line may be bold on its own', () => {
+  const a = [rate('Invoice', 1.4), rate('x', 1), rate('y', 1), rate('z', 1)];
+  smoothBold(a, [line(a[0].word), line(...a.slice(1).map((r) => r.word))]);
+  assert.equal(a[0].word.bold, true);
+});
+
+const rule = (x0: number, y0: number, x1: number, y1: number, dash?: [number, number]) => ({ x0, y0, x1, y1, t: 2, ...(dash && { dash }) });
+
+test('snapGrid turns slanted, split and dashed table lines into a straight grid', () => {
+  const rules = [
+    rule(100, 200, 300, 200), rule(310, 203, 500, 203), // one row line, split and slanted
+    rule(100, 400, 500, 400, [6, 4]), rule(100, 401, 200, 401),
+    rule(100, 600, 500, 600),
+    rule(100, 200, 100, 600), rule(300, 200, 300, 350), rule(302, 360, 302, 600), rule(500, 200, 500, 600),
+    rule(200, 450, 260, 450, [3, 3]), // dashed fragment inside the table
+  ];
+  const out = snapGrid(rules, 700, 800);
+  assert.equal(out.filter((r) => r.dash).length, 0);
+  const across = out.filter((r) => r.y0 === r.y1), down = out.filter((r) => r.x0 === r.x1);
+  assert.equal(across.length, 3);
+  assert.equal(down.length, 3);
+  for (const r of across) assert.deepEqual([r.x0, r.x1], [100, 500]);
+  for (const r of down) assert.deepEqual([r.y0, r.y1], [200, 600]);
+});
+
+test('snapGrid leaves a lone underline and a table with too few lines alone', () => {
+  const under = [rule(100, 300, 400, 300)];
+  assert.deepEqual(snapGrid(under, 700, 800), under);
+  const few = [rule(100, 200, 500, 200), rule(100, 400, 500, 400), rule(100, 200, 100, 400), rule(500, 200, 500, 400), rule(200, 300, 260, 300, [3, 3])];
+  assert.deepEqual(snapGrid(few, 700, 800), few);
+});
+
+test('snapGrid leaves a drawing with dozens of long strokes each way alone', () => {
+  const drawing = [
+    ...Array.from({ length: 14 }, (_, i) => rule(100, 100 + i * 30, 600, 100 + i * 30)),
+    ...Array.from({ length: 14 }, (_, i) => rule(100 + i * 30, 100, 100 + i * 30, 700)),
+  ];
+  assert.deepEqual(snapGrid(drawing, 700, 800), drawing);
+});
+
+test('smoothBold: a word only a little heavier than its own line is not bold', () => {
+  const a = [rate('as', 1.5), rate('per', 1.5), rate('the', 1.45), rate('plan', 1.4), rate('given', 1.4), rate('here', 1.4)];
+  smoothBold(a, [line(...a.map((r) => r.word))]);
+  assert.ok(a.every((r) => !r.word.bold), 'a whole line at one weight is not marked bold word by word');
+});
+
+test('smoothBold: a tall box is never bold, and a short run on a long line needs 1.4x', () => {
+  const a = [rate('as', 1), rate('per', 1), rate('the', 1), rate('plan', 1), rate('given', 1.5), rate('here', 1.5)];
+  a[4].word.box.h = 40; a[5].word.box.h = 40; // row-spanning boxes twice the line's usual height
+  smoothBold(a, [line(...a.map((r) => r.word))]);
+  assert.ok(a.every((r) => !r.word.bold));
+  const b = [rate('as', 1), rate('per', 1), rate('the', 1), rate('plan', 1), rate('Given', 1.35), rate('Here', 1.35)];
+  smoothBold(b, [line(...b.map((r) => r.word))]);
+  assert.ok(b.every((r) => !r.word.bold), '1.35x is enough on a short line, not for a pair on a six-word line');
+  const c = [rate('as', 1), rate('per', 1), rate('the', 1), rate('plan', 1), rate('Given', 1.5), rate('Here', 1.5)];
+  smoothBold(c, [line(...c.map((r) => r.word))]);
+  assert.deepEqual(c.map((r) => !!r.word.bold), [false, false, false, false, true, true]);
+});
+
+const page = (w: number, h: number) => ({ w, h, rgba: new Uint8ClampedArray(w * h * 4).fill(255) });
+const row = (words: OcrWordPx[], y0 = 28) => ({ words, baseline: { x0: 0, y0, x1: 600, y1: y0 }, rowHeight: 23 });
+
+test('a lone low-confidence speck is only suggested as dust: kept as a picture until the person confirms', () => {
+  const { w, h, rgba } = page(600, 300), m = mask(w, h);
+  const p = planPage([row([word('Invoice', 96, 10, 10, 80, 20), word('total', 96, 100, 10, 50, 20)]), row([word('.', 70, 300, 150, 6, 6)], 156)], m, rgba, w, h, () => true, unit);
+  const dot = p.words.find((x) => x.text === '.')!;
+  assert.ok(dot.unsure && dot.speck);
+  assert.ok(!p.words.find((x) => x.text === 'Invoice')!.speck);
+  const items = pageItems(p, 0), item = items.find((i) => i.id === `0-${dot.id}`)!;
+  assert.equal(item.kind, 'dust');
+  assert.equal(item.suggest, 'dust');
+  assert.equal(item.fallback, 'picture');
+  const kept = applyEdits(p, new Map(), 0, () => true);
+  assert.deepEqual(kept.words.map((x) => x.text), ['Invoice', 'total']);
+  assert.equal(kept.dust.length, 0, 'a suggestion removes nothing');
+  assert.equal(kept.patches.length, 1, 'its pixels stay as a picture');
+  const typed = applyEdits(p, new Map([[`0-${dot.id}`, { text: '.', confirmed: true, choice: 'text' }]]), 0, () => true);
+  assert.ok(typed.words.some((x) => x.text === '.') && !typed.dust.length && !typed.patches.length);
+  const gone = applyEdits(p, new Map([[`0-${dot.id}`, { text: '.', confirmed: true, choice: 'dust' }]]), 0, () => true);
+  assert.ok(!gone.words.some((x) => x.text === '.'));
+  assert.equal(gone.dust.length, 1);
+  assert.equal(gone.patches.length, 0, 'confirmed dust is removed with no picture');
+});
+
+test('a small dot and a kept symbol are listed, kept by default, and can be removed or typed', () => {
+  const { w, h, rgba } = page(600, 400), blot = { x: 400, y: 300, w: 5, h: 5 }, m = mask(w, h, blot, { x: 10, y: 10, w: 130, h: 20 });
+  const p = planPage([row([word('Invoice', 96, 10, 10, 80, 20), word('total', 96, 100, 10, 50, 20), word('§', 40, 200, 10, 12, 20)])], m, rgba, w, h, () => true, unit, m);
+  const dot = pageItems(p, 0).find((i) => i.kind === 'dot' && i.id.startsWith('0-f'))!;
+  assert.ok(dot, 'an ink dot outside any word becomes a listed picture');
+  assert.equal(dot.fallback, 'picture');
+  const sym = pageItems(p, 0).find((i) => i.id.startsWith('0-p'))!;
+  assert.ok(sym.options.includes('text') && sym.text === '§');
+  const def = applyEdits(p, new Map(), 0, () => true);
+  assert.equal(def.figures.length, p.figures.length, 'every figure is kept by default');
+  assert.equal(def.patches.length, p.patches.length);
+  assert.equal(def.extra.length, 0);
+  const typed = applyEdits(p, new Map([[sym.id, { text: '§', confirmed: true, choice: 'text' as const }]]), 0, () => true);
+  assert.equal(typed.extra.length, 1);
+  assert.equal(typed.patches.length, p.patches.length - 1);
+  const gone = applyEdits(p, new Map([[dot.id, { text: '', confirmed: true, choice: 'dust' as const }]]), 0, () => true);
+  assert.equal(gone.figures.length, p.figures.length - 1);
+  assert.equal(gone.dust.length, 1);
+});
+
+test('typed dashes become a rule that a person can keep as a picture, and the preview marks are separate from the plan', () => {
+  const { w, h, rgba } = page(600, 300), m = mask(w, h);
+  const p = planPage([row([word('Name', 96, 10, 10, 60, 20), word('--------', 90, 100, 10, 200, 8)])], m, rgba, w, h, () => true, unit);
+  const it = pageItems(p, 0).find((i) => i.kind === 'rule')!;
+  assert.ok(it && it.fallback === 'rule');
+  assert.equal(applyEdits(p, new Map(), 0, () => true).rules.length, p.rules.length);
+  const pic = applyEdits(p, new Map([[it.id, { text: '', confirmed: true, choice: 'picture' as const }]]), 0, () => true);
+  assert.equal(pic.rules.length, p.rules.length - 1);
+  assert.equal(pic.patches.length, 1);
+  const marks = changeMarks({ ...p, w, h }, def(p));
+  assert.ok(marks.some((x) => x.kind === 'text') && marks.some((x) => x.kind === 'rule'));
+  assert.deepEqual(changeMarks({ ...p, w, h, drawing: true }, def(p)).map((x) => x.kind), ['drawing']);
+});
+const def = (p: Parameters<typeof applyEdits>[0]) => applyEdits(p, new Map(), 0, () => true);
+
+test('a dashed rule of slanted pieces becomes one straight dashed rule, and its pieces are covered', () => {
+  const w = 600, h = 200, pieces: Box[] = [];
+  for (let i = 0; i < 20; i++) pieces.push({ x: 40 + i * 20, y: 100 + Math.round(i * 0.9), w: 12, h: 3 }); // ~2.6 degrees
+  const r = findDashRows(mask(w, h, ...pieces), w, h, [], []);
+  assert.equal(r.rules.length, 1);
+  const [d] = r.rules;
+  assert.equal(d.y0, d.y1);
+  assert.ok(Math.abs(d.y0 - 109) <= 2, 'median line');
+  assert.equal(d.x0, 40); assert.equal(d.x1, 40 + 19 * 20 + 12);
+  assert.deepEqual(d.dash!.map(Math.round), [12, 8]);
+  assert.equal(r.covered.length, 20);
+});
+
+test('findDashRows leaves a few scattered pieces and solid rules alone', () => {
+  const w = 600, h = 200;
+  assert.equal(findDashRows(mask(w, h, { x: 10, y: 10, w: 8, h: 3 }, { x: 60, y: 90, w: 8, h: 3 }, { x: 300, y: 40, w: 8, h: 3 }), w, h, [], []).rules.length, 0);
+  const solid = findRules(mask(w, h, { x: 20, y: 80, w: 400, h: 2 }), w, h, []);
+  assert.equal(solid.length, 1); assert.equal(solid[0].dash, undefined);
+});
+
+test('typed hyphens become a dashed vector rule and underscores a solid one, not text', () => {
+  const { w, h, rgba } = page(600, 300), m = mask(w, h);
+  const p = planPage([row([word('Amount', 96, 10, 10, 80, 20)]), row([word('-----------------', 90, 10, 60, 170, 3)], 62), row([word('______', 90, 10, 120, 60, 2)], 122)], m, rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => x.text), ['Amount']);
+  const hy = p.rules.find((r) => r.dash && r.y0 < 100)!, un = p.rules.find((r) => !r.dash && r.y0 > 100)!;
+  assert.ok(hy && un);
+  assert.equal(hy.x0, 10); assert.equal(hy.x1, 180);
+  assert.ok(hy.color!.every((v) => v < 100), 'dark ink');
+});
+
+test('overlay marks never reach the output: they are computed from the plan without changing it, and the PDF writer does not use them', async () => {
+  const { w, h, rgba } = page(600, 300), p = planPage([row([word('Name', 96, 10, 10, 60, 20)])], mask(w, h), rgba, w, h, () => true, unit);
+  const before = structuredClone(p);
+  changeMarks({ ...p, w, h }, def(p));
+  assert.deepEqual(p, before);
+  const writer = (await import('node:fs')).readFileSync(new URL('../src/lib/rebuildPdf.ts', import.meta.url), 'utf8');
+  assert.ok(!/changeMarks|Mark\b/.test(writer), 'rebuildPdf.ts draws only the plan, never preview marks');
 });

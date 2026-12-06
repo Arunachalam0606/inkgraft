@@ -2,7 +2,7 @@
 import { PDFDocument, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState } from '@cantoo/pdf-lib';
 import { createWorker } from 'tesseract.js';
 import { OPS, type PDFDocumentProxy } from 'pdfjs-dist';
-import { imageCoverage } from './redactionCheck';
+import { imageCoverage, placedScan } from './redactionCheck';
 import { openPdf, readBytes, renderPage, toCanvas } from './pdf';
 import { packBits, type Img } from './filters';
 import type { Word } from './pii';
@@ -112,7 +112,17 @@ export async function loadPages(files: File[]): Promise<SrcPage[]> {
     const doc = await openPdf(bytes);
     for (let n = 1; n <= doc.numPages; n++) {
       const vp = (await doc.getPage(n)).getViewport({ scale: 1 });
-      pages.push({ w: vp.width, h: vp.height, render: (dpi) => renderPage(doc, n, { scale: dpi / 72 }) });
+      // a scan placed on a page of its own colour: keep only the scan (the width in points stays, the height follows the pixels)
+      const page = await doc.getPage(n), box = placedScan(await page.getOperatorList(), OPS as unknown as Record<string, number>, page.getViewport({ scale: 1, rotation: page.rotate }));
+      pages.push({ w: vp.width, h: vp.height, render: async (dpi) => {
+        const full = await renderPage(doc, n, { scale: dpi / 72 });
+        if (!box) return full;
+        const c = document.createElement('canvas'), x0 = Math.round(box.x * full.width), y0 = Math.round(box.y * full.height);
+        c.width = Math.round(box.w * full.width); c.height = Math.round(box.h * full.height);
+        c.getContext('2d')!.drawImage(full, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
+        full.width = full.height = 0;
+        return c;
+      } });
     }
   }
   return pages;

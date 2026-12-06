@@ -1,13 +1,14 @@
 // Rebuild scanned pages as a clean PDF: OCR every page, then draw fills, pictures, ruled lines and typed words on
 // white (planning is in rebuild.ts). Browser only.
-import { LineCapStyle, PDFDocument, TextRenderingMode, popGraphicsState, pushGraphicsState, rgb, setCharacterSqueeze, setLineWidth, setStrokingColor, setTextRenderingMode, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
+import { LineCapStyle, PDFDocument, TextRenderingMode, popGraphicsState, pushGraphicsState, rgb, setLineWidth, setStrokingColor, setTextRenderingMode, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import { siteFonts } from './compose.ts';
 import { hasKana, loadBank, splitFaces } from './composeFonts.ts';
-import { detectPage } from './edges.ts';
+import { detectPage, detectSheet } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
-import { binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, flagUnsure, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb } from './rebuild';
+import { applyEdits, pageItems, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type EditMap, type Fill, type Gray, type PageItem, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
+import { estimateSkew } from './skew';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
 import { warp, type Pt } from './warp.ts';
 import { woffToSfnt } from './woff.ts';
@@ -16,15 +17,30 @@ const DPI = 200;
 const MAX_SIDE = 2600; // px; upscaling a large page only blurs it for the reader
 export type CleanPlan = PagePlan & { w: number; h: number; fills: Fill[] };
 type Bbox = { x0: number; y0: number; x1: number; y1: number };
-interface TLine { baseline: Bbox; bbox: Bbox; rowAttributes?: { row_height?: number; rowHeight?: number }; words: { text: string; confidence: number; bbox: Bbox }[] }
+interface TLine { para?: number; baseline: Bbox; bbox: Bbox; rowAttributes?: { row_height?: number; rowHeight?: number }; words: { text: string; confidence: number; bbox: Bbox }[] }
 
-/** A photo of a page: find its edges and flatten it. The page keeps its width in points and takes the new shape. */
-function flatten(src: Img): Img {
-  const { corners: c, found } = detectPage(src);
-  if (!found) return src;
+/** A photo of a page: find its edges and flatten it. A page that is only inside a PDF is flattened only when the sheet clearly sits inside a background. The page keeps its width in points and takes the new shape. */
+function flatten(src: Img, photo: boolean): Img {
+  const c = photo ? (({ corners, found }) => (found ? corners : undefined))(detectPage(src)) : detectSheet(src);
+  if (!c) return src;
   const side = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const W = Math.round(Math.max(side(c[0], c[1]), side(c[3], c[2]))), H = Math.round(Math.max(side(c[0], c[3]), side(c[1], c[2])));
   return { data: warp(src, c, W, H), width: W, height: H };
+}
+
+/** Turn the page level by the tilt of its text lines; the corners the turn uncovers take the paper colour (the 85th percentile pixel by brightness). */
+function deskew(img: Img): Img {
+  const { width: w, height: h, data } = img, deg = estimateSkew(inkMask(lumaPlane(img), w, h), w, h);
+  if (Math.abs(deg) < 0.3) return img;
+  const px = Array.from({ length: Math.ceil((w * h) / 7) }, (_, k) => k * 7 * 4).sort((a, b) => data[a] + data[a + 1] + data[a + 2] - data[b] - data[b + 1] - data[b + 2]), t = px[Math.floor(0.85 * (px.length - 1))];
+  const src = toCanvas(img), out = document.createElement('canvas'), ctx = out.getContext('2d')!;
+  out.width = w; out.height = h;
+  ctx.fillStyle = `rgb(${data[t]},${data[t + 1]},${data[t + 2]})`; ctx.fillRect(0, 0, w, h);
+  ctx.translate(w / 2, h / 2); ctx.rotate((-deg * Math.PI) / 180); ctx.drawImage(src, -w / 2, -h / 2);
+  src.width = src.height = 0;
+  const turned = pixels(out);
+  out.width = out.height = 0;
+  return { data: turned.data, width: w, height: h };
 }
 
 const toBlob = (c: HTMLCanvasElement, type: string, quality?: number) => new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Out of memory'))), type, quality));
@@ -51,7 +67,8 @@ type Worker = Awaited<ReturnType<typeof ocrWorker>>;
 async function readLines(worker: Worker, bare: HTMLCanvasElement, status: (s: string) => void, label: string): Promise<OcrLinePx[]> {
   const recognise = async (c: HTMLCanvasElement) => {
     const { data } = await worker.recognize(c, {}, { blocks: true });
-    return (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((pa) => pa.lines)) as unknown as TLine[];
+    let para = 0; // one id per Tesseract paragraph, so the layout never joins lines across two
+    return (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((pa) => { para++; return pa.lines.map((l) => Object.assign(l as unknown as TLine, { para })); })) as TLine[];
   };
   const luma = lumaPlane(pixels(bare)), w = bare.width, h = bare.height;
   // a first, plain pass only to learn how tall the rows are
@@ -61,6 +78,7 @@ async function readLines(worker: Worker, bare: HTMLCanvasElement, status: (s: st
   const lines: OcrLinePx[] = (await recognise(input)).map((l) => ({
     baseline: { x0: l.baseline.x0 / k, y0: l.baseline.y0 / k, x1: l.baseline.x1 / k, y1: l.baseline.y1 / k },
     rowHeight: rowOf(l) / k,
+    para: l.para,
     words: l.words.map((o) => ({ text: o.text, conf: o.confidence, box: { x: o.bbox.x0 / k, y: o.bbox.y0 / k, w: (o.bbox.x1 - o.bbox.x0) / k, h: (o.bbox.y1 - o.bbox.y0) / k } })),
   }));
   input.width = input.height = 0;
@@ -90,11 +108,11 @@ async function readLines(worker: Worker, bare: HTMLCanvasElement, status: (s: st
   return lines;
 }
 
-type ReadPage = { png: Blob; flat: Blob; w: number; h: number; lines: OcrLinePx[]; fills: Fill[]; family: Family };
-/** One word for a person to check: where it is, what the original looks like and what was read. */
-export interface ReviewWord { id: string; page: number; box: Box; crop: string; text: string; alts: string[] }
+type ReadPage = { png: Blob; flat: Blob; w: number; h: number; lines: OcrLinePx[]; fills: Fill[]; family: Family; fixed: string[] };
+/** One item for a person to approve, with a picture of the original. */
+export interface ReviewWord extends PageItem { crop: string }
 export interface Scan { pages: (ReadPage & { plan: CleanPlan })[]; review: ReviewWord[] }
-export type Edits = Map<string, { text: string; confirmed: boolean }>;
+export type Edits = EditMap;
 
 /** A new document with the faces these words need embedded, and what is needed to measure and type them. */
 async function typesetter(read: ReadPage[], extra: string) {
@@ -134,29 +152,25 @@ async function typesetter(read: ReadPage[], extra: string) {
   const width = (parts: Piece[], size: number) => parts.reduce((n, p) => n + p.font.widthOfTextAtSize(p.text, size), 0);
   const color = ([r, g, b]: Rgb) => rgb(r / 255, g / 255, b / 255);
 
-  /** `text` from x (points) with its baseline at y, fitted towards `boxW` wide (never past 80–120%). */
-  const type = (page: PDFPage, parts: Piece[], x: number, y: number, size: number, boxW: number, ink: Rgb, o: { bold?: boolean } = {}) => {
-    let squeeze = Math.min(1.2, Math.max(0.8, boxW / width(parts, size) || 1));
-    if (Math.abs(squeeze - 1) < 0.008) squeeze = 1; // equal scaling lets the editor join neighbouring runs
-    page.pushOperators(pushGraphicsState(), setCharacterSqueeze(squeeze * 100));
+  /** `parts` from x (points) with the baseline at y, at their natural width. */
+  const type = (page: PDFPage, parts: Piece[], x: number, y: number, size: number, ink: Rgb, o: { bold?: boolean } = {}) => {
     for (const part of parts) {
       // only the Noto fallback has no bold face
       const fake = o.bold && part.fallback;
       if (fake) page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.FillAndOutline), setStrokingColor(color(ink)), setLineWidth(size * 0.028));
       page.drawText(part.text, { x, y, size, font: part.font, color: color(ink) });
       if (fake) page.pushOperators(popGraphicsState());
-      x += part.font.widthOfTextAtSize(part.text, size) * squeeze;
+      x += part.font.widthOfTextAtSize(part.text, size);
     }
-    page.pushOperators(popGraphicsState());
   };
 
   const hasGlyphs = (t: string) => splitFaces(fonts.manifest, t, ja).every((p) => p.file);
   const unitWidth = (family: Family) => (t: string, bold?: boolean) => (hasGlyphs(t) ? width(split(t, family, !!bold), 100) / 100 : 0);
-  return { doc, split, type, color, hasGlyphs, unitWidth };
+  return { doc, split, type, color, hasGlyphs, unitWidth, width };
 }
 
 /** Pass 1: clean and read every page, plan it, and cut out the words a person should check. */
-export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: boolean; keepUnsure?: boolean; onStatus?: (s: string) => void } = {}): Promise<Scan> {
+export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: boolean; keepUnsure?: boolean; retype?: boolean; onStatus?: (s: string) => void } = {}): Promise<Scan> {
   const status = o.onStatus ?? (() => undefined);
   status('Loading the text engine');
   const worker = await ocrWorker(undefined, langs);
@@ -168,13 +182,14 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       const p = pages[i], rendered = await p.render(Math.min(DPI, (MAX_SIDE * 72) / Math.max(p.w, p.h)));
       let img: Img = pixels(rendered);
       rendered.width = rendered.height = 0;
-      if (o.photo) img = flatten(img);
+      const flat0 = flatten(img, !!o.photo), turned0 = deskew(flat0), fixed = [...(flat0 !== img ? ['cropped'] : []), ...(turned0 !== flat0 ? ['straightened'] : [])];
+      img = turned0;
       const input = toCanvas(img);
       // first only deskew (rotateAuto); the deskewed image comes back as imageColor
       const turned = await worker.recognize(input, { rotateAuto: true }, { imageColor: true, text: false, blocks: false, hocr: false, tsv: false });
       input.width = input.height = 0;
       const canvas = draw(await decode(turned.data.imageColor!)), raw = pixels(canvas);
-      if (turned.data.rotateRadians) extendEdges(raw);
+      if (turned.data.rotateRadians) extendEdges(raw, turned.data.rotateRadians);
       const fills = findFills(raw), clean = applyFilter(raw, { ...ORIGINAL, shadows: 1 });
       whitenPaper(clean);
       const flat = separate(raw, clean, fills);
@@ -191,7 +206,7 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       const family = await matchFaces(lines, inkMask(lumaPlane(flat), flat.width, flat.height), flat.width);
       const marks = toCanvas(flat);
       // the page width in points is kept (a flattened photo changes shape, so the height follows the pixels)
-      read.push({ png: await toBlob(canvas, 'image/png'), flat: await toBlob(marks, 'image/png'), w: p.w, h: (p.w * canvas.height) / canvas.width, lines, fills: fills.map(({ x, y, w, h, color }) => ({ x, y, w, h, color })), family });
+      read.push({ png: await toBlob(canvas, 'image/png'), flat: await toBlob(marks, 'image/png'), w: p.w, h: (p.w * canvas.height) / canvas.width, lines, fills: fills.map(({ x, y, w, h, color }) => ({ x, y, w, h, color })), family, fixed });
       canvas.width = canvas.height = marks.width = marks.height = 0;
     }
   } finally { await worker.terminate(); }
@@ -205,74 +220,105 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
     marks.width = marks.height = 0;
     const plan = planPage(src.lines, mask, img.data, img.width, img.height, set.hasGlyphs, set.unitWidth(src.family), inkMask(luma, img.width, img.height, 205), o.keepUnsure,
       Uint8Array.from(binarize({ data: luma, width: img.width, height: img.height }, 25).data, (v) => (v ? 0 : 1)));
+    if (o.retype) plan.drawing = false;
     scan.pages.push({ ...src, plan: { ...plan, fills: src.fills, w: img.width, h: img.height } });
-    for (const w of plan.words.filter((x) => x.unsure)) {
-      const pad = Math.round(w.size * 0.5), c = document.createElement('canvas');
-      c.width = w.box.w + 2 * pad; c.height = w.box.h + 2 * pad;
-      c.getContext('2d')!.drawImage(canvas, w.box.x - pad, w.box.y - pad, c.width, c.height, 0, 0, c.width, c.height);
-      scan.review.push({ id: `${i}-${w.id}`, page: i, box: w.box, crop: c.toDataURL('image/png'), text: w.text, alts: w.alts ?? [] });
+    // a page kept as a picture lists nothing: it is one picture already
+    for (const it of pageItems(plan, i)) {
+      const pad = 10, cw = it.box.w + 2 * pad, ch = it.box.h + 2 * pad, k = Math.min(1, 240 / Math.max(cw, ch)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(cw * k)); c.height = Math.max(1, Math.round(ch * k));
+      c.getContext('2d')!.drawImage(canvas, it.box.x - pad, it.box.y - pad, cw, ch, 0, 0, c.width, c.height);
+      scan.review.push({ ...it, crop: c.toDataURL('image/png') });
+      c.width = c.height = 0;
     }
     canvas.width = canvas.height = 0;
   }
   return scan;
 }
 
-/** Pass 2: draw the planned pages with the person's corrections. A word nobody confirmed is highlighted. */
+/** Pass 2: draw the planned pages with the person's corrections. Unsure words are typed like the rest; the page carries no marks. */
 export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: (s: string) => void = () => undefined) {
   const set = await typesetter(scan.pages, [...edits.values()].map((e) => e.text).join(' '));
-  const { doc, split, type, color, hasGlyphs } = set;
+  const { doc, split, type, color, hasGlyphs, width } = set;
   const plans: CleanPlan[] = [];
-  let unchecked = 0;
   for (let i = 0; i < scan.pages.length; i++) {
     onStatus(`Rebuilding page ${i + 1} of ${scan.pages.length}`);
     await new Promise((r) => setTimeout(r));
     const src = scan.pages[i], canvas = draw(await createImageBitmap(src.png));
-    // an unsure word the person emptied, or typed in letters we have no font for, goes back to being a picture
-    const words: (PlacedWord & { checked: boolean })[] = [], patches = [...src.plan.patches];
-    for (const w of src.plan.words) {
-      const edit = edits.get(`${i}-${w.id}`), text = w.unsure && edit ? edit.text.trim() : w.text;
-      if (text && hasGlyphs(text)) words.push({ ...w, text, checked: !w.unsure || !!edit?.confirmed });
-      else patches.push({ x: Math.max(0, w.box.x - 2), y: Math.max(0, w.box.y - 2), w: w.box.w + 4, h: w.box.h + 4 });
-    }
-    const plan: CleanPlan = { ...src.plan, words, patches };
+    // an unsure word the person emptied, or typed in letters we have no font for, goes back to being a picture; dust is dropped
+    const { words, patches, dust, extra, figures, rules } = applyEdits(src.plan, edits, i, hasGlyphs);
+    const plan: CleanPlan = { ...src.plan, words, patches, figures, rules };
     plans.push(plan);
     const page = doc.addPage([src.w, src.h]), k = src.w / plan.w;
+    if (plan.drawing) {
+      // line art with labels: the whitened page as one picture, its words as invisible text so it still searches and selects
+      const jpg = await doc.embedJpg(new Uint8Array(await (await toBlob(canvas, 'image/jpeg', 0.9)).arrayBuffer()));
+      page.drawImage(jpg, { x: 0, y: 0, width: src.w, height: src.h });
+      page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible));
+      for (const w of words) type(page, split(w.text, src.family, false), w.box.x * k, src.h - w.baseY * k, (w.size / ROW_TO_SIZE) * k, w.color);
+      page.pushOperators(popGraphicsState());
+      canvas.width = canvas.height = 0;
+      continue;
+    }
     for (const f of src.fills) page.drawRectangle({ x: f.x * k, y: src.h - (f.y + f.h) * k, width: f.w * k, height: f.h * k, color: color(f.color) });
 
-    const crop = async (from: HTMLCanvasElement, b: Box, filter = 'none') => {
+    const crop = async (from: HTMLCanvasElement, b: Box, filter = 'none', dy = 0) => {
       const c = document.createElement('canvas');
       c.width = b.w; c.height = b.h;
       const cx = c.getContext('2d')!;
       cx.filter = filter; cx.drawImage(from, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
       const jpg = await doc.embedJpg(new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.9)).arrayBuffer()));
       c.width = c.height = 0;
-      page.drawImage(jpg, { x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k });
+      page.drawImage(jpg, { x: b.x * k, y: src.h - (b.y + b.h + dy) * k, width: b.w * k, height: b.h * k });
     };
-    if (plan.figures.length) {
+    if (figures.length) {
       // words that will be typed are blanked out of the pictures, or they would show twice
       const blank = document.createElement('canvas');
       blank.width = plan.w; blank.height = plan.h;
       const x = blank.getContext('2d')!;
       x.drawImage(canvas, 0, 0);
-      for (const { box } of plan.words) {
+      for (const { box } of [...plan.words, ...dust]) {
         // blank with the colour behind the word: the smallest fill holding its centre, else paper
         const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
         const under = src.fills.findLast((f) => cx >= f.x && cx < f.x + f.w && cy >= f.y && cy < f.y + f.h);
         x.fillStyle = under ? `rgb(${under.color})` : '#fff';
         x.fillRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
       }
-      for (const f of plan.figures) await crop(blank, f);
+      for (const f of figures) await crop(blank, f);
       blank.width = blank.height = 0;
     }
-    for (const p of plan.patches) await crop(canvas, p, 'brightness(0.92) contrast(1.6)'); // faint originals sit better beside typed text
+    for (const p of plan.patches) await crop(canvas, p, 'none', p.dy); // the page is already whitened against its own paper tone
     canvas.width = canvas.height = 0;
-    for (const r of plan.rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt, ...(r.dash && { dashArray: r.dash.map((v) => v * k) }) });
+    for (const r of rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt, ...(r.dash && { dashArray: r.dash.map((v) => v * k) }) });
     for (const b of plan.boxes) page.drawRectangle({ x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k, borderWidth: b.t * k, borderColor: color(b.color!) });
-    for (const w of words) {
-      type(page, split(w.text, src.family, w.bold), w.box.x * k, src.h - w.baseY * k, w.size * k, w.box.w * k, w.color, { bold: w.bold });
-      if (!w.checked) { unchecked++; flagUnsure(doc, page, [w.box.x * k, src.h - (w.box.y + w.box.h) * k, (w.box.x + w.box.w) * k, src.h - w.box.y * k]); }
-    }
+    // kept marks the person chose to type sit where they were
+    for (const e of extra) type(page, split(e.text, src.family, e.bold), e.box.x * k, src.h - e.baseY * k, e.size * k, e.color, { bold: e.bold });
+    // typeset from the layout: one run per segment at its tab stop, on the block's regular baseline, in its size class
+    const { layout } = plan, blockOf = new Map(layout.blocks.flatMap((b) => b.lines.map((i) => [i, b] as const)));
+    layout.lines.forEach((line, li) => {
+      const pt = (line.size / ROW_TO_SIZE) * k, y = src.h - line.baseline * k, block = blockOf.get(li)!;
+      const space = width(split(' ', src.family, false), pt), alone = line.segments.length === 1;
+      for (const seg of line.segments) {
+        const ws = words.filter((w) => w.line === line.src && w.at >= seg.first && w.at <= seg.last);
+        if (!ws.length) continue;
+        // justified lines are typed word by word: PDF word spacing (Tw) does nothing to the embedded two-byte fonts
+        const justify = line.justified && alone && ws.length > 1, runs: PlacedWord[][] = [];
+        for (const w of ws) {
+          const r = runs[runs.length - 1], p = r?.[r.length - 1];
+          if (!justify && p && p.bold === w.bold && !RTL.test(p.text + w.text) && p.color.every((v, c) => Math.abs(v - w.color[c]) < 60)) r.push(w); else runs.push([w]);
+        }
+        const texts = runs.map((r) => r.map((w) => w.text).join(' ')), wide = texts.map((t, i) => width(split(t, src.family, runs[i][0].bold), pt));
+        const total = wide.reduce((n, v) => n + v, 0);
+        let x = seg.x0 * k, gap = space;
+        if (justify) { const e = (block.right * k - x - total) / (runs.length - 1); if (e >= 0 && e <= 4 * space) gap = e; }
+        else if (alone && block.align === 'center') x = ((seg.x0 + seg.x1) / 2) * k - (total + space * (runs.length - 1)) / 2;
+        else if (alone && block.align === 'right') x = seg.x1 * k - (total + space * (runs.length - 1));
+        runs.forEach((r, i) => {
+          type(page, split(texts[i], src.family, r[0].bold), RTL.test(texts[i]) ? r[0].box.x * k : x, y, pt, r[0].color, { bold: r[0].bold });
+          x += wide[i] + gap;
+        });
+      }
+    });
   }
   const sum = (f: (p: CleanPlan) => number) => plans.reduce((n, p) => n + f(p), 0);
-  return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => p.patches.length), figures: sum((p) => p.figures.length), unchecked } };
+  return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => (p.drawing ? 0 : p.patches.length)), figures: sum((p) => (p.drawing ? 0 : p.figures.length)) } };
 }
