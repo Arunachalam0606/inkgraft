@@ -16,8 +16,8 @@ export const EXPORT_FORMATS: { value: ExportFormat; label: string; ext: string; 
 
 const NUMERIC = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 
-/** Text that a spreadsheet would run as a formula: it starts with = + - @ tab or CR and is not a plain number. */
-export const isFormulaText = (v: string) => /^[=+\-@\t\r]/.test(v) && !NUMERIC.test(v.trim());
+/** Text that a spreadsheet would run as a formula: it starts with = + - @ tab or CR (after any spaces) and is not a plain number. */
+export const isFormulaText = (v: string) => /^\s*[=+\-@]/.test(v) && !NUMERIC.test(v.trim());
 
 /** CSV of every sheet of an .xlsx, one after the other. Text cells that could run as formulas get a leading quote. */
 export function csvFromXlsx(xlsx: Uint8Array) {
@@ -27,21 +27,27 @@ export function csvFromXlsx(xlsx: Uint8Array) {
     for (const [addr, cell] of Object.entries(sheet)) {
       if (addr[0] !== '!' && cell.t === 's' && typeof cell.v === 'string' && isFormulaText(cell.v)) cell.v = cell.w = `'${cell.v}`;
     }
-    return XLSX.utils.sheet_to_csv(sheet);
+    return XLSX.utils.sheet_to_csv(sheet, { forceQuotes: true }) // quoted so a ; delimiter cannot split a cell into a formula;
   }).join('\n');
 }
+
+const safe = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+/, '') || 'document';
+
+const MAX_SIDE = 4096;
+const MAX_IMAGE_PAGES = 200;
 
 /** Zip of named files. */
 export async function zipFiles(files: { name: string; data: Uint8Array | Blob | string }[]) {
   const zip = new JSZip();
-  for (const f of files) zip.file(f.name, f.data);
+  for (const f of files) zip.file(safe(f.name), f.data);
   return zip.generateAsync({ type: 'uint8array' });
 }
 
 const meta = (f: ExportFormat) => EXPORT_FORMATS.find((x) => x.value === f)!;
 
 /** shortcut: images are rendered at 150 DPI; one page gives one image, several pages give a zip of images. */
-export async function exportPdf(bytes: Uint8Array, format: ExportFormat, base: string): Promise<Exported> {
+export async function exportPdf(bytes: Uint8Array, format: ExportFormat, name: string): Promise<Exported> {
+  const base = safe(name);
   const { ext, type } = meta(format);
   const out = (data: Uint8Array | Blob, e = ext, t = type): Exported => ({ data, name: `${base}.${e}`, type: t });
   if (format === 'pdf') return out(bytes);
@@ -63,9 +69,11 @@ export async function exportPdf(bytes: Uint8Array, format: ExportFormat, base: s
     };
     if (format === 'txt') return out(new Blob([await text()], { type }));
     const mime = format === 'png' ? 'image/png' : 'image/jpeg';
+    if (doc.numPages > MAX_IMAGE_PAGES) throw new Error(`Too many pages to export as images (${doc.numPages}). The limit is ${MAX_IMAGE_PAGES}.`);
     const images: { name: string; data: Blob }[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
-      const c = await renderPage(doc, n, { scale: 150 / 72 });
+      const { width, height } = (await doc.getPage(n)).getViewport({ scale: 1 });
+      const c = await renderPage(doc, n, { scale: Math.min(150 / 72, MAX_SIDE / Math.max(width, height)) });
       const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not encode the page'))), format === 'zip' ? 'image/jpeg' : mime, 0.9));
       c.width = c.height = 0;
       images.push({ name: `${base}-${n}.${format === 'png' ? 'png' : 'jpg'}`, data: blob });

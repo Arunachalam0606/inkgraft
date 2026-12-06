@@ -9,22 +9,27 @@ test('csv carries every sheet of the spreadsheet, quoting commas', () => {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['item', 'cost'], ['pen, blue', 3]]), 'A');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['x']]), 'B');
   const csv = csvFromXlsx(new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })));
-  assert.equal(csv, 'item,cost\n"pen, blue",3\nx');
+  assert.equal(csv, '"item","cost"\n"pen, blue","3"\n"x"');
 });
 
 test('csv defuses formulas in text cells but leaves numbers alone', () => {
   const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([['=HYPERLINK("x")', '@SUM(1)', '-12.50', 'plain', -3]]);
+  const ws = XLSX.utils.aoa_to_sheet([['=HYPERLINK("x")', '@SUM(1)', '-12.50', 'plain', -3, 'a;=1+1', ' =1+1']]);
   ws.C1 = { t: 's', v: '-12.50' }; // OCR text that only looks like a number
   XLSX.utils.book_append_sheet(wb, ws, 'A');
   const csv = csvFromXlsx(new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })));
-  assert.equal(csv, `"'=HYPERLINK(""x"")",'@SUM(1),-12.50,plain,-3`);
+  assert.equal(csv, `"'=HYPERLINK(""x"")","'@SUM(1)","-12.50","plain","-3","a;=1+1","' =1+1"`);
 });
 
 test('zip holds the named files', async () => {
   const zip = await JSZip.loadAsync(await zipFiles([{ name: 'a.txt', data: 'hi' }, { name: 'b.bin', data: new Uint8Array([1, 2]) }]));
   assert.deepEqual(Object.keys(zip.files).sort(), ['a.txt', 'b.bin']);
   assert.equal(await zip.file('a.txt')!.async('string'), 'hi');
+});
+
+test('zip entry names cannot escape the archive', async () => {
+  const zip = await JSZip.loadAsync(await zipFiles([{ name: '..\\..\\x.pdf', data: 'a' }, { name: '../y.txt', data: 'b' }]));
+  assert.deepEqual(Object.keys(zip.files).sort(), ['_.._x.pdf', '_y.txt']);
 });
 
 test('each format has a unique extension and a MIME type', () => {
