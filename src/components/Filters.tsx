@@ -31,7 +31,7 @@ export function useFilterPages(previewDpi: number, initial: FilterSet = ORIGINAL
   useEffect(() => {
     let alive = true;
     setBefore(undefined);
-    void pages[cur]?.render(previewDpi).then((c) => { if (alive) setBefore(pixels(c)); c.width = c.height = 0; });
+    void pages[cur]?.render(Math.min(previewDpi, (4000 * 72) / Math.max(pages[cur].w, pages[cur].h))).then((c) => { if (alive) setBefore(pixels(c)); c.width = c.height = 0; });
     return () => { alive = false; };
   }, [pages, cur, previewDpi]);
   const reset = () => { setFiles([]); setPages([]); setFilters([]); setBefore(undefined); };

@@ -109,7 +109,7 @@ export function Scanner() {
     catch { setError('Camera unavailable or permission denied — you can add photos instead.'); }
   };
   const capture = () => { const v = video.current!; add(fromSource(v, v.videoWidth, v.videoHeight)); };
-  const addFiles = async (list: FileList | null) => { for (const f of Array.from(list ?? [])) { const b = await createImageBitmap(f); add(fromSource(b, b.width, b.height)); } };
+  const addFiles = async (list: FileList | null) => { for (const f of Array.from(list ?? [])) { const b = await createImageBitmap(f); if (b.width * b.height > 40e6) { b.close(); setError(`${f.name} is too large (over 40 megapixels). Use a smaller photo.`); continue; } add(fromSource(b, b.width, b.height)); } };
   const tidy = (img: Img) => (clean ? shadowClean(img, { amount }) : img);
   const upd = (patch: Partial<Shot>) => setShots((all) => all.map((s) => (s.id === cur ? { ...s, ...patch } : s)));
 

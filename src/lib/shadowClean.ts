@@ -10,6 +10,7 @@ export interface CleanOpts {
   hands?: boolean;
 }
 
+const MAX_PIXELS = 40e6; // a 40 MP RGBA copy is 160 MB; beyond that the tab would run out of memory
 const WORK = 240; // longest side of the working copy: paper light and hands are low-frequency
 const R = 6; // closing radius at working size: ink and strokes thinner than ~2R px vanish, shading survives
 
@@ -111,6 +112,7 @@ function sample(p: Float32Array, sw: number, sh: number, x: number, y: number, w
  * good: only the paper is rebuilt, never the words.
  */
 export function shadowClean(src: Img, { amount = 0.85, shadows = true, hands = true }: CleanOpts = {}): Img {
+  if (src.width * src.height > MAX_PIXELS) throw new Error('This image is too large to clean (over 40 megapixels). Use a smaller photo or a lower resolution.');
   const { width: w, height: h } = src, out = { data: new Uint8ClampedArray(src.data), width: w, height: h };
   if (amount <= 0 || (!shadows && !hands) || w < 8 || h < 8) return out;
   const { planes, sw, sh } = shrink(src);

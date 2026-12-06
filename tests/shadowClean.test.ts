@@ -48,3 +48,7 @@ test('amount 0 or both parts off returns the page untouched', () => {
   assert.deepEqual(shadowClean(src, { amount: 0 }).data, src.data);
   assert.deepEqual(shadowClean(src, { shadows: false, hands: false }).data, src.data);
 });
+
+test('refuses an image over 40 megapixels before copying it', () => {
+  assert.throws(() => shadowClean({ data: new Uint8ClampedArray(0), width: 8000, height: 5001 }), /too large/);
+});

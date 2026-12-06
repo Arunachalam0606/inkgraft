@@ -12,6 +12,7 @@ import { baseName, download, formatBytes, pixels, toCanvas } from '../lib/pdf';
 
 const PREVIEW_DPI = 100;
 const QUALITY = 0.88;
+const MAX_SIDE = 4000; // px; a 300 DPI render of a large page would otherwise exhaust memory
 
 export function ShadowClean() {
   const { files, pages, cur, setCur, before, error, setError, loading, open, reset } = useFilterPages(PREVIEW_DPI, ORIGINAL);
@@ -38,7 +39,7 @@ export function ShadowClean() {
       for (let i = 0; i < pages.length; i++) {
         setStatus(`Cleaning page ${i + 1} of ${pages.length}`);
         await new Promise((r) => setTimeout(r)); // let the progress paint between heavy pages
-        const p = pages[i], canvas = await p.render(dpi), clean = shadowClean(pixels(canvas), { amount, shadows, hands });
+        const p = pages[i], canvas = await p.render(Math.min(dpi, (MAX_SIDE * 72) / Math.max(p.w, p.h))), clean = shadowClean(pixels(canvas), { amount, shadows, hands });
         canvas.width = canvas.height = 0;
         if (as === 'pdf') { await addImagePage(out, clean, p.w, p.h, QUALITY); continue; }
         const c = toCanvas(clean), blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), mime, QUALITY));
