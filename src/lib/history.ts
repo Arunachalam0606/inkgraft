@@ -21,14 +21,14 @@ export interface Store {
 }
 
 /** The privacy copy, one source for the consent card, Settings and the History page. */
-export const KEPT_COPY = 'Files you open and the results stay in this browser so you can use them again without uploading. They are never sent anywhere.';
+export const KEPT_COPY = 'Files you open and the results stay in this browser so you can use them again without uploading. They are never sent anywhere. Anyone using this browser can open them.';
 export const EXPIRY_COPY = 'They are deleted 7 days after use, the next time inkgraft is opened in this browser at the latest.';
-export const NEVER_COPY = 'Protect, unlock, redact and password-protected files are never kept.';
+export const NEVER_COPY = 'Never kept: password-protected PDFs, and anything from Protect PDF, Remove Password, Unlock PDF, Redact PDF, Auto-Redact PII, Redaction Checker, Privacy Risk Scanner, Scan Document, Sign PDF and P2P File Share. Results of Fill PDF Form are kept.';
 
 export const blobKey = (side: 'in' | 'out', i: number) => `${side}${i}`;
 
-/** Tools whose files are secrets by nature: never recorded. */
-const SENSITIVE = new Set(['encrypt', 'unlock', 'unlock-restrictions', 'redact', 'auto-redact', 'redaction-checker', 'privacy-scanner']);
+/** Tools whose files are secrets by nature: never recorded. Keep NEVER_COPY in step with this list. */
+const SENSITIVE = new Set(['encrypt', 'unlock', 'unlock-restrictions', 'redact', 'auto-redact', 'redaction-checker', 'privacy-scanner', 'scan-document', 'sign', 'p2p-share']);
 export const isSensitiveTool = (id: string) => SENSITIVE.has(id);
 
 /** A PDF that carries an /Encrypt entry in its trailer (at the end, or near the start when linearized). */

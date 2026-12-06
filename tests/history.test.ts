@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRun, buildRun, daysLeft, DAY, evictForRoom, FILE_CAP, isEncryptedPdf, isSensitiveTool, liveBlob, purgeExpired, runBytes, safeName, TTL_MS, without, type BlobMap, type Run, type Store } from '../src/lib/history.ts';
+import { addRun, buildRun, daysLeft, DAY, evictForRoom, FILE_CAP, isEncryptedPdf, isSensitiveTool, liveBlob, NEVER_COPY, purgeExpired, runBytes, safeName, TTL_MS, without, type BlobMap, type Run, type Store } from '../src/lib/history.ts';
 
 function memory(quotaBytes = Infinity): Store & { runs: Map<string, Run>; blobs: Map<string, BlobMap> } {
   const runs = new Map<string, Run>(), blobs = new Map<string, BlobMap>();
@@ -61,8 +61,8 @@ test('a file over the per-file cap is listed by name only', () => {
 });
 
 test('sensitive tools and password-protected PDFs are never recorded', () => {
-  for (const id of ['encrypt', 'unlock', 'unlock-restrictions', 'redact', 'auto-redact', 'redaction-checker', 'privacy-scanner']) assert.ok(isSensitiveTool(id), id);
-  assert.ok(!isSensitiveTool('merge'));
+  for (const id of ['encrypt', 'unlock', 'unlock-restrictions', 'redact', 'auto-redact', 'redaction-checker', 'privacy-scanner', 'scan-document', 'sign', 'p2p-share']) assert.ok(isSensitiveTool(id), id);
+  assert.ok(!isSensitiveTool('merge') && !isSensitiveTool('fill-form'));
   const enc = new TextEncoder().encode('%PDF-1.7 ... trailer << /Encrypt 12 0 R /Root 1 0 R >> %%EOF');
   assert.ok(isEncryptedPdf(enc));
   assert.ok(!isEncryptedPdf(new TextEncoder().encode('%PDF-1.7 trailer << /Root 1 0 R >> %%EOF')));
@@ -109,4 +109,9 @@ test('a run past its 7 days is refused even before the purge has run', async () 
 test('stored bytes count the thumbnails too', () => {
   const { run } = buildRun({ id: 't', ts: NOW, tool: 'merge', title: 'Merge', inputs: [{ meta: { name: 'a.pdf', type: 'application/pdf', size: 10, thumb: new Blob(['12345']) }, blob: new Blob(['x']) }], outputs: [file('o.pdf', 7)] });
   assert.equal(runBytes(run), 22);
+});
+
+test('the privacy copy names every tool that is never kept', async () => {
+  const { toolById } = await import('../src/lib/registry.ts');
+  for (const id of ['encrypt', 'unlock', 'unlock-restrictions', 'redact', 'auto-redact', 'redaction-checker', 'privacy-scanner', 'scan-document', 'sign', 'p2p-share']) assert.ok(NEVER_COPY.includes(toolById(id)!.name), id);
 });
