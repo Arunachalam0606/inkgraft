@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { formatBytes, renderPage } from '../lib/pdf';
 import { navigate } from '../lib/router';
-import { noteInputs, takePreload } from '../lib/historyRuntime';
+import { noteInputs, noteRemoved, takePreload } from '../lib/historyRuntime';
 
 /** Strong ease-out for enter/exit (emil-design-eng). Matches --ease-out in index.css. */
 export const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -80,7 +80,7 @@ export function FileChip({ file, onRemove, extra }: { file: File; onRemove?: () 
         <span className="block truncate font-mono text-[11.5px] text-muted">{formatBytes(file.size)}{extra}</span>
       </span>
       {onRemove && (
-        <button onClick={onRemove} aria-label={`Remove ${file.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-surface hover:text-fg active:bg-surface-2 pointer-coarse:size-11">
+        <button onClick={() => { noteRemoved(file); onRemove(); }} aria-label={`Remove ${file.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-surface hover:text-fg active:bg-surface-2 pointer-coarse:size-11">
           <X className="size-4" />
         </button>
       )}

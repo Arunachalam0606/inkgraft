@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRun, buildRun, daysLeft, DAY, evictForRoom, FILE_CAP, isEncryptedPdf, isSensitiveTool, purgeExpired, runBytes, safeName, TTL_MS, type BlobMap, type Run, type Store } from '../src/lib/history.ts';
+import { addRun, buildRun, daysLeft, DAY, evictForRoom, FILE_CAP, isEncryptedPdf, isSensitiveTool, purgeExpired, runBytes, safeName, TTL_MS, without, type BlobMap, type Run, type Store } from '../src/lib/history.ts';
 
 function memory(quotaBytes = Infinity): Store & { runs: Map<string, Run>; blobs: Map<string, BlobMap> } {
   const runs = new Map<string, Run>(), blobs = new Map<string, BlobMap>();
@@ -73,4 +73,10 @@ test('entry model: days left, safe stored names', () => {
   assert.equal(daysLeft(run, NOW), 5);
   assert.equal(safeName('../../etc/pa<ss>wd.pdf'), '_.._etc_pa_ss_wd.pdf');
   assert.equal(safeName('...'), 'file');
+});
+
+test('a removed file is dropped from the list of inputs waiting to be recorded', () => {
+  const [a, b] = [{ n: 'a' }, { n: 'b' }];
+  assert.deepEqual(without([a, b], a), [b]);
+  assert.deepEqual(without([a], b), [a]);
 });

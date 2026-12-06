@@ -35,6 +35,9 @@ export function isEncryptedPdf(bytes: Uint8Array) {
 /** A file name that cannot escape a folder or carry control characters, for stored names shown or downloaded. */
 export const safeName = (name: string) => (name.replace(/[\\/\u0000-\u001f\u007f:*?"<>|]/g, '_').replace(/^\.+/, '').trim().slice(0, 120)) || 'file';
 
+/** The list without one entry (a file the person removed before it was recorded). */
+export const without = <T,>(list: T[], x: T) => list.filter((y) => y !== x);
+
 export const expired = (r: Run, now: number) => now - r.ts >= TTL_MS;
 export const daysLeft = (r: Run, now: number) => Math.max(0, Math.ceil((r.ts + TTL_MS - now) / DAY));
 export const runBytes = (r: Run) => [...r.inputs, ...r.outputs].reduce((n, f) => n + (f.kept ? f.size : 0), 0);

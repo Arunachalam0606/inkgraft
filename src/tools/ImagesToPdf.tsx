@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { Button, Group, Done, Dropzone, ErrorNote, Segmented } from '../components/ui';
 import { download, formatBytes } from '../lib/pdf';
+import { noteRemoved } from '../lib/historyRuntime';
 
 type Size = 'fit' | 'a4' | 'letter';
 const SIZES = { a4: [595.28, 841.89], letter: [612, 792] } as const;
@@ -71,7 +72,7 @@ export default function ImagesToPdf() {
                   <img src={it.url} alt={it.file.name} draggable={false} className="max-h-full max-w-full object-contain" />
                 </motion.div>
                 <span className="mt-1.5 block truncate px-1 text-[12px] text-muted">{i + 1} · {it.file.name}</span>
-                <button aria-label={`Remove ${it.file.name}`} onClick={() => { URL.revokeObjectURL(it.url); setImgs((c) => c.filter((x) => x.id !== it.id)); }}
+                <button aria-label={`Remove ${it.file.name}`} onClick={() => { noteRemoved(it.file); URL.revokeObjectURL(it.url); setImgs((c) => c.filter((x) => x.id !== it.id)); }}
                   className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"><X className="size-3.5" /></button>
               </Reorder.Item>
             ))}

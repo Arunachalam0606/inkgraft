@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { historyMode, type HistoryMode } from './prefs';
 import { toolById } from './registry';
-import { addRun, buildRun, FILE_CAP, isEncryptedPdf, isSensitiveTool, purgeExpired, runBytes, type Run, type Store } from './history';
+import { addRun, buildRun, FILE_CAP, isEncryptedPdf, isSensitiveTool, purgeExpired, runBytes, without, type Run, type Store } from './history';
 
 // ---------------------------------------------------------------- IndexedDB adapter
 
@@ -66,6 +66,14 @@ export function noteInputs(files: File[], multiple: boolean) {
   session.files = multiple ? [...session.files, ...files.filter((f) => !session.files.includes(f))].slice(-30) : files.slice(0, 1);
 }
 
+/** FileChip and the other remove buttons call this: a file the person took out is never recorded, not even from a batch still waiting. */
+export function noteRemoved(file: File) {
+  session.files = without(session.files, file);
+  if (batch) batch.inputs = without(batch.inputs, file);
+  const p = pendingConsent.get();
+  if (p) pendingConsent.set({ ...p, inputs: without(p.inputs, file) });
+}
+
 let batch: Batch | undefined, timer: ReturnType<typeof setTimeout> | undefined;
 /** The first run finished before the person chose: held in memory (not stored) until they do. */
 export const pendingConsent = signal<Batch | undefined>(undefined);
@@ -85,6 +93,7 @@ function flush() {
   clearTimeout(timer);
   const b = batch; batch = undefined;
   if (!b) return;
+  session.files = []; // the next run records only files chosen after this one
   if (historyMode.get() === 'on') void save(b);
   else if (historyMode.get() === 'ask') pendingConsent.set(b);
 }
