@@ -1,6 +1,6 @@
 // Layout of a scanned page from OCR lines (working-image pixels): one baseline per line, segments, tab stops,
 // blocks, alignment and size classes. Pure; the page is typeset from this so rows and columns line up.
-import type { OcrLinePx } from './rebuild';
+import { ROW_TO_SIZE, type OcrLinePx } from './rebuild.ts';
 
 export interface Segment { x0: number; x1: number; text: string; first: number; last: number } // word indices; x0 is snapped to a tab stop
 export interface LayoutLine {
@@ -64,8 +64,9 @@ export function layoutPage(input: OcrLinePx[], { pageW, para }: LayoutOptions): 
   });
 
   // two lines on top of each other (OCR read one band as two) would print over each other: push the lower one down
+  const gap = (l: LayoutLine) => (1.15 * l.size) / ROW_TO_SIZE; // size is a row height: 1.15 em of type
   lines.forEach((l, i) => {
-    for (const p of lines.slice(0, i)) if (l.x0 < p.x1 && p.x0 < l.x1 && l.baseline - p.baseline < 1.1 * l.size) l.baseline = p.baseline + 1.1 * l.size;
+    for (const p of lines.slice(0, i)) if (l.x0 < p.x1 && p.x0 < l.x1 && l.baseline - p.baseline < gap(l)) l.baseline = p.baseline + gap(l);
   });
 
   // tab stops: left edges within 1.2% of the page width share one x
