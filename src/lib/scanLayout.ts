@@ -39,8 +39,8 @@ export function layoutPage(input: OcrLinePx[], { pageW, para }: LayoutOptions): 
       size: l.rowHeight, bold: words.every((o) => o.bold),
     })).sort((a, b) => a.baseline - b.baseline);
 
-  // size classes: a size joins the class its running median is within 15% of
-  const classes = cluster(rows.map((r) => r.size), (first) => 0.15 * first);
+  // size classes: a size joins the class its running median is within 22% of
+  const classes = cluster(rows.map((r) => r.size), (first) => 0.22 * first);
   const sizes = classes.map(median);
   const clsOf = (s: number) => sizes.reduce((best, c, i) => (Math.abs(c - s) < Math.abs(sizes[best] - s) ? i : best), 0);
   const count = sizes.map(() => 0);
@@ -61,6 +61,11 @@ export function layoutPage(input: OcrLinePx[], { pageW, para }: LayoutOptions): 
       heading: (cls !== body && sizes[cls] > sizes[body]) || (r.bold && !mostlyBold),
       marker: MARKER.test(r.words[0].text), justified: false, segments,
     };
+  });
+
+  // two lines on top of each other (OCR read one band as two) would print over each other: push the lower one down
+  lines.forEach((l, i) => {
+    for (const p of lines.slice(0, i)) if (l.x0 < p.x1 && p.x0 < l.x1 && l.baseline - p.baseline < 0.8 * l.size) l.baseline = p.baseline + 0.8 * l.size;
   });
 
   // tab stops: left edges within 1.2% of the page width share one x

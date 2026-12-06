@@ -63,3 +63,17 @@ test('a hanging-indent list keeps its markers out and its text in', () => {
   assert.equal(blocks[0].hanging, 40);
   assert.equal(blocks[0].indent, 0);
 });
+
+test('two lines that overlap in y and x are pushed apart, not printed over each other', () => {
+  const { lines } = layoutPage([line(5, 100, 600, 200), line(5, 120, 580, 206)], { pageW: W });
+  assert.ok(lines[1].baseline - lines[0].baseline >= 0.8 * lines[1].size - 1e-9);
+  const side = layoutPage([line(3, 100, 300, 200), line(3, 600, 800, 206)], { pageW: W }).lines;
+  assert.equal(side[1].baseline - side[0].baseline, 6); // side by side: untouched
+});
+
+test('neighbouring lines of 20 / 22 / 24 px are one size, a 32 px heading stays apart', () => {
+  const rows = [20, 22, 24, 32].map((s, i) => line(5, 100, 600, 100 + i * 50, s));
+  const { sizes, lines } = layoutPage(rows, { pageW: W });
+  assert.equal(sizes.length, 2);
+  assert.equal(new Set(lines.slice(0, 3).map((l) => l.size)).size, 1);
+});
