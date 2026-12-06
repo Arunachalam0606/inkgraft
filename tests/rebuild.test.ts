@@ -188,7 +188,8 @@ test('smoothBold: neighbours keep each other bold and a mostly bold line turns b
   smoothBold(a, [line(...a.map((r) => r.word))]);
   assert.deepEqual(a.map((r) => !!r.word.bold), [true, true, false, false, false, false]);
   const b = [rate('Total', 1.4), rate('amount', 1.4), rate('payable', 1.4), rate('in', 1)];
-  smoothBold([...b, ...a], [line(...b.map((r) => r.word)), line(...a.map((r) => r.word))]);
+  const c = ['due', 'on', 'receipt', 'today', 'here', 'now'].map((t) => rate(t, 1));
+  smoothBold([...b, ...c], [line(...b.map((r) => r.word)), line(...c.map((r) => r.word))]);
   assert.ok(b.every((r) => r.word.bold)); // 3 of 4 bold
 });
 
