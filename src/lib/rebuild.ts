@@ -632,6 +632,8 @@ export function pageItems(plan: PagePlan, page: number): PageItem[] {
   const ids = new Set(small.map((m) => m.id));
   return [{ id: groupId(page), page, kind: 'group', box: union(small.map((m) => m.box)), text: `${small.length} small marks`, alts: [], options: ['picture', 'dust'], fallback: 'picture', suggest: 'dust' }, ...items.filter((it) => !ids.has(it.id))];
 }
+/** The choice that 'Confirm all' applies: one the person made, else the suggestion for clear edge marks (removal), else what stays by default. */
+export const confirmChoice = (it: Pick<PageItem, 'id' | 'fallback' | 'kind' | 'suggest'>, edits: EditMap): Choice => edits.get(it.id)?.choice ?? (it.kind === 'edge' && it.suggest === 'dust' ? 'dust' : it.fallback);
 export const itemChoice = (it: Pick<PageItem, 'id' | 'fallback'>, edits: EditMap) => edits.get(it.id)?.choice ?? it.fallback;
 
 /** The plan after the person's choices. Nothing is removed unless they chose dust: a suggestion alone keeps the original pixels. `extra` are kept marks they chose to type. */

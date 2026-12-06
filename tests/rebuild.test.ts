@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { applyEdits, changeMarks, pageInk, pageItems, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { applyEdits, changeMarks, confirmChoice, pageInk, pageItems, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -520,4 +520,16 @@ test('more than 4 rebuilt dashed lines on a page are one item that keeps or stra
   assert.equal(items[0].text, '6 dashed lines');
   assert.equal(applyEdits(plan as never, new Map(), 0, () => true).rules.length, 0, 'kept as pictures until chosen');
   assert.equal(applyEdits(plan as never, new Map([[items[0].id, { text: '', confirmed: true, choice: 'rule' as const }]]), 0, () => true).rules.length, 6);
+});
+
+test('Confirm all removes clear edge marks unless the person chose to keep them, and leaves other items as they are', () => {
+  const edge = { id: '0-e', fallback: 'picture' as const, kind: 'edge' as const, suggest: 'dust' as const };
+  const dot = { id: '0-p0', fallback: 'picture' as const, kind: 'dot' as const, suggest: 'dust' as const };
+  assert.equal(confirmChoice(edge, new Map()), 'dust');
+  assert.equal(confirmChoice(edge, new Map([['0-e', { text: '', confirmed: false, choice: 'picture' as const }]])), 'picture');
+  assert.equal(confirmChoice(dot, new Map()), 'picture');
+  // before anyone confirms, nothing is removed
+  const plan = { words: [], patches: [], rules: [], figures: [], boxes: [], edge: [{ x: 0, y: 0, w: 5, h: 100 }], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
+  assert.equal(applyEdits(plan as never, new Map(), 0, () => true).dust.length, 0);
+  assert.equal(applyEdits(plan as never, new Map([['0-e', { text: '', confirmed: true, choice: confirmChoice(edge, new Map()) }]]), 0, () => true).dust.length, 1);
 });
