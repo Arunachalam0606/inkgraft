@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { itemChoice, type EditMap, type Mark } from '../lib/rebuild';
 import type { ReviewWord } from '../lib/rebuildPdf';
 import { Switch } from './ui';
@@ -19,8 +19,8 @@ export function ScanReview({ png, size, items, edits, page, count, onPage, focus
   focus?: string; onFocus: (id: string) => void; marks: Mark[]; fixed: string[];
 }) {
   const [zoom, setZoom] = useState(1), [changes, setChanges] = useState(false);
-  const url = useMemo(() => URL.createObjectURL(png), [png]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const [url, setUrl] = useState<string>();
+  useEffect(() => { const u = URL.createObjectURL(png); setUrl(u); return () => URL.revokeObjectURL(u); }, [png]);
   const at = useRef<Record<string, HTMLElement | null>>({});
   useEffect(() => { if (focus) at.current[focus]?.scrollIntoView({ block: 'center', inline: 'center' }); }, [focus, page]);
   const pos = (b: { x: number; y: number; w: number; h: number }) => ({ left: `${(b.x / size.w) * 100}%`, top: `${(b.y / size.h) * 100}%`, width: `${(b.w / size.w) * 100}%`, height: `${(b.h / size.h) * 100}%` });

@@ -670,7 +670,12 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     // words stay single here; the layout groups them into segments, and the writer joins each segment into one run
     const typed: OcrWordPx[] = [];
     words.forEach((o, i) => {
-      if (kept[i]) { patch(o.box, sure.length > 0, o); return; }
+      if (kept[i]) {
+        patch(o.box, sure.length > 0, o);
+        // only the clipped crop is kept, so ink of the same mark outside it (a ring around a star) is still found as a figure
+        text[text.indexOf(o.box)] = plan.patches[plan.patches.length - 1];
+        return;
+      }
       const baseY = y0 + slope * (o.box.x + o.box.w / 2 - x0);
       plan.words.push({ id: plan.words.length, line: typedLines.length, at: typed.length, text: o.text, box: o.box, baseY, size, bold: !!o.bold, color: inkColor(rgba, mask, w, o.box), ...(shaky[i] && { unsure: true, alts: o.alts ?? [], ...(isSpeck(o, words.length) && { speck: true }) }) });
       typed.push({ ...o, box: { ...o.box, y: baseY - o.box.h } }); // the layout reads a baseline from the word bottoms: use the OCR baseline, not descenders
