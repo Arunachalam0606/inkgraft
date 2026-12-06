@@ -6,6 +6,8 @@ import { useSinglePdf } from '../components/pages';
 import { baseName, download, formatBytes, renderPage } from '../lib/pdf';
 import { addTextLayer, type OcrWord } from '../lib/ops';
 import { ocrWorker } from '../lib/raster';
+import { FormatPicker } from '../components/ExportFormat';
+import { exportPdf, type ExportFormat } from '../lib/exportFormats';
 
 const SCALE = 2.5; // 180 DPI: enough for Tesseract on typical scans without huge canvases
 
@@ -17,6 +19,7 @@ export default function Ocr() {
   const [status, setStatus] = useState<{ page: number; pct: number; label: string }>();
   const [done, setDone] = useState<string>();
   const [sample, setSample] = useState<string>();
+  const [format, setFormat] = useState<ExportFormat>('pdf');
 
   const run = async () => {
     if (!pdf) return;
@@ -51,8 +54,9 @@ export default function Ocr() {
       }
       if (!pages.length) { setError('Every page already has selectable text — nothing to do.'); return; }
       const { bytes, count } = await addTextLayer(pdf.bytes, pages);
-      const name = `${baseName(pdf.file.name)}-searchable.pdf`;
-      download(bytes, name);
+      const out = await exportPdf(bytes, format, `${baseName(pdf.file.name)}-searchable`);
+      const name = out.name;
+      download(out.data, name, out.type);
       setSample(firstWords);
       setDone(`${count} words on ${pages.length} page${pages.length > 1 ? 's' : ''}${skipped ? ` · ${skipped} already had text` : ''} · ${formatBytes(bytes.length)} · ${name}`);
     } catch (e) { setError(`Couldn’t read the pages: ${(e as Error).message}`); }
@@ -67,6 +71,7 @@ export default function Ocr() {
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={again} />
       <div className="mt-6 max-w-[640px] space-y-4 rounded-2xl border border-line bg-surface p-5">
         <p className="text-[14px] text-muted">Recognises the text on each scanned page and adds it as an invisible layer, so you can search, select and copy — the pages look exactly the same.</p>
+        <FormatPicker value={format} onChange={setFormat} />
         <Button busy={busy} onClick={run} className="w-full">Make searchable</Button>
       </div>
       {status && <ScanLamp className="mt-4 max-w-[640px]" doc={pdf.doc} page={status.page} look="ink" progress={overall} status={`${status.label} · page ${status.page} of ${pdf.count}`} />}

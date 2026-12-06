@@ -73,7 +73,7 @@ export const TOOLS: Tool[] = [
   t('bates', 'Bates Numbering', 'Stamp sequential Bates numbers across documents.', 'edit', ListOrdered, true),
   t('header-footer', 'Headers & Footers', 'Add headers and footers with text, dates and page numbers.', 'edit', PanelTop, true),
   t('flatten', 'Flatten PDF', 'Make forms and annotations permanent.', 'edit', Stamp, true),
-  t('pdf-filters', 'PDF Filters', 'Scan-app filters for any PDF or image — Magic colour, B&W, Whiteboard and more — per page or for all.', 'edit', SlidersHorizontal, true, { keywords: 'filter enhance brighten black white grayscale sepia whiteboard clean scan' }),
+  t('pdf-filters', 'PDF Filters', 'Scan-app filters for any PDF or image — Magic colour, B&W, Whiteboard and more — per page or for all.', 'scan', SlidersHorizontal, true, { keywords: 'filter enhance brighten black white grayscale sepia whiteboard clean scan' }),
   t('invert', 'Invert Colours', 'Dark, sepia or high-contrast versions of a PDF.', 'edit', Contrast, true),
   t('handwriting', 'Text to Handwriting', 'Turn typed text into realistic handwritten notes.', 'edit', NotebookPen, true),
   t('pdf-to-handwriting', 'PDF to Handwriting', 'Turn a PDF or typed text into realistic handwritten notes.', 'edit', NotebookPen, true, { keywords: 'handwriting notes pdf' }),
