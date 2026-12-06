@@ -417,6 +417,14 @@ test('a dashed rule of slanted pieces becomes one straight dashed rule, and its 
   assert.ok(d.from && d.from.w >= 380 && d.from.x <= 41, 'item box spans the original dashes');
 });
 
+test('a dashed rule found by findRules carries the box of its dashes, so it is listed for approval', () => {
+  const w = 600, h = 200, dashes: Box[] = Array.from({ length: 15 }, (_, i) => ({ x: 40 + i * 28, y: 100, w: 16, h: 3 }));
+  const p = planPage([row([word('Name', 96, 10, 10, 60, 20)])], mask(w, h, ...dashes), new Uint8ClampedArray(w * h * 4).fill(255), w, h, () => true, unit);
+  const it = pageItems(p, 0).find((i) => i.kind === 'rule')!;
+  assert.ok(it && it.box.w >= 380 && it.box.y <= 100 && it.box.y + it.box.h >= 103);
+  assert.equal(def(p).rules.length, 0, 'kept as the scan had it until chosen');
+});
+
 test('findDashRows leaves a few scattered pieces and solid rules alone', () => {
   const w = 600, h = 200;
   assert.equal(findDashRows(mask(w, h, { x: 10, y: 10, w: 8, h: 3 }, { x: 60, y: 90, w: 8, h: 3 }, { x: 300, y: 40, w: 8, h: 3 }), w, h, [], []).rules.length, 0);

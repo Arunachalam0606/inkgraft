@@ -412,6 +412,7 @@ function scanRules(mask: Uint8Array, w: number, h: number, text: Box[], dashed: 
         if (filled < 0.2) continue; // scattered specks
         if (filled < 0.9) rule.dash = [(span * filled) / each, (span * (1 - filled)) / each];
         rule.t = Math.max(1, Math.min(t / filled, s.hi - s.lo + 1));
+        rule.from = vertical ? { x: s.lo - 1, y: s.a, w: s.hi - s.lo + 3, h: span } : { x: s.a, y: s.lo - 1, w: span, h: s.hi - s.lo + 3 }; // the original dashes, to keep
       }
       out.push(rule);
     }
