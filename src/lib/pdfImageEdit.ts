@@ -215,6 +215,12 @@ export function rewritePageImages(doc: PDFDocument, a: PageImageAnalysis, edits:
   }
 
   const candidates = removeUnused(doc, a, deleted);
+  if (deleted.length) {
+    // the page's own thumbnail still shows the deleted picture
+    const node = doc.getPage(a.page - 1).node;
+    reach(doc.context, node.get(PDFName.of('Thumb')), candidates);
+    node.delete(PDFName.of('Thumb'));
+  }
   replacePageContent(doc, a.page - 1, concat(pieces), candidates);
   if (orphans) orphans.push(...candidates);
   else dropOrphans(doc, candidates);

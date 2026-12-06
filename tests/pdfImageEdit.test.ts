@@ -68,6 +68,13 @@ test('deleting removes the paint, the resource and the image data', async () => 
   assert.equal(await fileContains(await doc.save(), MARK), null);
 });
 
+test('deleting also drops the page thumbnail, which still holds the picture', async () => {
+  const doc = await fixture(ONE);
+  doc.getPage(0).node.set(PDFName.of('Thumb'), image(doc));
+  applyImageEdits(doc, remove('p1-img0'));
+  assert.equal(doc.getPage(0).node.get(PDFName.of('Thumb')), undefined);
+});
+
 test('a picture shared with another page or used twice survives deleting one use', async () => {
   const shared = await fixture(ONE, ONE);
   applyImageEdits(shared, remove('p1-img0'));
