@@ -3,11 +3,12 @@ import { ZoomButton } from '../components/Zoom';
 import { Camera, Crop, ImagePlus, RotateCw, ScanSearch, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { Button, Done, ErrorNote } from '../components/ui';
-import { FilterPanel } from '../components/Filters';
+import { Button, Done, ErrorNote, Slider, Switch } from '../components/ui';
+import { BeforeAfter, FilterPanel } from '../components/Filters';
 import { download, formatBytes, pixels, toCanvas } from '../lib/pdf';
 import { warp, type Pt } from '../lib/warp';
 import { detectPage } from '../lib/edges';
+import { shadowClean } from '../lib/shadowClean';
 import { ORIGINAL, applyFilter, isBinary, type FilterSet, type Img } from '../lib/filters';
 
 interface Shot { id: number; img: HTMLCanvasElement; corners: Pt[]; found: boolean; filter: FilterSet; rotate: number; thumb: string }
@@ -78,6 +79,10 @@ export function Scanner() {
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [clean, setClean] = useState(true);
+  const [amount, setAmount] = useState(0.85);
+  const [compare, setCompare] = useState(false);
+  const [cleaned, setCleaned] = useState<Img>();
   const video = useRef<HTMLVideoElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const shot = shots.find((s) => s.id === cur);
@@ -85,10 +90,13 @@ export function Scanner() {
   useEffect(() => { if (video.current && cam) video.current.srcObject = cam; }, [cam]);
   useEffect(() => () => cam?.getTracks().forEach((t) => t.stop()), [cam]);
   useEffect(() => {
-    if (!shot) { setPreview(undefined); setFlat(undefined); return; }
-    const t = setTimeout(() => { const img = straighten(shot, 620, 877); setFlat(img); setPreview(finish(shot, img).toDataURL('image/jpeg', 0.85)); }, 120);
+    if (!shot) { setPreview(undefined); setFlat(undefined); setCleaned(undefined); return; }
+    const t = setTimeout(() => {
+      const raw = straighten(shot, 620, 877), img = clean ? shadowClean(raw, { amount }) : raw;
+      setFlat(raw); setCleaned(img); setPreview(finish(shot, img).toDataURL('image/jpeg', 0.85));
+    }, 120);
     return () => clearTimeout(t);
-  }, [shot]);
+  }, [shot, clean, amount]);
 
   const add = (c: HTMLCanvasElement) => {
     const { corners, found } = detectPage(pixels(c)), id = sid++;
@@ -102,6 +110,7 @@ export function Scanner() {
   };
   const capture = () => { const v = video.current!; add(fromSource(v, v.videoWidth, v.videoHeight)); };
   const addFiles = async (list: FileList | null) => { for (const f of Array.from(list ?? [])) { const b = await createImageBitmap(f); add(fromSource(b, b.width, b.height)); } };
+  const tidy = (img: Img) => (clean ? shadowClean(img, { amount }) : img);
   const upd = (patch: Partial<Shot>) => setShots((all) => all.map((s) => (s.id === cur ? { ...s, ...patch } : s)));
 
   const save = async () => {
@@ -109,7 +118,7 @@ export function Scanner() {
     try {
       const doc = await PDFDocument.create();
       for (const s of shots) {
-        const c = finish(s, straighten(s, 1240, 1754));
+        const c = finish(s, tidy(straighten(s, 1240, 1754)));
         const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', isBinary(s.filter) ? 0.75 : 0.82));
         const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()));
         const [w, h] = c.width > c.height ? [841.89, 595.28] : [595.28, 841.89];
@@ -162,11 +171,18 @@ export function Scanner() {
               <Button variant="secondary" onClick={() => upd({ rotate: shot.rotate + 90 })}><RotateCw className="size-4" />Rotate</Button>
               <Button variant="secondary" onClick={() => { setShots((all) => all.filter((x) => x.id !== shot.id)); setCur(shots.find((x) => x.id !== shot.id)?.id); }}><Trash2 className="size-4" />Remove</Button>
             </div>
-            <div className="relative grid min-h-[300px] place-items-center rounded-2xl border border-line bg-surface-2 p-3">
+            <div className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+              <Switch checked={clean} onChange={setClean}>Remove shadows and fingers</Switch>
+              {clean && <Slider label="Amount" value={amount} min={0.1} max={1} step={0.05} format={(v) => String(Math.round(v * 100))} onChange={setAmount} />}
+              {clean && <Switch checked={compare} onChange={setCompare}>Show before and after</Switch>}
+              <p className="text-[12.5px] text-muted">Shadows are flattened and fingers at the page edge are painted out with the paper tone. Text hidden under a hand cannot be reconstructed: retake the photo without the hand over it.</p>
+            </div>
+            {clean && compare && <BeforeAfter before={flat} after={preview} cur={0} count={1} onPage={() => undefined} />}
+            <div className={`relative min-h-[300px] place-items-center rounded-2xl border border-line bg-surface-2 p-3 ${clean && compare ? 'hidden' : 'grid'}`}>
               {preview && <ZoomButton src={preview} label="Straightened page" />}
               {preview ? <img src={preview} alt="Straightened page" className="max-h-[70vh] rounded shadow-lg" /> : <span className="size-6 animate-pulse rounded-full bg-line-strong" />}
             </div>
-            <FilterPanel page={flat} filters={shots.map((s) => s.filter)} cur={shots.indexOf(shot)} onChange={(fs) => setShots((all) => all.map((s, i) => ({ ...s, filter: fs[i] })))} />
+            <FilterPanel page={cleaned} filters={shots.map((s) => s.filter)} cur={shots.indexOf(shot)} onChange={(fs) => setShots((all) => all.map((s, i) => ({ ...s, filter: fs[i] })))} />
           </div>
         </div>
       )}
