@@ -25,7 +25,7 @@ const place = (b: Box, img: Img) => ({ left: pct(b.x, img.width), top: pct(b.y, 
  * The last step before saving: each gap a finger left in the text, with a crop of the cleaned page, a field for the
  * missing words and an optional on-device suggestion. The boxes are drawn over the preview only, never into the page.
  */
-export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDone: (texts: string[][]) => void }) {
+export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDone: (texts: string[][] | undefined) => void }) {
   const [at, setAt] = useState(0);
   const [texts, setTexts] = useState(() => pages.map((p) => p.items.map(() => '')));
   const [changes, setChanges] = useState(false);
@@ -34,6 +34,7 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
   const [notes, setNotes] = useState<Record<string, string>>({});
   /** Model suggestions waiting to be accepted: never put into a field by themselves. */
   const [offers, setOffers] = useState<Record<string, string>>({});
+  const heading = useRef<HTMLHeadingElement>(null);
   const fields = useRef<Record<string, HTMLInputElement | null>>({});
   const page = pages[at];
   const [img, setImg] = useState<Img>();
@@ -45,6 +46,8 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
     void imgOf(page.png).then((i) => { if (live) setImg(i); });
     return () => { live = false; };
   }, [page]);
+  const ready = !!img;
+  useEffect(() => { if (ready) heading.current?.focus(); }, [ready]); // a new step: tell a screen reader where it is
   const view = useMemo(() => {
     if (!img) return undefined;
     const c = toCanvas(img), url = c.toDataURL('image/jpeg', 0.85);
@@ -78,7 +81,7 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-[19px] font-medium tracking-tight">Text hidden by a finger</h2>
+        <h2 ref={heading} tabIndex={-1} className="text-[19px] font-medium tracking-tight outline-none">Text hidden by a finger</h2>
         <p className="mt-1.5 max-w-[62ch] text-[13.5px] text-muted">The finger was painted out, and {total === 1 ? 'one line' : `${total} lines`} of text under it went with it. If you know the words, type them and they are written into the page in the neighbouring text&rsquo;s size and colour. You can also skip this and leave the gaps blank.</p>
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)]">
@@ -132,6 +135,7 @@ export function HiddenTextReview({ pages, onDone }: { pages: ReviewPage[]; onDon
       <div className="flex flex-wrap gap-3">
         <Button onClick={() => onDone(texts)}>{typed ? `Add ${typed} line${typed > 1 ? 's' : ''} and save` : 'Save'}</Button>
         <Button variant="secondary" onClick={() => onDone(pages.map((p) => p.items.map(() => '')))}>Skip, leave blank</Button>
+        <Button variant="ghost" onClick={() => onDone(undefined)}>Back, without saving</Button>
       </div>
     </div>
   );

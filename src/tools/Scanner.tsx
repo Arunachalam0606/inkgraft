@@ -85,7 +85,7 @@ export function Scanner() {
   const [amount, setAmount] = useState(0.85);
   const [compare, setCompare] = useState(false);
   const [cleaned, setCleaned] = useState<Img>();
-  const [review, setReview] = useState<{ pages: ReviewPage[]; resolve: (texts: string[][]) => void }>();
+  const [review, setReview] = useState<{ pages: ReviewPage[]; resolve: (texts: string[][] | undefined) => void }>();
   const video = useRef<HTMLVideoElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const shot = shots.find((s) => s.id === cur);
@@ -130,8 +130,9 @@ export function Scanner() {
         held.push({ i, png, items }); forReview.push({ label: `Page ${i + 1} of ${shots.length}`, png, items, hands: regions.map((r) => r.box), shadow });
       }
       if (held.length) {
-        const texts = await new Promise<string[][]>((resolve) => setReview({ pages: forReview, resolve }));
+        const texts = await new Promise<string[][] | undefined>((resolve) => setReview({ pages: forReview, resolve }));
         setReview(undefined);
+        if (!texts) return; // Back: nothing is saved and the options stay as they were
         for (const [k, h] of held.entries()) blobs[h.i] = await encode(shots[h.i], paintHidden(await imgOf(h.png), h.items.map((it, j) => ({ box: it.box, text: texts[k][j] }))));
       }
       for (const blob of blobs) {

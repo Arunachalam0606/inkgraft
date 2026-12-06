@@ -26,7 +26,7 @@ export function ShadowClean() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string>();
   const [done, setDone] = useState<string>();
-  const [review, setReview] = useState<{ pages: ReviewPage[]; resolve: (texts: string[][]) => void }>();
+  const [review, setReview] = useState<{ pages: ReviewPage[]; resolve: (texts: string[][] | undefined) => void }>();
 
   useEffect(() => {
     if (!before) { setAfter(undefined); return; }
@@ -54,8 +54,9 @@ export function ShadowClean() {
       }
       if (held.length) {
         setStatus(undefined);
-        const texts = await new Promise<string[][]>((resolve) => setReview({ pages: forReview, resolve }));
+        const texts = await new Promise<string[][] | undefined>((resolve) => setReview({ pages: forReview, resolve }));
         setReview(undefined);
+        if (!texts) return; // Back: nothing is saved and the options stay as they were
         for (const [k, h] of held.entries()) shots[h.i] = await encode(paintHidden(await imgOf(h.png), h.items.map((it, j) => ({ box: it.box, text: texts[k][j] }))));
       }
       if (as === 'pdf') for (const [i, blob] of shots.entries()) out.addPage([pages[i].w, pages[i].h]).drawImage(await out.embedJpg(new Uint8Array(await blob.arrayBuffer())), { x: 0, y: 0, width: pages[i].w, height: pages[i].h });
