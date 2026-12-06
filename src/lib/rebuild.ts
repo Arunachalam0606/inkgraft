@@ -12,7 +12,9 @@ export interface OcrLinePx { words: OcrWordPx[]; baseline: { x0: number; y0: num
 export interface Rule { x0: number; y0: number; x1: number; y1: number; t: number; color?: Rgb; dash?: [on: number, off: number] }
 /** `unsure`: typed, but below the confidence bar, so a person should check it. `line`/`at`: the word's place in `layout`'s input (line, word). */
 export interface PlacedWord { id: number; line: number; at: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[]; speck?: boolean }
-export interface PagePlan { words: PlacedWord[]; patches: Box[]; rules: Rule[]; figures: Box[]; boxes: (Box & { t: number; color?: Rgb })[]; layout: ScanLayout }
+/** Original pixels kept on the page; `dy` moves the crop with the typed line it sits on (the layout may shift that line). */
+export type Patch = Box & { line?: number; dy?: number };
+export interface PagePlan { words: PlacedWord[]; patches: Patch[]; rules: Rule[]; figures: Box[]; boxes: (Box & { t: number; color?: Rgb })[]; layout: ScanLayout }
 
 export const MIN_CONF = 85;
 export const MIN_CONF_DIGITS = 93; // a wrong digit or amount is worse than a patch of original pixels
@@ -258,19 +260,26 @@ export function separate(raw: RgbaImg, clean: RgbaImg, fills: ReturnType<typeof 
   return { data: flat, width: w, height: h };
 }
 
-/** Deskewing leaves pure white wedges at the edges; carry the paper into them so tone correction sees one sheet. */
-export function extendEdges({ data: d, width: w, height: h }: RgbaImg) {
+/**
+ * Deskewing by `angle` (radians) leaves pure white wedges at the edges; carry the paper into them so tone correction
+ * sees one sheet. A wedge is at most |tan angle| times the other side wide, so a longer white run is real margin and
+ * is left alone beyond that; the tone must be paper (luma 170 or more), never a letter stroke.
+ */
+export function extendEdges({ data: d, width: w, height: h }: RgbaImg, angle: number) {
   const white = (i: number) => d[i] === 255 && d[i + 1] === 255 && d[i + 2] === 255;
-  const run = (start: number, step: number, n: number) => {
+  const t = Math.abs(Math.tan(angle));
+  const run = (start: number, step: number, n: number, other: number) => {
     let k = 0;
     while (k < n && white(start + k * step)) k++;
     if (!k || k >= n) return;
     // a bright-ish typical pixel just inside, so a dark edge line is not smeared into streaks
-    const near = Array.from({ length: 8 }, (_, j) => start + (k + 2 + j * 3) * step).sort((p, q) => d[p] + d[p + 1] + d[p + 2] - d[q] - d[q + 1] - d[q + 2]);
-    for (let j = 0; j < k + 2; j++) d.copyWithin(start + j * step, near[5], near[5] + 3);
+    const near = Array.from({ length: 8 }, (_, j) => start + (k + 2 + j * 3) * step).filter((p) => p + 2 < d.length && p >= 0).sort((p, q) => d[p] + d[p + 1] + d[p + 2] - d[q] - d[q + 1] - d[q + 2]);
+    const tone = near[Math.min(5, near.length - 1)];
+    if (tone === undefined || lumaAt(d, tone) < 170) return;
+    for (let j = 0; j < Math.min(k, Math.ceil(t * other) + 2); j++) d.copyWithin(start + j * step, tone, tone + 3);
   };
-  for (let y = 0; y < h; y++) { run(y * w * 4, 4, w / 4); run((y * w + w - 1) * 4, -4, w / 4); }
-  for (let x = 0; x < w; x++) { run(x * 4, w * 4, h / 4); run(((h - 1) * w + x) * 4, -w * 4, h / 4); }
+  for (let y = 0; y < h; y++) { run(y * w * 4, 4, w / 4, h); run((y * w + w - 1) * 4, -4, w / 4, h); }
+  for (let x = 0; x < w; x++) { run(x * 4, w * 4, h / 4, w); run(((h - 1) * w + x) * 4, -w * 4, h / 4, w); }
 }
 
 const lumaAt = (d: ArrayLike<number>, i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
@@ -525,7 +534,7 @@ export const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 const isSpeck = (o: OcrWordPx, onLine: number) => onLine === 1 && o.conf < MIN_CONF && !/[\p{L}\p{N}]/u.test(o.text) && o.text.trim().length <= 2 && o.box.w <= 14 && o.box.h <= 14;
 
 /** Typed words and picture patches after the person's choices: a word marked dust is dropped, with no patch either. */
-export function applyEdits(plan: { words: PlacedWord[]; patches: Box[] }, edits: Map<string, { text: string; confirmed: boolean; dust?: boolean }>, page: number, hasGlyphs: (t: string) => boolean) {
+export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[] }, edits: Map<string, { text: string; confirmed: boolean; dust?: boolean }>, page: number, hasGlyphs: (t: string) => boolean) {
   const words: (PlacedWord & { checked: boolean })[] = [], patches = [...plan.patches], dust: PlacedWord[] = [];
   for (const w of plan.words) {
     const edit = w.unsure ? edits.get(`${page}-${w.id}`) : undefined, text = edit ? edit.text.trim() : w.text;
@@ -538,7 +547,7 @@ export function applyEdits(plan: { words: PlacedWord[]; patches: Box[] }, edits:
 
 export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, hasGlyphs: (text: string) => boolean, unitWidth: (text: string, bold?: boolean) => number, faint = mask, keepUnsure = false, ruleMask = mask): PagePlan {
   const plan: PagePlan = { words: [], patches: [], rules: [], figures: [], boxes: [], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
-  const typedLines: OcrLinePx[] = [];
+  const typedLines: OcrLinePx[] = [], bases: number[] = []; // bases: OCR baseline of each typed line
   const text: Box[] = [], typedRules: Rule[] = [];
   const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
   const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
@@ -555,7 +564,7 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     const words = line.words.filter((o) => !ruled.includes(o) && o.text.trim() && onSheet(o.box) && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
       .map((o) => ({ ...o, box: grow(o.box, 0, w, h) }));
     if (!words.length) continue;
-    const medianH = median(words.map((o) => o.box.h));
+    const medianH = median(words.map((o) => o.box.h)), firstPatch = plan.patches.length;
     const shaky = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH));
     // pictures either way: no letters in our fonts, far taller than the line, or nothing readable (handwriting, stamps,
     // stray marks). keepUnsure also keeps everything below the confidence bar.
@@ -565,22 +574,33 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
         || (shaky[i] && (o.box.h > 2.5 * pageH || /^\|+$/.test(o.text) || (/[\p{L}\p{N}]/u.test(o.text) && o.box.h < 0.6 * pageH)))));
     text.push(...words.map((o) => o.box));
     // pixels are the only copy of a kept word: text hidden under it would survive a cover in Edit PDF
-    const patch = (box: Box) => { plan.patches.push(grow(box, 2, w, h)); };
+    // a box that spans two rows is clipped to this line's band, or it would carry the next row's ink along with the line
+    const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0), row = line.rowHeight;
+    const patch = (box: Box, clipped = false) => {
+      const g = grow(box, 2, w, h), top = y0 + slope * (g.x + g.w / 2 - x0) - 1.1 * row, bottom = top + 1.45 * row;
+      if (clipped && g.h > 1.5 * row && bottom > Math.max(g.y, top)) { const y = Math.max(g.y, top); plan.patches.push({ ...g, y, h: Math.min(g.y + g.h, bottom) - y, line: typedLines.length }); }
+      else plan.patches.push({ ...g, line: typedLines.length });
+    };
     if (keepUnsure && kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box))); continue; }
     const sure = words.filter((_, i) => !kept[i] && !shaky[i]);
     const size = lineSize(line.rowHeight, sure.length ? sure : words.filter((_, i) => !kept[i]), unitWidth);
-    const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0);
     // words stay single here; the layout groups them into segments, and the writer joins each segment into one run
     const typed: OcrWordPx[] = [];
     words.forEach((o, i) => {
-      if (kept[i]) { patch(o.box); return; }
+      if (kept[i]) { patch(o.box, sure.length > 0); return; }
       const baseY = y0 + slope * (o.box.x + o.box.w / 2 - x0);
       plan.words.push({ id: plan.words.length, line: typedLines.length, at: typed.length, text: o.text, box: o.box, baseY, size, bold: !!o.bold, color: inkColor(rgba, mask, w, o.box), ...(shaky[i] && { unsure: true, alts: o.alts ?? [], ...(isSpeck(o, words.length) && { speck: true }) }) });
       typed.push({ ...o, box: { ...o.box, y: baseY - o.box.h } }); // the layout reads a baseline from the word bottoms: use the OCR baseline, not descenders
     });
-    if (typed.length) typedLines.push({ words: typed, baseline: line.baseline, rowHeight: size * ROW_TO_SIZE, para: line.para });
+    if (typed.length) { typedLines.push({ words: typed, baseline: line.baseline, rowHeight: size * ROW_TO_SIZE, para: line.para }); bases.push(median(typed.map((o) => o.box.y + o.box.h))); }
+    else for (const p of plan.patches.slice(firstPatch)) delete p.line; // no typed line to move with
   }
   plan.layout = layoutPage(typedLines, { pageW: w, para: typedLines.map((l) => l.para!) });
+  // a patch moves with its line: the layout may have pushed the line apart from its neighbours or onto its block's pitch
+  for (const p of plan.patches) {
+    const at = p.line === undefined ? undefined : plan.layout.lines.find((l) => l.src === p.line);
+    if (at) p.dy = at.baseline - bases[p.line!];
+  }
   const found = findRules(ruleMask, w, h, text), dashed = findDashRows(ruleMask, w, h, text, found);
   plan.rules = snapGrid([...found, ...dashed.rules, ...typedRules].filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })), w, h).map((r) => {
     const c = inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h));

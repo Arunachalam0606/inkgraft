@@ -173,7 +173,7 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       const turned = await worker.recognize(input, { rotateAuto: true }, { imageColor: true, text: false, blocks: false, hocr: false, tsv: false });
       input.width = input.height = 0;
       const canvas = draw(await decode(turned.data.imageColor!)), raw = pixels(canvas);
-      if (turned.data.rotateRadians) extendEdges(raw);
+      if (turned.data.rotateRadians) extendEdges(raw, turned.data.rotateRadians);
       const fills = findFills(raw), clean = applyFilter(raw, { ...ORIGINAL, shadows: 1 });
       whitenPaper(clean);
       const flat = separate(raw, clean, fills);
@@ -232,14 +232,14 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     const page = doc.addPage([src.w, src.h]), k = src.w / plan.w;
     for (const f of src.fills) page.drawRectangle({ x: f.x * k, y: src.h - (f.y + f.h) * k, width: f.w * k, height: f.h * k, color: color(f.color) });
 
-    const crop = async (from: HTMLCanvasElement, b: Box, filter = 'none') => {
+    const crop = async (from: HTMLCanvasElement, b: Box, filter = 'none', dy = 0) => {
       const c = document.createElement('canvas');
       c.width = b.w; c.height = b.h;
       const cx = c.getContext('2d')!;
       cx.filter = filter; cx.drawImage(from, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
       const jpg = await doc.embedJpg(new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.9)).arrayBuffer()));
       c.width = c.height = 0;
-      page.drawImage(jpg, { x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k });
+      page.drawImage(jpg, { x: b.x * k, y: src.h - (b.y + b.h + dy) * k, width: b.w * k, height: b.h * k });
     };
     if (plan.figures.length) {
       // words that will be typed are blanked out of the pictures, or they would show twice
@@ -257,7 +257,7 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       for (const f of plan.figures) await crop(blank, f);
       blank.width = blank.height = 0;
     }
-    for (const p of plan.patches) await crop(canvas, p); // the page is already whitened against its own paper tone
+    for (const p of plan.patches) await crop(canvas, p, 'none', p.dy); // the page is already whitened against its own paper tone
     canvas.width = canvas.height = 0;
     for (const r of plan.rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt, ...(r.dash && { dashArray: r.dash.map((v) => v * k) }) });
     for (const b of plan.boxes) page.drawRectangle({ x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k, borderWidth: b.t * k, borderColor: color(b.color!) });

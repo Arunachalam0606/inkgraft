@@ -123,11 +123,36 @@ test('planPage keeps each word with its own colour and its place in the layout',
   assert.equal(p.layout.lines[0].segments.length, 1);
 });
 
+test('planPage: a patch stays inside its line band and moves with its line when the layout pushes that line down', () => {
+  const w = 500, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
+  const line = (y: number, tall: Box) => ({ words: [word('abc', 99, 10, y - 18, 60, 20), { ...word('zz', 20), box: tall }], baseline: { x0: 0, y0: y, x1: 500, y1: y }, rowHeight: 20 });
+  const p = planPage([line(28, { x: 300, y: 10, w: 60, h: 60 }), line(33, { x: 300, y: 15, w: 60, h: 20 })], m, rgba, w, h, () => true, unit);
+  const [spanning, small] = p.patches;
+  assert.ok(spanning.y + spanning.h <= 28 + 0.35 * 20 + 1e-9, 'a box spanning two rows is cut at the row band');
+  assert.deepEqual([spanning.line, small.line], [0, 1]);
+  assert.ok(small.dy! > 0, 'the second line was pushed down, its patch goes with it');
+});
+
 test('extendEdges fills the white wedges left by deskewing with the paper beside them', () => {
   const img = solid(80, 80, [230, 226, 215]);
   paint(img, { x: 0, y: 0, w: 6, h: 20 }, [255, 255, 255]);
-  extendEdges(img);
+  extendEdges(img, 0.1);
   assert.deepEqual([...img.data.slice(0, 3)], [230, 226, 215]);
+});
+
+test('extendEdges fills only the true wedge and never with ink or a dark tone', () => {
+  const img = solid(200, 200, [255, 255, 255]);
+  paint(img, { x: 3, y: 0, w: 197, h: 200 }, [230, 226, 215]); // 3 px wedge at the left, margin-free paper
+  paint(img, { x: 3, y: 0, w: 40, h: 30 }, [40, 40, 40]); // dark text right at the edge
+  extendEdges(img, 0.01);
+  const px = (x: number, y: number) => img.data[(y * 200 + x) * 4];
+  assert.equal(px(0, 100), 230); // wedge filled with paper
+  assert.equal(px(0, 10), 255); // beside ink: left untouched, not dark
+  assert.ok(Array.from({ length: 200 * 200 }, (_, p) => img.data[p * 4]).every((v, p) => v >= 170 || (p % 200 >= 3 && p % 200 < 43 && p < 200 * 30)));
+  const wide = solid(400, 50, [255, 255, 255]);
+  paint(wide, { x: 60, y: 0, w: 340, h: 50 }, [230, 226, 215]); // 60 px white margin: only a wedge-sized run is filled
+  extendEdges(wide, 0.01);
+  assert.deepEqual([0, 2, 3, 30].map((x) => wide.data[(25 * 400 + x) * 4]), [230, 230, 255, 255]);
 });
 
 test('findRules does not draw a line down the middle of a solid round shape', () => {
