@@ -202,6 +202,7 @@ Shortcuts are ignored while you type in a field. The Scan Editor has its own: V 
 - All processing is in the page (pdf.js, pdf-lib, Tesseract.js, transformers.js, jsPDF). There is no upload endpoint.
 - No third-party scripts. Libraries, workers, wasm, fonts and OCR data are bundled or self-hosted under `/vendor`.
 - Strict CSP in `vercel.json`: `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`, no inline scripts, no `eval`. `connect-src` adds only the two Hugging Face hosts for model files. Also `frame-ancestors 'none'`, `object-src 'none'`, `form-action 'none'`, nosniff, no-referrer, COOP and HSTS.
+- History (`lib/history.ts`, `lib/historyRuntime.ts`, `pages/HistoryPage.tsx`). Off until you choose Keep on a one-time card. Then the files a tool opens and the results it downloads are kept in IndexedDB for 7 days on this device (300 MB total, 100 MB per file), recorded centrally by `Dropzone` and `download()`. Never recorded: Protect, Unlock, Redact, Auto-Redact, Redaction Checker, Privacy Scanner, password-protected PDFs. Settings has the on/off switch, storage used and Clear history now.
 - Preferences (starred, recent, theme, reply language, model choices) stay in local storage.
 - Peer-to-peer features go straight between browsers.
 

@@ -186,7 +186,7 @@ export function HistoryConsent() {
     <AnimatePresence>
       {pending && (
         <motion.div role="dialog" aria-label="Keep a history on this device" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.25, ease: EASE_OUT }}
-          className="fixed right-4 bottom-[calc(76px+var(--safe-b))] left-4 z-40 rounded-[20px] bg-raised p-5 shadow-[var(--soft),0_0_0_1px_var(--line-strong)] md:right-6 md:bottom-6 md:left-auto md:w-[400px]">
+          className="fixed right-4 bottom-[calc(76px+var(--safe-b))] left-4 z-40 rounded-[20px] border border-line-strong bg-raised p-5 shadow-[var(--soft)] md:right-6 md:bottom-6 md:left-auto md:w-[400px]">
           <h2 className="text-[17px] font-medium tracking-[-0.02em]">Keep a history on this device?</h2>
           <p className="mt-1.5 text-[14px] text-muted">Files you open and the results stay in this browser for 7 days so you can use them again without uploading. They are never sent anywhere. Protect, unlock, redact and password-protected files are never kept. Turn it off any time in Settings.</p>
           <div className="mt-4 flex flex-wrap gap-2">
