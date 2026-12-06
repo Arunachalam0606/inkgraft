@@ -5,6 +5,8 @@ export const DAY = 864e5;
 export const TTL_MS = 7 * DAY;
 export const TOTAL_CAP = 300 * 1024 * 1024;
 export const FILE_CAP = 100 * 1024 * 1024;
+/** Inputs above this get no thumbnail: rendering one reads the whole file into memory. */
+export const THUMB_CAP = 20 * 1024 * 1024;
 
 /** `kept` is false for a file over the per-file cap: only its name and size are recorded. */
 export interface FileMeta { name: string; type: string; size: number; kept: boolean; thumb?: Blob }

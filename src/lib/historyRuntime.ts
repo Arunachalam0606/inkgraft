@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { historyMode, recent, type HistoryMode } from './prefs';
 import { toolById } from './registry';
-import { addRun, buildRun, FILE_CAP, isSensitiveTool, liveBlob, purgeExpired, without, type Run, type Store } from './history';
+import { addRun, buildRun, FILE_CAP, THUMB_CAP, isSensitiveTool, liveBlob, purgeExpired, without, type Run, type Store } from './history';
 
 // ---------------------------------------------------------------- IndexedDB adapter
 
@@ -149,7 +149,8 @@ async function save(b: Batch) {
     if (historyMode.get() !== 'on') return; // switched off (here or in another tab) while this waited
     for (const f of [...b.inputs.map((i) => ({ blob: i as Blob, name: i.name })), ...b.outputs]) if (await protectedPdf(f.blob, f.name)) return;
     const t = toolById(b.tool)!;
-    const inputs = await Promise.all(b.inputs.map(async (f) => ({ meta: { name: f.name, type: f.type, size: f.size, thumb: f.size <= FILE_CAP ? await thumbnail(f, f.name) : undefined }, blob: f as Blob })));
+    const inputs = [];
+    for (const f of b.inputs) inputs.push({ meta: { name: f.name, type: f.type, size: f.size, thumb: f.size <= THUMB_CAP ? await thumbnail(f, f.name) : undefined }, blob: f as Blob }); // one at a time: each render holds a whole file
     const outputs = b.outputs.map((o) => ({ meta: { name: o.name, type: o.blob.type, size: o.blob.size }, blob: o.blob }));
     if (historyMode.get() !== 'on' || started !== epoch) return; // thumbnails take a while: look again just before writing
     const { run, blobs } = buildRun({ id: crypto.randomUUID(), ts: Date.now(), tool: t.id, title: t.name, inputs, outputs });
