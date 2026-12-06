@@ -1,0 +1,24 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import JSZip from 'jszip';
+import * as XLSX from 'xlsx';
+import { csvFromXlsx, zipFiles, EXPORT_FORMATS } from '../src/lib/exportFormats.ts';
+
+test('csv carries every sheet of the spreadsheet, quoting commas', () => {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['item', 'cost'], ['pen, blue', 3]]), 'A');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['x']]), 'B');
+  const csv = csvFromXlsx(new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })));
+  assert.equal(csv, 'item,cost\n"pen, blue",3\nx');
+});
+
+test('zip holds the named files', async () => {
+  const zip = await JSZip.loadAsync(await zipFiles([{ name: 'a.txt', data: 'hi' }, { name: 'b.bin', data: new Uint8Array([1, 2]) }]));
+  assert.deepEqual(Object.keys(zip.files).sort(), ['a.txt', 'b.bin']);
+  assert.equal(await zip.file('a.txt')!.async('string'), 'hi');
+});
+
+test('each format has a unique extension and a MIME type', () => {
+  assert.equal(new Set(EXPORT_FORMATS.map((f) => f.ext)).size, EXPORT_FORMATS.length);
+  assert.ok(EXPORT_FORMATS.every((f) => f.type.includes('/')));
+});

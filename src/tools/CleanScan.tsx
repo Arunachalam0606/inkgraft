@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, Done, Dropzone, ErrorNote, FileChip, Group, Switch, inputCls } from '../components/ui';
+import { FormatPicker } from '../components/ExportFormat';
+import { exportPdf, type ExportFormat } from '../lib/exportFormats';
 import { BeforeAfter, useFilterPages } from '../components/Filters';
 import { LangPicker } from '../components/LangPicker';
 import { ScanLamp } from '../components/ScanLamp';
@@ -26,6 +28,7 @@ export function CleanScan() {
   const [show, setShow] = useState(false);
   const [status, setStatus] = useState<string>();
   const [done, setDone] = useState<string>();
+  const [format, setFormat] = useState<ExportFormat>('pdf');
   const [keepUnsure, setKeepUnsure] = useState(false);
   const [scan, setScan] = useState<Scan>();
   const [edits, setEdits] = useState<Edits>(new Map());
@@ -72,8 +75,9 @@ export function CleanScan() {
     const name = `${baseName(files[0].name)}-clean.pdf`, file = new File([bytes as BlobPart], name, { type: 'application/pdf' });
     setOut({ doc: await openPdf(bytes.slice()), plans, file });
     if (!save) return file;
-    download(bytes, name);
-    setDone(`${stats.words} words typed · kept as pixels: ${stats.kept} · pictures: ${stats.figures} · ${formatBytes(bytes.length)} · ${name}${stats.unchecked ? ` · ${stats.unchecked} words typed but not checked, marked in the PDF` : ''}`);
+    const saved = await exportPdf(bytes, format, `${baseName(files[0].name)}-clean`);
+    download(saved.data, saved.name, saved.type);
+    setDone(`${stats.words} words typed · kept as pixels: ${stats.kept} · pictures: ${stats.figures} · ${formatBytes(bytes.length)} · ${saved.name}${stats.unchecked ? ` · ${stats.unchecked} words typed but not checked, marked in the PDF` : ''}`);
     return file;
   };
   const busy = async (what: () => Promise<unknown>) => {
@@ -158,8 +162,8 @@ export function CleanScan() {
             </div>
           }
           action={review.length
-            ? <Button busy={!!status} onClick={() => busy(() => write(scan!, true))} className="w-full">Download</Button>
-            : <Button busy={!!status} onClick={run} disabled={!manifest} className="w-full">Rebuild</Button>}
+            ? <><FormatPicker value={format} onChange={setFormat} /><Button busy={!!status} onClick={() => busy(() => write(scan!, true))} className="mt-3 w-full">Download</Button></>
+            : <><FormatPicker value={format} onChange={setFormat} /><Button busy={!!status} onClick={run} disabled={!manifest} className="mt-3 w-full">Rebuild</Button></>}
         />
       </div>
       <Done show={!!done} title="Clean PDF ready" detail={done} onAgain={again} />
