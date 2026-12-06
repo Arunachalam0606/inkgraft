@@ -1,6 +1,6 @@
 // Layout of a scanned page from OCR lines (working-image pixels): one baseline per line, segments, tab stops,
 // blocks, alignment and size classes. Pure; the page is typeset from this so rows and columns line up.
-import { ROW_TO_SIZE, type OcrLinePx } from './rebuild.ts';
+import { ROW_TO_SIZE, type Box, type OcrLinePx } from './rebuild.ts';
 
 export interface Segment { x0: number; x1: number; text: string; first: number; last: number } // word indices; x0 is snapped to a tab stop
 export interface LayoutLine {
@@ -105,4 +105,21 @@ export function layoutPage(input: OcrLinePx[], { pageW, para }: LayoutOptions): 
     return { lines: g, align, left, right, indent: !hanging && first > em ? first : 0, hanging, pitch: step || pitch };
   });
   return { lines, tabs, blocks, sizes };
+}
+
+/** Split typed words into groups wherever a kept picture (`walls`, page pixels) sits between two of them. */
+export function groupWords<T extends { box: Box }>(ws: T[], walls: Box[]): T[][] {
+  const groups: T[][] = [];
+  for (const w of ws) {
+    const g = groups[groups.length - 1], p = g?.[g.length - 1];
+    if (p && !walls.some((b) => b.x + b.w / 2 > p.box.x + p.box.w && b.x + b.w / 2 < w.box.x)) g.push(w); else groups.push([w]);
+  }
+  return groups;
+}
+
+/** Typed text can run wider than the scan's: back a run at `x` (points, `k` per pixel) off the picture ahead of it, never onto the one behind. */
+export function backOff(x: number, span: number, walls: Box[], k: number): number {
+  const ahead = walls.filter((b) => b.x * k >= x).sort((a, b) => a.x - b.x)[0];
+  const behind = Math.max(0, ...walls.filter((b) => (b.x + b.w) * k <= x).map((b) => (b.x + b.w) * k));
+  return ahead ? Math.max(behind, Math.min(x, ahead.x * k - span)) : x;
 }

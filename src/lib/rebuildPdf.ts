@@ -10,6 +10,7 @@ import { ocrWorker, type SrcPage } from './raster';
 import { applyEdits, pageItems, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type EditMap, type Fill, type Gray, type PageItem, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
 import { estimateSkew } from './skew';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
+import { backOff, groupWords } from './scanLayout';
 import { warp, type Pt } from './warp.ts';
 import { woffToSfnt } from './woff.ts';
 
@@ -297,25 +298,35 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     layout.lines.forEach((line, li) => {
       const pt = (line.size / ROW_TO_SIZE) * k, y = src.h - line.baseline * k, block = blockOf.get(li)!;
       const space = width(split(' ', src.family, false), pt), alone = line.segments.length === 1;
+      // kept pictures on this line are fixed boxes: typed text never moves onto them, and the words around them stay put
+      const walls = patches.filter((p) => p.y + (p.dy ?? 0) < line.baseline - 0.2 * line.size && p.y + (p.dy ?? 0) + p.h > line.baseline - 0.8 * line.size);
       for (const seg of line.segments) {
         const ws = words.filter((w) => w.line === line.src && w.at >= seg.first && w.at <= seg.last);
         if (!ws.length) continue;
-        // justified lines are typed word by word: PDF word spacing (Tw) does nothing to the embedded two-byte fonts
-        const justify = line.justified && alone && ws.length > 1, runs: PlacedWord[][] = [];
-        for (const w of ws) {
-          const r = runs[runs.length - 1], p = r?.[r.length - 1];
-          if (!justify && p && p.bold === w.bold && !RTL.test(p.text + w.text) && p.color.every((v, c) => Math.abs(v - w.color[c]) < 60)) r.push(w); else runs.push([w]);
+        const lead = src.plan.words.find((w) => w.line === line.src && w.at === seg.first)!, shift = seg.x0 - lead.box.x;
+        // a picture between two typed words (kept, or an unsure word not typed) ends the group: each group starts where its first word was
+        const groups = groupWords(ws, walls);
+        const intact = groups.length === 1 && ws.length === seg.last - seg.first + 1;
+        for (const g of groups) {
+          // justified lines are typed word by word: PDF word spacing (Tw) does nothing to the embedded two-byte fonts
+          const justify = line.justified && alone && intact && g.length > 1, runs: PlacedWord[][] = [];
+          for (const w of g) {
+            const r = runs[runs.length - 1], p = r?.[r.length - 1];
+            if (!justify && p && p.bold === w.bold && !RTL.test(p.text + w.text) && p.color.every((v, c) => Math.abs(v - w.color[c]) < 60)) r.push(w); else runs.push([w]);
+          }
+          const texts = runs.map((r) => r.map((w) => w.text).join(' ')), wide = texts.map((t, i) => width(split(t, src.family, runs[i][0].bold), pt));
+          const total = wide.reduce((n, v) => n + v, 0);
+          let x = (g[0].box.x + shift) * k, gap = space;
+          if (justify) { const e = (block.right * k - x - total) / (runs.length - 1); if (e >= 0 && e <= 4 * space) gap = e; }
+          else if (alone && intact && block.align === 'center') x = ((seg.x0 + seg.x1) / 2) * k - (total + space * (runs.length - 1)) / 2;
+          else if (alone && intact && block.align === 'right') x = seg.x1 * k - (total + space * (runs.length - 1));
+          // our font can run wider than the scan's: back the group off the picture ahead, but not onto the one behind
+          if (!justify) x = backOff(x, total + gap * (runs.length - 1), walls, k);
+          runs.forEach((r, i) => {
+            type(page, split(texts[i], src.family, r[0].bold), RTL.test(texts[i]) ? r[0].box.x * k : x, y, pt, r[0].color, { bold: r[0].bold });
+            x += wide[i] + gap;
+          });
         }
-        const texts = runs.map((r) => r.map((w) => w.text).join(' ')), wide = texts.map((t, i) => width(split(t, src.family, runs[i][0].bold), pt));
-        const total = wide.reduce((n, v) => n + v, 0);
-        let x = seg.x0 * k, gap = space;
-        if (justify) { const e = (block.right * k - x - total) / (runs.length - 1); if (e >= 0 && e <= 4 * space) gap = e; }
-        else if (alone && block.align === 'center') x = ((seg.x0 + seg.x1) / 2) * k - (total + space * (runs.length - 1)) / 2;
-        else if (alone && block.align === 'right') x = seg.x1 * k - (total + space * (runs.length - 1));
-        runs.forEach((r, i) => {
-          type(page, split(texts[i], src.family, r[0].bold), RTL.test(texts[i]) ? r[0].box.x * k : x, y, pt, r[0].color, { bold: r[0].bold });
-          x += wide[i] + gap;
-        });
       }
     });
   }
