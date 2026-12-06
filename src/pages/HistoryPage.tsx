@@ -198,6 +198,11 @@ export function HistoryConsent() {
           className="fixed right-4 bottom-[calc(76px+var(--safe-b))] left-4 z-40 rounded-[20px] border border-line-strong bg-raised p-5 shadow-[var(--soft)] md:right-6 md:bottom-6 md:left-auto md:w-[400px]">
           <h2 className="text-[17px] font-medium tracking-[-0.02em]">Keep a history on this device?</h2>
           <p className="mt-1.5 text-[14px] text-muted">{KEPT_COPY} {EXPIRY_COPY} {NEVER_COPY} Turn it off, or clear it now, in Settings.</p>
+          <p className="mt-3 font-mono text-[11px] tracking-wide text-faint uppercase">This would keep</p>
+          <ul className="mt-1 text-[13.5px]">
+            {[...pending.inputs.map((f) => f.name), ...pending.outputs.map((o) => o.name)].slice(0, 6).map((n, i) => <li key={i} dir="auto" className="truncate">{safeName(n)}</li>)}
+            {pending.inputs.length + pending.outputs.length > 6 && <li className="text-muted">and {pending.inputs.length + pending.outputs.length - 6} more</li>}
+          </ul>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="sm" onClick={() => answerConsent('on')}>Keep history</Button>
             <Button size="sm" variant="secondary" onClick={() => answerConsent('off')}>Don't keep</Button>
