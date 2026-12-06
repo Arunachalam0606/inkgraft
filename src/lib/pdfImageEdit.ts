@@ -223,12 +223,18 @@ export function rewritePageImages(doc: PDFDocument, a: PageImageAnalysis, edits:
 
 /** Names drawn by forms that have no /Resources of their own, and so look them up in the page's. */
 function borrowedNames(ctx: PDFContext, xo: PDFDict, only?: Set<string>): Set<string> {
-  const names = new Set<string>();
-  for (const [key, value] of xo.entries()) {
-    if (only && !only.has(key.decodeText())) continue;
-    const form = get(ctx, value);
-    if (!(form instanceof PDFStream) || subtype(form) !== '/Form' || form.dict.get(PDFName.of('Resources'))) continue;
-    for (const { op, args } of parseContent(streamBytes(form) ?? new Uint8Array())) if (op === 'Do') names.add(nameArg(args[0]) ?? '');
+  const names = new Set<string>(), seen = new Set<string>();
+  // repeat until no new name turns up: a form that draws a resource-less form that draws the picture still counts
+  for (let more = true; more;) {
+    more = false;
+    for (const [key, value] of xo.entries()) {
+      const k = key.decodeText();
+      if (seen.has(k) || (only && !only.has(k) && !names.has(k))) continue;
+      seen.add(k);
+      const form = get(ctx, value);
+      if (!(form instanceof PDFStream) || subtype(form) !== '/Form' || form.dict.get(PDFName.of('Resources'))) continue;
+      for (const { op, args } of parseContent(streamBytes(form) ?? new Uint8Array())) if (op === 'Do') { const n = nameArg(args[0]) ?? ''; if (!names.has(n)) { names.add(n); more = true; } }
+    }
   }
   return names;
 }
