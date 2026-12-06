@@ -8,6 +8,7 @@ import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
 import { applyEdits, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type Fill, type Gray, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
+import { estimateSkew } from './skew';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
 import { warp, type Pt } from './warp.ts';
 import { woffToSfnt } from './woff.ts';
@@ -25,6 +26,21 @@ function flatten(src: Img, photo: boolean): Img {
   const side = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const W = Math.round(Math.max(side(c[0], c[1]), side(c[3], c[2]))), H = Math.round(Math.max(side(c[0], c[3]), side(c[1], c[2])));
   return { data: warp(src, c, W, H), width: W, height: H };
+}
+
+/** Turn the page level by the tilt of its text lines; the corners the turn uncovers take the paper colour (the 85th percentile pixel by brightness). */
+function deskew(img: Img): Img {
+  const { width: w, height: h, data } = img, deg = estimateSkew(inkMask(lumaPlane(img), w, h), w, h);
+  if (Math.abs(deg) < 0.3) return img;
+  const px = Array.from({ length: Math.ceil((w * h) / 7) }, (_, k) => k * 7 * 4).sort((a, b) => data[a] + data[a + 1] + data[a + 2] - data[b] - data[b + 1] - data[b + 2]), t = px[Math.floor(0.85 * (px.length - 1))];
+  const src = toCanvas(img), out = document.createElement('canvas'), ctx = out.getContext('2d')!;
+  out.width = w; out.height = h;
+  ctx.fillStyle = `rgb(${data[t]},${data[t + 1]},${data[t + 2]})`; ctx.fillRect(0, 0, w, h);
+  ctx.translate(w / 2, h / 2); ctx.rotate((-deg * Math.PI) / 180); ctx.drawImage(src, -w / 2, -h / 2);
+  src.width = src.height = 0;
+  const turned = pixels(out);
+  out.width = out.height = 0;
+  return { data: turned.data, width: w, height: h };
 }
 
 const toBlob = (c: HTMLCanvasElement, type: string, quality?: number) => new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Out of memory'))), type, quality));
@@ -167,7 +183,7 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       const p = pages[i], rendered = await p.render(Math.min(DPI, (MAX_SIDE * 72) / Math.max(p.w, p.h)));
       let img: Img = pixels(rendered);
       rendered.width = rendered.height = 0;
-      img = flatten(img, !!o.photo);
+      img = deskew(flatten(img, !!o.photo));
       const input = toCanvas(img);
       // first only deskew (rotateAuto); the deskewed image comes back as imageColor
       const turned = await worker.recognize(input, { rotateAuto: true }, { imageColor: true, text: false, blocks: false, hocr: false, tsv: false });
