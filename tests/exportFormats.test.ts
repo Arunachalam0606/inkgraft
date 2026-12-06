@@ -49,4 +49,6 @@ test('safe names are capped, and Windows device names are prefixed', () => {
   assert.equal(safe('lpt1'), '_lpt1');
   assert.equal(safe('console.txt'), 'console.txt');
   assert.equal(safe('a/b:c'), 'a_b_c');
+  assert.equal(safe('report. . '), 'report');
+  assert.equal(safe('con.'), '_con');
 });
