@@ -65,7 +65,7 @@ export function layoutPage(input: OcrLinePx[], { pageW, para }: LayoutOptions): 
 
   // two lines on top of each other (OCR read one band as two) would print over each other: push the lower one down
   lines.forEach((l, i) => {
-    for (const p of lines.slice(0, i)) if (l.x0 < p.x1 && p.x0 < l.x1 && l.baseline - p.baseline < 0.8 * l.size) l.baseline = p.baseline + 0.8 * l.size;
+    for (const p of lines.slice(0, i)) if (l.x0 < p.x1 && p.x0 < l.x1 && l.baseline - p.baseline < 1.1 * l.size) l.baseline = p.baseline + 1.1 * l.size;
   });
 
   // tab stops: left edges within 1.2% of the page width share one x
