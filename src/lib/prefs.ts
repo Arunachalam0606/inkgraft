@@ -23,6 +23,10 @@ export const semanticSearch = store<boolean>('ig.semanticSearch', true);
 /** Language of generated answers and summaries: 'doc' (same as the document) or a language code from lang.ts. */
 export const replyLanguage = store<string>('ig.replyLanguage', 'doc');
 
+/** History of files and results on this device: 'ask' until the person chooses, then 'on' or 'off'. Only this flag lives in localStorage; the files are in IndexedDB. */
+export type HistoryMode = 'ask' | 'on' | 'off';
+export const historyMode = store<HistoryMode>('ig.history', 'ask');
+
 export const toggleStar = (id: string) => {
   const s = starred.get();
   starred.set(s.includes(id) ? s.filter((x) => x !== id) : [...s, id]);

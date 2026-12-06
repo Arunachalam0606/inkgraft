@@ -1,10 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { REPO_URL } from '../lib/site';
-import { ChevronRight, Clock, LayoutDashboard, Search, Star } from 'lucide-react';
+import { ChevronRight, Clock, LayoutDashboard, Search, Settings, Star } from 'lucide-react';
 import { useState } from 'react';
 import { CATEGORIES, TOOLS, toolById, toolHref } from '../lib/registry';
 import { navigate, usePath } from '../lib/router';
-import { applyTheme, recent, starred, theme } from '../lib/prefs';
+import { applyTheme, starred, theme } from '../lib/prefs';
 import { Logo } from './Logo';
 import { Segmented } from './ui';
 import { openTool } from './CommandPalette';
@@ -30,7 +30,6 @@ function NavItem({ icon: Icon, label, active, onClick, count }: { icon: typeof S
 export function Sidebar({ onSearch, onNavigate }: { onSearch: () => void; onNavigate?: () => void }) {
   const path = usePath();
   const stars = starred.use();
-  const recents = recent.use();
   const th = theme.use();
   const [openCat, setOpenCat] = useState<string | null>(null);
   const go = (to: string) => { navigate(to); onNavigate?.(); };
@@ -45,8 +44,9 @@ export function Sidebar({ onSearch, onNavigate }: { onSearch: () => void; onNavi
       </button>
 
       <NavItem icon={LayoutDashboard} label="Dashboard" active={path === '/'} onClick={() => go('/')} />
-      <NavItem icon={Clock} label="Recent" active={path === '/recent'} onClick={() => go('/recent')} count={recents.length} />
+      <NavItem icon={Clock} label="History" active={path === '/history' || path === '/recent'} onClick={() => go('/history')} />
       <NavItem icon={Star} label="Starred" active={path === '/starred'} onClick={() => go('/starred')} count={stars.length} />
+      <NavItem icon={Settings} label="Settings" active={path === '/settings'} onClick={() => go('/settings')} />
 
       <p className="mt-6 mb-1 px-3 font-mono text-[11px] tracking-wide text-faint uppercase">Tools</p>
       {CATEGORIES.map((c) => {

@@ -8,16 +8,18 @@ import { LogoMark } from './components/Logo';
 import { useBackClose } from './components/Sheet';
 import Dashboard from './pages/Dashboard';
 import ListPage from './pages/ListPage';
+import HistoryPage, { HistoryConsent, SettingsPage } from './pages/HistoryPage';
+import { startHistory } from './lib/historyRuntime';
 import { navigate, usePath } from './lib/router';
-import { recent, starred } from './lib/prefs';
+import { starred } from './lib/prefs';
 import { toolById } from './lib/registry';
 
 const ToolPage = lazy(() => import('./pages/ToolPage'));
 
 function Route({ path }: { path: string }) {
   const stars = starred.use();
-  const recents = recent.use();
-  if (path === '/recent') return <ListPage title="Recent" ids={recents} empty="Tools you open show up here, on this device only." />;
+  if (path === '/history' || path === '/recent') return <HistoryPage />;
+  if (path === '/settings') return <SettingsPage />;
   if (path === '/starred') return <ListPage title="Starred" ids={stars} empty="Star a tool with the ☆ on its row to keep it here." />;
   const m = path.match(/^\/tools\/([a-z0-9-]+)\/?$/);
   const tool = m && toolById(m[1]);
@@ -58,6 +60,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   useEffect(() => setDrawer(false), [path]);
+  useEffect(startHistory, []);
 
   const tab = (label: string, Icon: typeof Home, on: boolean, onClick: () => void) => (
     <button key={label} onClick={onClick} aria-current={on ? 'page' : undefined}
@@ -109,10 +112,11 @@ export default function App() {
         <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-bg pb-[var(--safe-b)] md:hidden">
           {tab('Home', Home, path === '/', () => navigate('/'))}
           {tab('Tools', LayoutGrid, drawer, () => setDrawer(true))}
-          {tab('Recent', Clock, path === '/recent', () => navigate('/recent'))}
+          {tab('History', Clock, path === '/history' || path === '/recent', () => navigate('/history'))}
           {tab('Starred', Star, path === '/starred', () => navigate('/starred'))}
         </nav>
 
+        <HistoryConsent />
         <CommandPalette open={palette} onClose={() => setPalette(false)} />
       </div>
     </MotionConfig>

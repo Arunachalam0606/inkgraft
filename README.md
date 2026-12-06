@@ -207,6 +207,7 @@ This app sends nothing to an AI service. The AI tools run models in your browser
   - `connect-src` allows the app itself plus the two Hugging Face hosts above, for model files.
   - `frame-ancestors 'none'`, `object-src 'none'`, `form-action 'none'`, `nosniff`, `no-referrer`, COOP and HSTS.
 - **Peer-to-peer share** goes straight between browsers. Connecting across different networks is opt-in and uses a public STUN server only to learn your public address. Files never pass through a server.
+- **History (opt-in, on this device).** After your first run, inkgraft asks whether to keep a history. If you choose Keep, the files you open and the results you download are stored in this browser's IndexedDB for 7 days, then deleted, so you can use them again without uploading. Nothing is sent anywhere. Protect, unlock, redact and other password tools, and password-protected PDFs, are never kept; files over 100 MB are listed by name only, and the total is capped at 300 MB (oldest removed first). Turn it off or clear it in Settings; deleting an entry deletes its bytes. Your browser may clear this storage on its own.
 - **Per-device preferences only.** Starred tools, recent tools, reply language, model choices and the theme are kept in your browser's local storage.
 
 ## Limits

@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { formatBytes, renderPage } from '../lib/pdf';
 import { navigate } from '../lib/router';
+import { noteInputs, takePreload } from '../lib/historyRuntime';
 
 /** Strong ease-out for enter/exit (emil-design-eng). Matches --ease-out in index.css. */
 export const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -139,7 +140,7 @@ export function Dropzone({ onFiles, accept = 'application/pdf,.pdf', multiple = 
   const take = (list: File[]) => {
     const { ok, note: n } = sortDrop(list, latest.current.accept, latest.current.multiple);
     setNote(n);
-    if (ok.length) latest.current.onFiles(ok);
+    if (ok.length) { noteInputs(ok, latest.current.multiple); latest.current.onFiles(ok); }
   };
   const takeRef = useRef(take);
   takeRef.current = take;
@@ -234,6 +235,8 @@ export function DropProvider({ name, children }: { name: string; children: React
     window.addEventListener('dragover', overFn); window.addEventListener('drop', drop);
     return () => { window.removeEventListener('dragenter', enter); window.removeEventListener('dragleave', leave); window.removeEventListener('dragover', overFn); window.removeEventListener('drop', drop); };
   }, []);
+  // "Use again" from History: files waiting for this tool go to its first Dropzone
+  useEffect(() => { const f = takePreload(); if (f) targets.current[0]?.take(f); }, [count]);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(undefined), 4000); return () => clearTimeout(t); }, [note]);
 
   return (
