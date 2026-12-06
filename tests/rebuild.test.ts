@@ -152,7 +152,7 @@ test('planPage lists a line of unreadable edge junk as an item: kept by default,
   assert.equal(typed.extra.length, 1);
 });
 
-test('more than 40 specks, dots and junk lines are offered as one group', () => {
+test('more than 4 specks, dots and junk lines are offered as one group', () => {
   const { w, h, rgba } = page(800, 600), m = mask(w, h);
   const specks = Array.from({ length: 45 }, (_, i) => row([word('.', 70, 20 + (i % 9) * 80, 40 + ((i / 9) | 0) * 100, 6, 6)], 46 + ((i / 9) | 0) * 100));
   const p = planPage([row(Array.from({ length: 80 }, (_, i) => word('Invoice', 96, 10 + (i % 10) * 70, 10, 60, 20))), ...specks], m, rgba, w, h, () => true, unit);
@@ -510,4 +510,14 @@ test('toInk repaints a blue-grey patch on tinted paper in the page ink on white'
   assert.deepEqual([px[4], px[5], px[6]].map((v) => v >= 240), [true, true, true]);
   assert.deepEqual([...px.slice(8, 11)], [255, 255, 255]);
   assert.deepEqual(pageInk([{ color: [0, 0, 0] }, { color: [10, 10, 10] }, { color: [200, 0, 0] }]), [10, 0, 0]);
+});
+
+test('more than 4 rebuilt dashed lines on a page are one item that keeps or straightens them all', () => {
+  const rules = Array.from({ length: 6 }, (_, i) => ({ x0: 10, y0: 20 + i * 30, x1: 200, y1: 20 + i * 30, t: 1, color: [0, 0, 0] as [number, number, number], from: { x: 10, y: 15 + i * 30, w: 190, h: 10 } }));
+  const plan = { words: [], patches: [], rules, figures: [], boxes: [], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
+  const items = pageItems(plan as never, 0);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].text, '6 dashed lines');
+  assert.equal(applyEdits(plan as never, new Map(), 0, () => true).rules.length, 0, 'kept as pictures until chosen');
+  assert.equal(applyEdits(plan as never, new Map([[items[0].id, { text: '', confirmed: true, choice: 'rule' as const }]]), 0, () => true).rules.length, 6);
 });

@@ -572,7 +572,7 @@ export interface PageItem { id: string; page: number; kind: ItemKind; box: Box; 
 const isDot = (b: Box) => Math.max(b.w, b.h) <= 40;
 
 /** More small marks than this on one page are offered as one group, so a noisy scan cannot flood the list. */
-const MAX_SMALL = 40;
+const MAX_SMALL = 4;
 const MAX_ITEMS = 300;
 type Small = { id: string; box: Box };
 /** Specks, dots and junk lines: the marks a person usually removes. */
@@ -605,6 +605,8 @@ export function joinSlivers(words: PlacedWord[]): Map<number, PlacedWord> {
   }
   return joined;
 }
+const MAX_RULES = 4; // more rebuilt dashed lines than this on a page are one item
+const ruleGroupId = (page: number) => `${page}-rg`;
 const groupId = (page: number) => `${page}-g`;
 const edgeId = (page: number) => `${page}-e`;
 
@@ -621,7 +623,9 @@ export function pageItems(plan: PagePlan, page: number): PageItem[] {
   plan.patches.forEach((p, i) => items.push({ id: `${page}-p${i}`, page, kind: p.kind ?? 'symbol', box: p, text: p.read?.text ?? '', alts: [], options: p.read ? ['picture', 'dust', 'text'] : ['picture', 'dust'], fallback: 'picture', ...((p.kind === 'dot' || p.kind === 'junk') && { suggest: 'dust' as const }) }));
   plan.figures.forEach((f, i) => items.push({ id: `${page}-f${i}`, page, kind: isDot(f) ? 'dot' : 'image', box: f, text: '', alts: [], options: ['picture', 'dust'], fallback: 'picture', ...(isDot(f) && { suggest: 'dust' as const }) }));
   // a rule found or rebuilt from dashes: the scan's own pixels stay until the person picks the straight line
-  plan.rules.forEach((r, i) => { if (r.from) items.push({ id: `${page}-r${i}`, page, kind: 'rule', box: r.from, text: '', alts: [], options: ['rule', 'picture'], fallback: 'picture', suggest: 'rule' }); });
+  const ruled = plan.rules.flatMap((r, i) => (r.from ? [{ id: `${page}-r${i}`, box: r.from }] : []));
+  if (ruled.length > MAX_RULES) items.push({ id: ruleGroupId(page), page, kind: 'rule', box: union(ruled.map((r) => r.box)), text: `${ruled.length} dashed lines`, alts: [], options: ['rule', 'picture'], fallback: 'picture', suggest: 'rule' });
+  else for (const r of ruled) items.push({ id: r.id, page, kind: 'rule', box: r.box, text: '', alts: [], options: ['rule', 'picture'], fallback: 'picture', suggest: 'rule' });
   if (plan.edge?.length) items.unshift({ id: edgeId(page), page, kind: 'edge', box: union(plan.edge), text: `${plan.edge.length} edge marks`, alts: [], options: ['picture', 'dust'], fallback: 'picture', suggest: 'dust' });
   const small = smallMarks(plan, page);
   if (small.length <= MAX_SMALL) return items;
@@ -651,8 +655,9 @@ export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figure
     else patches.push(p);
   });
   (plan.figures ?? []).forEach((f, i) => { if (get(`${page}-f${i}`)?.choice === 'dust') dust.push({ box: f }); else figures.push(f); });
+  const many = (plan.rules ?? []).filter((r) => r.from).length > MAX_RULES;
   (plan.rules ?? []).forEach((r, i) => {
-    if (r.from && edits.get(`${page}-r${i}`)?.choice !== 'rule') kept(r.from);
+    if (r.from && edits.get(many ? ruleGroupId(page) : `${page}-r${i}`)?.choice !== 'rule') kept(r.from);
     else rules.push(r);
   });
   // marks off the sheet or along its edge stay as pictures unless a person removes them

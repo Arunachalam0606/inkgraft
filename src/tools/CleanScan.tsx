@@ -138,7 +138,7 @@ export function CleanScan() {
                       const choice = itemChoice(w, edits);
                       return (
                         <li key={w.id} id={`item-${w.id}`} className={`space-y-2 rounded-[20px] bg-raised p-3 ${focus === w.id ? 'shadow-[inset_0_0_0_2px_var(--warning)]' : ''}`}>
-                          <p className="flex items-baseline justify-between gap-2 text-[13px] text-muted"><span>{n + 1} · {w.kind === 'group' || w.kind === 'edge' ? w.text : KIND[w.kind]}</span>{w.suggest && <span className="text-warning">{w.suggest === 'rule' ? 'a straight line fits' : w.kind === 'junk' ? 'looks like junk' : 'looks like dust'}</span>}</p>
+                          <p className="flex items-baseline justify-between gap-2 text-[13px] text-muted"><span>{n + 1} · {w.kind === 'group' || w.kind === 'edge' || (w.kind === 'rule' && w.text) ? w.text : KIND[w.kind]}</span>{w.suggest && <span className="text-warning">{w.suggest === 'rule' ? 'a straight line fits' : w.kind === 'junk' ? 'looks like junk' : 'looks like dust'}</span>}</p>
                           <img src={w.crop} alt={`Original of item ${n + 1}`} className="max-h-14 max-w-full rounded-[10px] bg-white" />
                           {choice === 'text' && <input className={inputCls} dir="auto" aria-label={`Reading of item ${n + 1}`} value={editOf(w).text} onChange={(e) => setEdit(w, { text: e.target.value, choice: 'text' })} />}
                           {choice === 'text' && w.alts.length > 0 && (
