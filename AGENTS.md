@@ -45,9 +45,9 @@ Working rules (branches, commits, security, design, skills) are in `CLAUDE.md`. 
 
 ---
 
-## Tool categories (`src/lib/registry.ts`, 80 tools)
+## Tool categories (`src/lib/registry.ts`)
 
-`scan` Scan & Workflow (5) · `pages` Page Management (17) · `edit` Edit & Annotate (15) · `to-pdf` Convert → PDF (12) · `from-pdf` Convert → Other (13) · `security` Security & Privacy (7) · `ai` AI Tools (3: `ai-summarize`, `ai-chat`, `translate-pdf`) · `smart` OCR & Smart (3) · `business` Business (3) · `collab` Collaborate & Share (2).
+`scan` Scan & Workflow · `pages` Page Management · `edit` Edit & Annotate · `to-pdf` Convert → PDF · `from-pdf` Convert → Other · `security` Security & Privacy · `ai` AI Tools · `smart` OCR & Smart · `business` Business · `collab` Collaborate & Share.
 
 Read the registry for the current list; do not trust a number written elsewhere.
 
