@@ -52,3 +52,18 @@ test('safe names are capped, and Windows device names are prefixed', () => {
   assert.equal(safe('report. . '), 'report');
   assert.equal(safe('con.'), '_con');
 });
+
+test('csv keeps the words of a picture that sit in an invisible text layer', async () => {
+  const { PDFDocument, StandardFonts, pushGraphicsState, popGraphicsState, setTextRenderingMode, TextRenderingMode } = await import('@cantoo/pdf-lib');
+  const { pdfToExcel } = await import('../src/lib/pdfToOffice.ts');
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([300, 200]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  page.drawText('typed words', { x: 20, y: 150, size: 12, font });
+  page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible));
+  page.drawText('Roof Slab', { x: 20, y: 100, size: 12, font });
+  page.pushOperators(popGraphicsState());
+  const csv = csvFromXlsx(await pdfToExcel(await doc.save(), { singleSheet: true }));
+  assert.match(csv, /typed words/);
+  assert.match(csv, /Roof Slab/);
+});

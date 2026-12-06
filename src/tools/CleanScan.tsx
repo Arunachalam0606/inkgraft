@@ -67,7 +67,9 @@ export function CleanScan() {
     if (!save) return file;
     const saved = await exportPdf(bytes, format, `${baseName(files[0].name)}-clean`);
     download(saved.data, saved.name, saved.type);
-    setDone(`${stats.words} words typed · kept as pixels: ${stats.kept} · pictures: ${stats.figures} · ${formatBytes(bytes.length)} · ${saved.name}`);
+    // a CSV holds the words of kept pictures (their invisible text) but not the pictures themselves
+    const lost = plans.reduce((n, p) => n + (p.drawing ? 1 : p.figures.length + p.patches.filter((x) => !x.read).length), 0);
+    setDone(`${stats.words} words typed · kept as pixels: ${stats.kept} · pictures: ${stats.figures} · ${formatBytes(bytes.length)} · ${saved.name}${format === 'csv' && lost ? ` · ${lost} picture${lost > 1 ? 's are' : ' is'} not in the CSV` : ''}`);
     return file;
   };
   const busy = async (what: () => Promise<unknown>) => {

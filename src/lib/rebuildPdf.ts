@@ -289,6 +289,13 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     for (const p of plan.patches) await crop(blanked ? blank : canvas, p, 'none', p.dy); // the page is already whitened against its own paper tone
     blank.width = blank.height = 0;
     canvas.width = canvas.height = 0;
+    // words kept as pictures stay searchable and reach Word/CSV exports as invisible text
+    const read = patches.flatMap((p) => (p.read && hasGlyphs(p.read.text) ? [p.read] : []));
+    if (read.length) {
+      page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible));
+      for (const e of read) type(page, split(e.text, src.family, false), e.box.x * k, src.h - e.baseY * k, e.size * k, e.color);
+      page.pushOperators(popGraphicsState());
+    }
     for (const r of rules) page.drawLine({ start: { x: r.x0 * k, y: src.h - r.y0 * k }, end: { x: r.x1 * k, y: src.h - r.y1 * k }, thickness: r.t * k, color: color(r.color!), lineCap: LineCapStyle.Butt, ...(r.dash && { dashArray: r.dash.map((v) => v * k) }) });
     for (const b of plan.boxes) page.drawRectangle({ x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k, borderWidth: b.t * k, borderColor: color(b.color!) });
     // kept marks the person chose to type sit where they were

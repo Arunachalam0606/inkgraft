@@ -53,7 +53,7 @@ export async function exportPdf(bytes: Uint8Array, format: ExportFormat, name: s
   const out = (data: Uint8Array | Blob, e = ext, t = type): Exported => ({ data, name: `${base}.${e}`, type: t });
   if (format === 'pdf') return out(bytes);
   const { openPdf, renderPage } = await import('./pdf');
-  if (format === 'docx') return out(await (await import('./pdfToOffice')).pdfToWord(bytes));
+  if (format === 'docx') return out(await (await import('./pdfToOffice')).pdfToWord(bytes, { renderArt: (await import('./pageArt')).renderArt })); // the picture of kept words, drawings and photos
   if (format === 'csv') {
     const xlsx = await (await import('./pdfToOffice')).pdfToExcel(bytes, { singleSheet: true });
     return out(new Blob([csvFromXlsx(xlsx)], { type }));
