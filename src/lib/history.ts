@@ -20,6 +20,11 @@ export interface Store {
   clear(): Promise<void>;
 }
 
+/** The privacy copy, one source for the consent card, Settings and the History page. */
+export const KEPT_COPY = 'Files you open and the results stay in this browser so you can use them again without uploading. They are never sent anywhere.';
+export const EXPIRY_COPY = 'They are deleted 7 days after use, the next time inkgraft is opened in this browser at the latest.';
+export const NEVER_COPY = 'Protect, unlock, redact and password-protected files are never kept.';
+
 export const blobKey = (side: 'in' | 'out', i: number) => `${side}${i}`;
 
 /** Tools whose files are secrets by nature: never recorded. */
@@ -59,6 +64,12 @@ export async function purgeExpired(store: Store, now: number) {
   const all = await store.list();
   for (const r of all) if (expired(r, now)) await store.remove(r.id);
   return all.filter((r) => !expired(r, now)).sort((a, b) => b.ts - a.ts);
+}
+
+/** A stored file, unless its run has expired (the hourly purge may not have run yet) or is gone. */
+export async function liveBlob(store: Store, id: string, key: string, now: number) {
+  const run = (await store.list()).find((r) => r.id === id);
+  return run && !expired(run, now) ? store.blob(id, key) : undefined;
 }
 
 /** Evict the oldest runs until `incoming` more bytes fit under the cap. */

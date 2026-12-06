@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRun, buildRun, daysLeft, DAY, evictForRoom, FILE_CAP, isEncryptedPdf, isSensitiveTool, purgeExpired, runBytes, safeName, TTL_MS, without, type BlobMap, type Run, type Store } from '../src/lib/history.ts';
+import { addRun, buildRun, daysLeft, DAY, evictForRoom, FILE_CAP, isEncryptedPdf, isSensitiveTool, liveBlob, purgeExpired, runBytes, safeName, TTL_MS, without, type BlobMap, type Run, type Store } from '../src/lib/history.ts';
 
 function memory(quotaBytes = Infinity): Store & { runs: Map<string, Run>; blobs: Map<string, BlobMap> } {
   const runs = new Map<string, Run>(), blobs = new Map<string, BlobMap>();
@@ -96,4 +96,12 @@ test('a change to a preference made in another tab (storage event) applies here'
   data.set('ig.history', '"on"');
   (globalThis as unknown as { window: EventTarget }).window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ig.other' }));
   assert.equal(historyMode.get(), 'off');
+});
+
+test('a run past its 7 days is refused even before the purge has run', async () => {
+  const s = memory();
+  for (const [id, age] of [['old', TTL_MS + 1], ['new', DAY]] as const) { const { run, blobs } = make(id, NOW - age); await s.put(run, blobs); }
+  assert.equal(await liveBlob(s, 'old', 'out0', NOW), undefined);
+  assert.ok(await liveBlob(s, 'new', 'out0', NOW));
+  assert.equal(await liveBlob(s, 'gone', 'out0', NOW), undefined);
 });

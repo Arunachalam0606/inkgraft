@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toolById, type Tool } from '../lib/registry';
 import { navigate } from '../lib/router';
 import { historyMode, recent } from '../lib/prefs';
-import { daysLeft, safeName, type FileMeta, type Run } from '../lib/history';
+import { daysLeft, EXPIRY_COPY, KEPT_COPY, NEVER_COPY, safeName, type FileMeta, type Run } from '../lib/history';
 import { answerConsent, clearHistory, deleteRun, getBlob, historyAvailable, historyVersion, loadHistory, pendingConsent, setPreload, storageUsed } from '../lib/historyRuntime';
 import { download, formatBytes } from '../lib/pdf';
 import { Button, EASE_OUT, FileIcon, Select, Switch, fileKind, badgeOf, type FileKind } from '../components/ui';
@@ -124,12 +124,12 @@ export default function HistoryPage() {
   return (
     <section className="px-6 pt-16 pb-24 sm:px-10">
       <h1 data-large-title className="text-[clamp(1.8rem,3vw,2.4rem)] font-medium tracking-[-0.04em]">History</h1>
-      <p className="mt-2 max-w-[60ch] text-muted">Kept on this device for 7 days, then deleted.{' '}
-        <button onClick={() => navigate('/settings')} className="underline decoration-line-strong underline-offset-4 hover:text-fg">Settings</button></p>
+      <p className="mt-2 max-w-[60ch] text-muted">Deleted 7 days after use, the next time inkgraft is opened in this browser at the latest. Clear it now in{' '}
+        <button onClick={() => navigate('/settings')} className="underline decoration-line-strong underline-offset-4 hover:text-fg">Settings</button>.</p>
       {!available && <p role="status" className="mt-4 max-w-[60ch] rounded-[14px] bg-surface p-4 text-[14px] text-muted">This browser window does not allow storage (private browsing, for example), so history is off here.</p>}
       {available && mode !== 'on' && <p className="mt-4 max-w-[60ch] rounded-[14px] bg-surface p-4 text-[14px] text-muted">History is {mode === 'off' ? 'off' : 'not on yet'}. Turn it on in <button onClick={() => navigate('/settings')} className="underline underline-offset-4 hover:text-fg">Settings</button> to keep files and results here.</p>}
       {runs && runs.length === 0 && available && (
-        <p className="mt-8 max-w-[56ch] text-muted">Nothing here yet. When history is on, the files you open and the results you download stay in this browser for 7 days, so you can use them again without uploading. They are never sent anywhere. Protect, unlock, redact and password-protected files are never kept.</p>
+        <p className="mt-8 max-w-[56ch] text-muted">Nothing here yet. {KEPT_COPY} {NEVER_COPY}</p>
       )}
       <div className="mt-8 grid gap-8">
         {days.map((d) => (
@@ -161,7 +161,7 @@ export function SettingsPage() {
       <h1 data-large-title className="text-[clamp(1.8rem,3vw,2.4rem)] font-medium tracking-[-0.04em]">Settings</h1>
       <div className="mt-8 max-w-[640px] rounded-[20px] bg-surface p-5 sm:p-6">
         <h2 className="text-[17px] font-medium tracking-[-0.02em]">History</h2>
-        <p className="mt-1 text-[14.5px] text-muted">Files you open and the results stay in this browser for 7 days so you can use them again without uploading. They are never sent anywhere. Protect, unlock, redact and password-protected files are never kept. Your browser may clear this storage on its own.</p>
+        <p className="mt-1 text-[14.5px] text-muted">{KEPT_COPY} {EXPIRY_COPY} {NEVER_COPY} Your browser may clear this storage on its own.</p>
         <Switch className="mt-4" checked={mode === 'on' && available} disabled={!available} onChange={(v) => historyMode.set(v ? 'on' : 'off')}>Keep a history on this device</Switch>
         {!available && <p className="mt-2 text-[13.5px] text-muted">Storage is not available in this window, so history stays off.</p>}
         <p className="mt-4 font-mono text-[12px] text-muted">Storage used: {used === undefined ? '…' : formatBytes(used)}</p>
@@ -188,9 +188,9 @@ export function HistoryConsent() {
         <motion.div role="dialog" aria-label="Keep a history on this device" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.25, ease: EASE_OUT }}
           className="fixed right-4 bottom-[calc(76px+var(--safe-b))] left-4 z-40 rounded-[20px] border border-line-strong bg-raised p-5 shadow-[var(--soft)] md:right-6 md:bottom-6 md:left-auto md:w-[400px]">
           <h2 className="text-[17px] font-medium tracking-[-0.02em]">Keep a history on this device?</h2>
-          <p className="mt-1.5 text-[14px] text-muted">Files you open and the results stay in this browser for 7 days so you can use them again without uploading. They are never sent anywhere. Protect, unlock, redact and password-protected files are never kept. Turn it off any time in Settings.</p>
+          <p className="mt-1.5 text-[14px] text-muted">{KEPT_COPY} {EXPIRY_COPY} {NEVER_COPY} Turn it off, or clear it now, in Settings.</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => answerConsent('on')}>Keep for 7 days</Button>
+            <Button size="sm" onClick={() => answerConsent('on')}>Keep history</Button>
             <Button size="sm" variant="secondary" onClick={() => answerConsent('off')}>Don't keep</Button>
           </div>
         </motion.div>

@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { historyMode, recent, type HistoryMode } from './prefs';
 import { toolById } from './registry';
-import { addRun, buildRun, FILE_CAP, isEncryptedPdf, isSensitiveTool, purgeExpired, runBytes, without, type Run, type Store } from './history';
+import { addRun, buildRun, FILE_CAP, isEncryptedPdf, isSensitiveTool, liveBlob, purgeExpired, runBytes, without, type Run, type Store } from './history';
 
 // ---------------------------------------------------------------- IndexedDB adapter
 
@@ -49,7 +49,12 @@ export async function loadHistory(): Promise<Run[]> {
   try { const runs = await purgeExpired(idb, Date.now()); historyAvailable.set(true); return runs; }
   catch { historyAvailable.set(false); return []; }
 }
-export const startHistory = () => { void loadHistory(); };
+/** Purges at start and then hourly, so a tab left open does not keep expired files. Returns the cleanup. */
+export const startHistory = () => {
+  void loadHistory();
+  const t = setInterval(() => { void loadHistory().then(() => historyVersion.set(historyVersion.get() + 1)); }, 36e5);
+  return () => clearInterval(t);
+};
 export const deleteRun = (id: string) => idb.remove(id);
 /** Deletes every saved run and forgets whatever this tab was about to save, and the recent tools. */
 export const clearHistory = async () => {
@@ -58,7 +63,7 @@ export const clearHistory = async () => {
   await idb.clear();
   historyVersion.set(historyVersion.get() + 1);
 };
-export const getBlob = (id: string, key: string) => idb.blob(id, key);
+export const getBlob = (id: string, key: string) => liveBlob(idb, id, key, Date.now());
 export const storageUsed = async () => (await loadHistory()).reduce((n, r) => n + runBytes(r), 0);
 
 // ---------------------------------------------------------------- central hooks
