@@ -16,7 +16,7 @@ export interface Rule { x0: number; y0: number; x1: number; y1: number; t: numbe
 export interface PlacedWord { id: number; line: number; at: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[]; speck?: boolean }
 /** Original pixels kept on the page; `dy` moves the crop with the typed line it sits on (the layout may shift that line). */
 /** `read`: what the reader made of a kept mark, so a person can choose to type it after all. */
-export type Patch = Box & { line?: number; dy?: number; kind?: 'symbol' | 'dot' | 'junk'; read?: { text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb } };
+export type Patch = Box & { line?: number; dy?: number; base?: number; kind?: 'symbol' | 'dot' | 'junk'; read?: { text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb } };
 export interface PagePlan { words: PlacedWord[]; patches: Patch[]; rules: Rule[]; figures: Box[]; drawing?: boolean; boxes: (Box & { t: number; color?: Rgb })[]; layout: ScanLayout; edge?: Box[] }
 
 export const MIN_CONF = 85;
@@ -730,11 +730,11 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     // a box that spans two rows is clipped to this line's band, or it would carry the next row's ink along with the line
     const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0), row = line.rowHeight;
     const patch = (box: Box, clipped = false, o?: OcrWordPx) => {
-      const g = grow(box, 2, w, h), top = y0 + slope * (g.x + g.w / 2 - x0) - 1.1 * row, bottom = top + 1.45 * row;
+      const g = grow(box, 2, w, h), base = y0 + slope * (g.x + g.w / 2 - x0), top = base - 1.1 * row, bottom = top + 1.45 * row;
       const kind = o && Math.max(box.w, box.h) <= 14 && !/[\p{L}\p{N}]/u.test(o.text) ? 'dot' as const : 'symbol' as const;
       const read = o && o.text.trim() && hasGlyphs(o.text) ? { text: o.text, box: o.box, baseY: y0 + slope * (o.box.x + o.box.w / 2 - x0), size: lineSize(row, [o], unitWidth), bold: !!o.bold, color: inkColor(rgba, mask, w, o.box) } : undefined;
-      if (clipped && g.h > 1.5 * row && bottom > Math.max(g.y, top)) { const y = Math.max(g.y, top); plan.patches.push({ ...g, y, h: Math.min(g.y + g.h, bottom) - y, line: typedLines.length, kind, read }); }
-      else plan.patches.push({ ...g, line: typedLines.length, kind, read });
+      if (clipped && g.h > 1.5 * row && bottom > Math.max(g.y, top)) { const y = Math.max(g.y, top); plan.patches.push({ ...g, y, h: Math.min(g.y + g.h, bottom) - y, line: typedLines.length, base, kind, read }); }
+      else plan.patches.push({ ...g, line: typedLines.length, base, kind, read });
     };
     const sure = words.filter((_, i) => !kept[i] && !shaky[i]);
     // scanner-edge junk: no word to trust and mostly unreadable or tiny. One item to approve; the pixels stay until removed.
@@ -765,7 +765,7 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   // a patch moves with its line: the layout may have pushed the line apart from its neighbours or onto its block's pitch
   for (const p of plan.patches) {
     const at = p.line === undefined ? undefined : plan.layout.lines.find((l) => l.src === p.line);
-    if (at) p.dy = at.baseline - bases[p.line!];
+    if (at) p.dy = at.baseline - (p.base ?? bases[p.line!]); // from the line's own height at the patch: a tilted line is straightened under it
   }
   const found = findRules(ruleMask, w, h, text), dashed = findDashRows(ruleMask, w, h, text, found);
   plan.rules = snapGrid([...found, ...dashed.rules, ...typedRules].filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })), w, h).map((r) => {

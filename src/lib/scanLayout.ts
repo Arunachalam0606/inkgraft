@@ -116,10 +116,3 @@ export function groupWords<T extends { box: Box }>(ws: T[], walls: Box[]): T[][]
   }
   return groups;
 }
-
-/** Typed text can run wider than the scan's: back a run at `x` (points, `k` per pixel) off the picture ahead of it, never onto the one behind. */
-export function backOff(x: number, span: number, walls: Box[], k: number): number {
-  const ahead = walls.filter((b) => b.x * k >= x).sort((a, b) => a.x - b.x)[0];
-  const behind = Math.max(0, ...walls.filter((b) => (b.x + b.w) * k <= x).map((b) => (b.x + b.w) * k));
-  return ahead ? Math.max(behind, Math.min(x, ahead.x * k - span)) : x;
-}
