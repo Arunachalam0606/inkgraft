@@ -37,6 +37,17 @@ The demos use made-up documents. See `docs/screenshots/SOURCES.md`.
 | ![GST invoice form with a live preview](docs/screenshots/gst-invoice.png) **GST Invoice** | ![Collab whiteboard with a pen stroke and a rectangle](docs/screenshots/collab-whiteboard.png) **Collab Whiteboard** |
 | ![Command palette searching for compress](docs/screenshots/command-palette.png) **Command palette** (Cmd+K or Ctrl+K) | ![Edit PDF in the dark theme](docs/screenshots/edit-pdf-dark.png) **Edit PDF, dark** |
 
+### Clean Up Scan step by step
+
+| | |
+|---|---|
+| ![Numbered approval boxes on the page preview. Nothing unsure is typed or removed until you approve it.](docs/screenshots/clean-up-scan-approvals.png) Numbered approval boxes on the page preview. Nothing unsure is typed or removed until you approve it. | ![Show changes marks what needs approval, what you approved and what is typed text. The boxes are only in this preview; the PDF carries none.](docs/screenshots/clean-up-scan-show-changes.png) Show changes marks what needs approval, what you approved and what is typed text. The boxes are only in this preview; the PDF carries none. |
+| ![Each dust, speck or mark item lets you keep it as a picture, remove it as dust, or type it as text.](docs/screenshots/clean-up-scan-dust-choice.png) Each dust, speck or mark item lets you keep it as a picture, remove it as dust, or type it as text. | ![After Confirm all suggestions, every item is approved and the preview shows the result before you download.](docs/screenshots/clean-up-scan-confirmed.png) After Confirm all suggestions, every item is approved and the preview shows the result before you download. |
+| ![Before and after slider, left and right. Drag the line to compare the scan with the rebuilt page.](docs/screenshots/clean-up-scan-slider-left-right.png) Before and after slider, left and right. Drag the line to compare the scan with the rebuilt page. | ![The same slider, top and bottom.](docs/screenshots/clean-up-scan-slider-top-bottom.png) The same slider, top and bottom. |
+| ![A drawing page is kept as a cleaned picture, with its words searchable. Retype drawings too types it anyway.](docs/screenshots/clean-up-scan-drawing-page.png) A drawing page is kept as a cleaned picture, with its words searchable. Retype drawings too types it anyway. | ![Download as PDF, Word, Text, CSV, PNG, JPG or ZIP.](docs/screenshots/clean-up-scan-download-as.png) Download as PDF, Word, Text, CSV, PNG, JPG or ZIP. |
+
+Confirm all suggestions applies every suggestion except that it never types or removes unsure words, symbols, logos, stamps, signatures or drawing pages; those stay pictures of the original. History is off until you choose Keep history; kept files stay on this device for 7 days.
+
 Phone layout:
 
 | | | |
@@ -56,7 +67,7 @@ Every tool runs on your device. This list is generated from `src/lib/registry.ts
 - **Scan Editor**: Edit text in scanned PDFs using letters cloned from the scan itself — same typeface, same ink, same tilt.
 - **Scan Document**: Use your camera to scan a document, straighten it and save it as a PDF.
 - **Make Scanned Copy**: Turn a PDF, Word file or images into a realistic scanner copy — tilt, paper tone, grain — with text kept crisp.
-- **Clean Up Scan**: Rebuild a scan or photo as typed text on a clean white page. Unsure words, dust, scanner-edge junk lines, dashed lines and marks show on a preview of the page with numbered approval boxes; nothing unsure is typed, removed or redrawn until you approve it: everything else stays a picture of the original. More than 4 small marks or dashed lines on a page are offered as one group each, and marks off the sheet or along its edge as one item. Confirm all suggestions applies the suggestions for clear edge marks (they are removed) and approves the rest as chosen; switch an edge item to Keep as picture first to keep it.
+- **Clean Up Scan**: Rebuild a scan or photo as typed text on a clean white page. Unsure words, dust, scanner-edge junk lines, dashed lines and marks show on a preview of the page with numbered approval boxes; nothing unsure is typed, removed or redrawn until you approve it: everything else stays a picture of the original. More than 4 small marks or dashed lines on a page are offered as one group each, and marks off the sheet or along its edge as one item. Confirm all suggestions applies every suggestion, but never types or removes unsure words, symbols, logos, stamps, signatures or drawing pages; switch an edge item to Keep as picture first to keep it.
 - **Remove Shadows & Fingers**: Flatten shadows and uneven light and paint out fingers at the page edge on photos and scans of documents — images or PDFs, saved as PDF or images.
 - **Workflow Builder**: Chain several tools — compress, watermark, number — and run them in one go.
 - **PDF Filters**: Scan-app filters for any PDF or image — Magic colour, B&W, Whiteboard and more — per page or for all.
