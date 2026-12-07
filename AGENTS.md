@@ -38,16 +38,16 @@ Working rules (branches, commits, security, design, skills) are in `CLAUDE.md`. 
 - **PDF operations:** `ops.ts`, `ops2.ts`, `ops3.ts`, `ops4.ts` (pages, stamps, encryption, forms, workflows), `pdf.ts`, `ranges.ts`, `pdfa.ts`, `scrubMeta.ts`, `tiff.ts`, `epub.ts`.
 - **Text-editing engine (Edit PDF):** `pdfEdit.ts`, `pdfTextEdit.ts`, `pdfContent.ts` (content-stream parsing and rewriting), `pdfFonts.ts` (font programs), `fontFallback.ts` (embedded font, look-alike, open-font tiers), `glyphEngine.ts` (glyph cloning), `openFonts.ts`, `woff.ts`.
 - **Composing text into PDFs:** `compose.ts` (layout engine, bidi), `composeFonts.ts` (a Noto Sans font per script), `invoicePdf.ts`, `gst.ts`, `officeToPdf.ts`, `pdfToOffice.ts`.
-- **Raster, scan and OCR:** `raster.ts` (page rendering, Tesseract worker), `ocrLangs.ts`, `edges.ts`, `warp.ts`, `scanLook.ts`, `filters.ts`, `redactionCheck.ts`, `pii.ts`, `textDiff.ts`, `md5.ts`, `rebuild.ts` (Clean Up Scan planning, pure), `rebuildFaces.ts` (face and weight matching), `rebuildPdf.ts`.
+- **Raster, scan and OCR:** `raster.ts` (page rendering, Tesseract worker), `ocrLangs.ts`, `edges.ts`, `warp.ts`, `scanLook.ts`, `filters.ts`, `shadowClean.ts` (shadow and finger removal, pure), `redactionCheck.ts`, `pii.ts`, `textDiff.ts`, `md5.ts`, `rebuild.ts` (Clean Up Scan planning, pure), `rebuildFaces.ts` (face and weight matching), `rebuildPdf.ts`.
 - **Languages:** `lang.ts` (115 languages with codes for Whisper, Tesseract and M2M-100; `detectLanguage`, `segments`, `replyPath`), `script.ts` (script detection, runs), `translate.ts` (segmenting and translating text).
 - **On-device AI:** `localAi.ts` (client) and `localAi.worker.ts` (the only place `@huggingface/transformers` may be imported), `llm.ts` (model catalog and prompts), `aiRetrieve.ts` (BM25 plus embeddings), `aiSummarize.ts`, `aiBrowser.ts` (Chrome built-in AI), `audio.ts`.
 - **App:** `registry.ts`, `families.ts`, `prefs.ts` (theme and preferences), `router.ts`, `site.ts` (`VITE_REPO_URL`), `ice.ts` (P2P).
 
 ---
 
-## Tool categories (`src/lib/registry.ts`, 80 tools)
+## Tool categories (`src/lib/registry.ts`)
 
-`scan` Scan & Workflow (5) · `pages` Page Management (17) · `edit` Edit & Annotate (15) · `to-pdf` Convert → PDF (12) · `from-pdf` Convert → Other (13) · `security` Security & Privacy (7) · `ai` AI Tools (3: `ai-summarize`, `ai-chat`, `translate-pdf`) · `smart` OCR & Smart (3) · `business` Business (3) · `collab` Collaborate & Share (2).
+`scan` Scan & Workflow · `pages` Page Management · `edit` Edit & Annotate · `to-pdf` Convert → PDF · `from-pdf` Convert → Other · `security` Security & Privacy · `ai` AI Tools · `smart` OCR & Smart · `business` Business · `collab` Collaborate & Share.
 
 Read the registry for the current list; do not trust a number written elsewhere.
 

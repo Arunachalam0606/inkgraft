@@ -41,7 +41,7 @@ export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, expo
   }, [full, compact]);
   if (compact) {
     return (
-      <div className={`grid grid-cols-[minmax(0,1fr)] gap-3 ${detent === 'closed' ? '' : 'pb-[150px]'}`}>
+      <div style={{ '--peek': `${sheetHeader ? 132 : 72}px` } as React.CSSProperties} className={`grid grid-cols-[minmax(0,1fr)] gap-3 ${detent === 'closed' ? '' : detent === 'peek' ? 'pb-[calc(var(--peek)+var(--safe-b,0px)+32px)]' : 'pb-[56dvh]'}`}>
         <div className="flex items-center gap-2">
           <span className="flex-1 font-mono text-[12px] text-muted">{status}</span>
           <Button size="sm" busy={exportBusy} disabled={exportDisabled} onClick={onExport} icon={<ArrowDown />}>{exportLabel}</Button>

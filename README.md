@@ -1,25 +1,179 @@
 # inkgraft
 
-Private PDF tools that run entirely in your browser. Nothing you open is uploaded: every file is read, changed and saved on your own device. Once the page has loaded, the tools work offline. The optional AI models are the one thing that needs a network, once, to download.
+Private PDF tools that run entirely in your browser. For the full feature list, see [FEATURES.md](FEATURES.md). Nothing you open is uploaded: every file is read, changed and saved on your own device. Once the page has loaded, the tools work offline. The optional AI models are the one thing that needs a network, once, to download.
 
 The name is **ink** plus **graft**. When you edit a scanned or printed PDF, the new letters are cut from the document's own ink and typeface and grafted in, so the change can't be told apart from the original.
 
-## Tools
+## Privacy model
 
-80 tools in 10 categories, all running on your device. `src/lib/registry.ts` is the source of truth for this list and the count.
+- Files are read, changed and saved in your browser. There is no upload endpoint.
+- No third-party scripts. Libraries, workers, WebAssembly, fonts and OCR language files are self-hosted.
+- A strict Content Security Policy blocks everything else. The only extra hosts are two Hugging Face addresses used to download optional AI models.
+- The details are in [Privacy and security](#privacy-and-security).
 
-| Category | Tools |
+## Demos
+
+| Edit PDF: click a word and type | Clean Up Scan: rebuild a scan as typed text |
 |---|---|
-| Scan & Workflow (5) | Scan Editor (edit scanned text with letters cloned from the page) · Scan Document (camera, automatic page detection, perspective correction) · Make Scanned Copy · Clean Up Scan (rebuild a scan or photo as an editable, typed PDF) · Workflow Builder (chain steps) |
-| Page Management (17) | Merge · Split · Split by text · Split by bookmarks · Split by size · Compress · Organize · Rotate · Delete pages · Extract pages · Alternate & Mix · Why is my PDF big? · Split pages in half · Flip · Pages per sheet · Crop & resize · PDFs to ZIP |
-| Edit & Annotate (15) | Sign · Watermark (text or image) · Page numbers · Edit PDF (edit the real text in its own font, white-out, highlight, images, signature) · Fill form · Redact · Bates numbering · Headers & footers · Flatten · PDF filters · Invert colours · Text to handwriting · PDF to handwriting · Handwriting to PDF · Thumbmark maker |
-| Convert → PDF (12) | Images · Word · Excel · PowerPoint · Text · Markdown · HTML · CSV · Create PDF · Resume builder · eBook · Audio (transcribe speech to a PDF) |
-| Convert → Other (13) | PDF to JPG/PNG · TIFF · Word · Excel · PowerPoint · Markdown · HTML · EPUB · PDF/A · Extract text · Extract images · Edit metadata · PDF to audio (read aloud) |
-| Security & Privacy (7) | Protect (AES-256) · Remove password · Unlock PDF (remove restrictions) · File fingerprint (SHA-256/384/512, SHA-1, MD5) · Auto-redact personal data · Redaction checker · Privacy risk scanner |
-| AI Tools (3) | Summarizer · Chat with PDF · Translate PDF |
-| OCR & Smart (3) | Searchable PDF (OCR text layer) · Compare PDFs (pixel and text diff) · Repair PDF |
-| Business (3) | GST invoice · POS bill (80 mm receipt) · GST filing prep (India) |
-| Collaborate & Share (2) | Peer-to-peer file share · Collaborative whiteboard |
+| ![Editing a line of text on an invoice in Edit PDF](docs/screenshots/demo-edit.gif) | ![Clean Up Scan rebuilding a scanned letter as clean typed text](docs/screenshots/demo-clean.gif) |
+
+| Compress | Searchable PDF (OCR) | Phone layout |
+|---|---|---|
+| ![Compress shrinking a 2.6 MB scan to 110 KB](docs/screenshots/demo-compress.gif) | ![OCR adding a text layer to a scanned letter](docs/screenshots/demo-ocr.gif) | ![The phone layout with bottom tabs and the Edit PDF tool](docs/screenshots/demo-phone.gif) |
+
+The demos use made-up documents. See `docs/screenshots/SOURCES.md`.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Dashboard, light theme](docs/screenshots/dashboard-light.png) **Dashboard** | ![Dashboard, dark theme](docs/screenshots/dashboard-dark.png) **Dark theme** |
+| ![Edit PDF with a line of text just edited, and the font panel](docs/screenshots/edit-pdf-inline-edit.png) **Edit PDF**: change the real text, with font choices | ![Clean Up Scan with the scan on the left and the rebuilt page on the right](docs/screenshots/clean-up-scan-before-after.png) **Clean Up Scan**: before and after |
+| ![Make Scanned Copy with presets and sliders](docs/screenshots/make-scanned-copy.png) **Make Scanned Copy** | ![PDF Filters with Magic colour applied to a scan](docs/screenshots/pdf-filters.png) **PDF Filters** |
+| ![Compress PDF showing 2.65 MB reduced to 110 KB](docs/screenshots/compress-result.png) **Compress PDF** | ![Organize Pages with page thumbnails](docs/screenshots/organize-pages.png) **Organize Pages** |
+| ![Redact PDF with a box drawn over an address](docs/screenshots/redact-pdf.png) **Redact PDF** | ![Protect PDF with password and permission options](docs/screenshots/protect-pdf.png) **Protect PDF** |
+| ![Searchable PDF after OCR, with the first words found](docs/screenshots/ocr-searchable-pdf.png) **Searchable PDF (OCR)** | ![AI summarizer using the extractive engine](docs/screenshots/ai-summarizer-extractive.png) **AI summarizer** (the extractive engine needs no download) |
+| ![Markdown to PDF with a live page preview](docs/screenshots/markdown-to-pdf.png) **Markdown to PDF** | ![PDF to JPG or PNG options](docs/screenshots/pdf-to-images.png) **PDF to JPG / PNG** |
+| ![GST invoice form with a live preview](docs/screenshots/gst-invoice.png) **GST Invoice** | ![Collab whiteboard with a pen stroke and a rectangle](docs/screenshots/collab-whiteboard.png) **Collab Whiteboard** |
+| ![Command palette searching for compress](docs/screenshots/command-palette.png) **Command palette** (Cmd+K or Ctrl+K) | ![Edit PDF in the dark theme](docs/screenshots/edit-pdf-dark.png) **Edit PDF, dark** |
+
+### Clean Up Scan step by step
+
+| | |
+|---|---|
+| ![Numbered approval boxes on the page preview. Nothing unsure is typed or removed until you approve it.](docs/screenshots/clean-up-scan-approvals.png) Numbered approval boxes on the page preview. Nothing unsure is typed or removed until you approve it. | ![Show changes marks what needs approval, what you approved and what is typed text. The boxes are only in this preview; the PDF carries none.](docs/screenshots/clean-up-scan-show-changes.png) Show changes marks what needs approval, what you approved and what is typed text. The boxes are only in this preview; the PDF carries none. |
+| ![Each dust, speck or mark item lets you keep it as a picture, remove it as dust, or type it as text.](docs/screenshots/clean-up-scan-dust-choice.png) Each dust, speck or mark item lets you keep it as a picture, remove it as dust, or type it as text. | ![After Confirm all suggestions, every item is approved and the preview shows the result before you download.](docs/screenshots/clean-up-scan-confirmed.png) After Confirm all suggestions, every item is approved and the preview shows the result before you download. |
+| ![Before and after slider, left and right. Drag the line to compare the scan with the rebuilt page.](docs/screenshots/clean-up-scan-slider-left-right.png) Before and after slider, left and right. Drag the line to compare the scan with the rebuilt page. | ![The same slider, top and bottom.](docs/screenshots/clean-up-scan-slider-top-bottom.png) The same slider, top and bottom. |
+| ![A drawing page is kept as a cleaned picture, with its words searchable. Retype drawings too types it anyway.](docs/screenshots/clean-up-scan-drawing-page.png) A drawing page is kept as a cleaned picture, with its words searchable. Retype drawings too types it anyway. | ![Download as PDF, Word, Text, CSV, PNG, JPG or ZIP.](docs/screenshots/clean-up-scan-download-as.png) Download as PDF, Word, Text, CSV, PNG, JPG or ZIP. |
+
+Confirm all suggestions applies every suggestion except that it never types unsure words and keeps symbols, logos, stamps, signatures and drawing pages as pictures. Marks about 3 mm or smaller and strips along the sheet edge count as dust, so switch one to Keep as picture first to keep it. History is off until you choose Keep history; kept files stay on this device for 7 days.
+
+Phone layout:
+
+| | | |
+|---|---|---|
+| ![Dashboard on a phone with bottom tabs](docs/screenshots/phone-dashboard.png) | ![Tool menu on a phone](docs/screenshots/phone-menu.png) | ![Edit PDF on a phone](docs/screenshots/phone-edit-pdf.png) |
+
+## All tools
+
+Every tool runs on your device. This list is generated from `src/lib/registry.ts` by `node scripts/gen-tool-list.mjs`, so it and its counts cannot drift; do not edit it by hand. Options, limits and the engine behind each tool are in [FEATURES.md](FEATURES.md).
+
+<!-- tools:start (generated by scripts/gen-tool-list.mjs; do not edit) -->
+
+81 tools in 10 categories.
+
+### Scan & Workflow (7)
+
+- **Scan Editor**: Edit text in scanned PDFs using letters cloned from the scan itself — same typeface, same ink, same tilt.
+- **Scan Document**: Use your camera to scan a document, straighten it and save it as a PDF.
+- **Make Scanned Copy**: Turn a PDF, Word file or images into a realistic scanner copy — tilt, paper tone, grain — with text kept crisp.
+- **Clean Up Scan**: Rebuild a scan or photo as typed text on a clean white page. Unsure words, dust, scanner-edge junk lines, dashed lines and marks show on a preview of the page with numbered approval boxes; nothing unsure is typed, removed or redrawn until you approve it: everything else stays a picture of the original. More than 4 small marks or dashed lines on a page are offered as one group each, and marks off the sheet or along its edge as one item. Confirm all suggestions applies every suggestion, but never types unsure words and keeps symbols, logos, stamps, signatures and drawing pages as pictures. Marks about 3 mm or smaller count as dust; switch an edge item or small mark to Keep as picture first to keep it.
+- **Remove Shadows & Fingers**: Flatten shadows and uneven light and paint out fingers at the page edge on photos and scans of documents — images or PDFs, saved as PDF or images.
+- **Workflow Builder**: Chain several tools — compress, watermark, number — and run them in one go.
+- **PDF Filters**: Scan-app filters for any PDF or image — Magic colour, B&W, Whiteboard and more — per page or for all.
+
+### Page Management (17)
+
+- **Merge PDFs**: Combine several PDFs into one, in the order you choose.
+- **Split PDF**: Cut a PDF into separate files by page ranges or every N pages.
+- **Split PDF by Text**: Start a new file at every page that contains a phrase.
+- **Split PDF by Bookmarks**: Save each bookmarked section as its own PDF, named after the bookmark.
+- **Split PDF by Size**: Cut a PDF into parts that each stay under a size limit in MB.
+- **Compress PDF**: Shrink a PDF by re-encoding its pages at the quality you pick.
+- **Organize Pages**: Drag to reorder, rotate or remove pages, with live thumbnails.
+- **Rotate PDF**: Rotate every page, or just the ones you pick, by 90°, 180° or 270°.
+- **Delete Pages**: Remove pages by clicking them or typing a range.
+- **Extract Pages**: Pick pages and save them as a new PDF.
+- **Alternate & Mix**: Interleave the pages of two PDFs, one page from each in turn.
+- **Why Is My PDF Big?**: See which images, fonts and pages take up the space.
+- **Split Pages in Half**: Slice every page down the middle — for two-page book scans.
+- **Flip PDF**: Mirror pages horizontally, vertically or both.
+- **Pages Per Sheet**: Put 2, 4, 6, 9 or 16 pages on one sheet to save paper.
+- **Crop & Resize**: Trim margins or fit pages to A4 or Letter.
+- **PDFs to ZIP**: Bundle many PDFs into one ZIP archive.
+
+### Edit & Annotate (14)
+
+- **Sign PDF**: Draw or type your signature and place it anywhere on the page.
+- **Add Watermark**: Stamp text or an image (logo, seal) on your pages — tiled or placed, angle and opacity your way.
+- **Add Page Numbers**: Number pages with your choice of position, format and start.
+- **Edit PDF & Add Signature**: Edit existing PDF text in-place or in reflowable Document Mode, plus add text, images, and signatures.
+- **Fill PDF Form**: Fill a fillable PDF and lock the answers in.
+- **Redact PDF**: Permanently remove sensitive text and areas.
+- **Bates Numbering**: Stamp sequential Bates numbers across documents.
+- **Headers & Footers**: Add headers and footers with text, dates and page numbers.
+- **Flatten PDF**: Make forms and annotations permanent.
+- **Invert Colours**: Dark, sepia or high-contrast versions of a PDF.
+- **Text to Handwriting**: Turn typed text into realistic handwritten notes.
+- **PDF to Handwriting**: Turn a PDF or typed text into realistic handwritten notes.
+- **Handwriting to PDF**: Convert handwritten pages to typed text, keeping the original layout.
+- **Thumbmark Maker**: Photograph or upload a thumbprint and get a clean transparent PNG for forms.
+
+### Convert → PDF (12)
+
+- **Images to PDF**: Turn JPG, PNG and WebP images into one PDF.
+- **Word to PDF**: Convert .doc and .docx files to PDF with clean formatting.
+- **Excel to PDF**: Convert spreadsheets (.xlsx, .xls) to formatted PDF tables.
+- **PowerPoint to PDF**: Convert .pptx presentations to PDF — no upload, 100% private.
+- **Text to PDF**: Convert plain-text files into clean PDFs.
+- **Markdown to PDF**: Convert Markdown into a nicely typeset PDF.
+- **HTML to PDF**: Convert HTML files into PDFs.
+- **CSV ↔ PDF Converter**: Convert CSV to formatted PDFs or extract tables from PDFs back to CSV.
+- **Create PDF**: Write rich text with headings, lists, and images — export as PDF.
+- **Resume Builder**: Build a resume from a template, then export a PDF or LaTeX source.
+- **eBook to PDF**: Convert EPUB, TXT & HTML eBooks to beautifully typeset PDFs.
+- **Audio to PDF**: Transcribe a recording on your device with Whisper, edit the text, and save it as a PDF with optional timestamps.
+
+### Convert → Other (13)
+
+- **PDF to JPG / PNG**: Export every page as a high-quality image, zipped.
+- **PDF to TIFF**: Convert every page of a PDF into one multi-page TIFF at 150–300 DPI.
+- **PDF to Word**: Convert PDF to editable .docx that keeps the page layout. No upload.
+- **PDF to Excel**: Extract tables and positioned data from PDFs into XLSX spreadsheets.
+- **PDF to PowerPoint**: Convert PDF to editable .pptx presentations — 100% local.
+- **PDF to Markdown**: Convert PDF headings, lists, and paragraphs into clean Markdown.
+- **PDF to HTML**: Convert PDF to pixel-accurate or semantic HTML.
+- **PDF to EPUB**: Convert PDFs into portable EPUB eBook files for any e-reader.
+- **PDF to PDF/A**: Archive-grade PDF/A-1b or PDF/A-2b with embedded XMP & sRGB OutputIntent.
+- **Extract Text**: Copy out all the text of a PDF.
+- **Extract Images**: Pull out the embedded images at original quality.
+- **Edit Metadata**: Read and rewrite title, author, subject and keywords.
+- **PDF to Audio**: Listen to a PDF read aloud by your browser.
+
+### Security & Privacy (7)
+
+- **Protect PDF**: Lock a PDF with a password using strong encryption.
+- **Remove Password**: Remove the password from a PDF you can open.
+- **Unlock PDF**: Remove printing, copying and editing restrictions from a PDF that opens without a password.
+- **File Fingerprint**: SHA-256, SHA-512, SHA-1 and MD5 hashes to check a file is unchanged.
+- **Auto-Redact PII**: Find and remove Aadhaar, PAN, card numbers, emails and phones.
+- **Redaction Checker**: Check whether blacked-out text in a PDF is really gone or still recoverable.
+- **Privacy Risk Scanner**: Detect Aadhaar, PAN, card numbers & hidden metadata, and export a scrubbed PDF.
+
+### AI Tools (3)
+
+- **AI PDF Summarizer**: Summarize a PDF on your device — with your browser’s built-in AI when it has one, otherwise a private extractive summary.
+- **Chat with PDF**: Ask questions about a PDF and get answers with page citations — retrieved and answered on this device.
+- **Translate PDF**: Translate a PDF into another language on your device. Each sentence is detected on its own, so mixed-language documents work.
+
+### OCR & Smart (3)
+
+- **Searchable PDF (OCR)**: Add a hidden text layer to scanned PDFs so you can search and copy.
+- **Compare PDFs**: Compare two PDFs side-by-side with both visual pixel diff and line-by-line text diff.
+- **Repair PDF**: Rebuild damaged or broken PDF files.
+
+### Business (3)
+
+- **GST Invoice**: Create GST tax invoices with CGST, SGST, IGST and HSN codes.
+- **POS Bill**: Quick shop bills with products, GST and thermal-printer layout.
+- **GST Filing Prep**: Compress and split PDFs to fit GST portal upload limits.
+
+### Collaborate & Share (2)
+
+- **P2P File Share**: Send any file directly to another browser over WebRTC. It goes straight between browsers and nothing is uploaded.
+- **Collab Whiteboard**: Real-time P2P WebRTC drawing and annotation canvas. Strokes go straight between browsers and nothing is uploaded.
+
+<!-- tools:end -->
 
 ### Highlights
 
@@ -32,7 +186,7 @@ The name is **ink** plus **graft**. When you edit a scanned or printed PDF, the 
 
 ## AI and models (on device)
 
-Nothing is sent to an AI service. The AI tools run models in your browser. Some use the browser's own built-in AI where it exists (Chrome's Summarizer and Prompt APIs). The rest download an open model **once** from Hugging Face (`huggingface.co`, and its CDN `us.aws.cdn.hf.co`), cache it in the browser and run it locally. Those two hosts are the only network addition to the page's allow-list. They serve model files only, never your documents.
+This app sends nothing to an AI service. The AI tools run models in your browser. Some use the browser's own built-in AI where it exists (Chrome's Summarizer and Prompt APIs). That model is provided and run by the browser, not by this app, so what it does with text is up to the browser; this page cannot promise that text never leaves the device for that engine. Check your browser's own AI privacy settings. Tools that use it say so. The rest download an open model **once** from Hugging Face (`huggingface.co`, and its CDN `us.aws.cdn.hf.co`), cache it in the browser and run it locally. Those two hosts are the only network addition to the page's allow-list. They serve model files only, never your documents.
 
 | Model | Used for | Download size | Licence |
 |---|---|---|---|
@@ -64,6 +218,7 @@ Nothing is sent to an AI service. The AI tools run models in your browser. Some 
   - `connect-src` allows the app itself plus the two Hugging Face hosts above, for model files.
   - `frame-ancestors 'none'`, `object-src 'none'`, `form-action 'none'`, `nosniff`, `no-referrer`, COOP and HSTS.
 - **Peer-to-peer share** goes straight between browsers. Connecting across different networks is opt-in and uses a public STUN server only to learn your public address. Files never pass through a server.
+- **History (opt-in, on this device).** After your first run, inkgraft asks whether to keep a history. If you choose Keep, the files you open and the results you download are stored in this browser's IndexedDB for 7 days, then deleted, so you can use them again without uploading. Nothing is sent anywhere. Protect, unlock, redact and other password tools, and password-protected PDFs, are never kept; files over 100 MB are listed by name only, and the total is capped at 300 MB (oldest removed first). Turn it off or clear it in Settings; deleting an entry deletes its bytes. Your browser may clear this storage on its own.
 - **Per-device preferences only.** Starred tools, recent tools, reply language, model choices and the theme are kept in your browser's local storage.
 
 ## Limits
@@ -76,7 +231,7 @@ Nothing is sent to an AI service. The AI tools run models in your browser. Some 
 - **Insert image below (convert to editable)** sets the block order. The export is typeset, not a pixel copy of the page: the order and content match.
 - **Watermark and page numbers cover the characters of the font they use.** Characters it can't draw are refused with a message rather than printed as "?".
 - **Strong and Extreme compression rasterise pages.** Text stops being selectable; Lossless keeps it.
-- **Clean Up Scan is a reconstruction, not the original file.** Check it against the scan. Latin text is retyped in Arimo (Arial metrics) or Tinos (Times metrics), chosen per page; other scripts use Noto Sans; italics and other typefaces are not matched. OCR text is never corrected automatically: words the reader is unsure of (and most shaky digits) are typed with its best reading and listed for you to check against the original; any you do not tick is highlighted in the PDF. A switch keeps them as pictures instead. Handwriting, signatures, logos and stamps stay as original pixels, which cannot be retyped (cover them and add text in Edit PDF). Misread words with high confidence will be typed wrong. Flat rectangles keep their colour; gradients, patterned or rounded backgrounds and pictures behind text do not. Tables keep only their ruled lines and fills. Curved pages are not flattened, and photo edge detection runs only when every file is an image.
+- **Clean Up Scan is a reconstruction, not the original file.** Check it against the scan. Latin text is retyped in Arimo (Arial metrics) or Tinos (Times metrics), chosen per page; other scripts use Noto Sans; italics and other typefaces are not matched. OCR text is never corrected automatically: words the reader is unsure of (and most shaky digits) are listed for you to check against the original; each shows as a numbered box on the page preview and stays a picture of the original until you approve it, and only then is its reading typed. Download warns when items are unapproved. A switch keeps all unsure words as pictures regardless. When a PDF page is a scan placed on a page of its own colour, it is cropped to the scan only if the rest of the page is blank. Dashed lines, scanner-edge junk lines and marks off the sheet are listed too, and a page with more than 300 items is kept whole as a picture. Handwriting, signatures, logos and stamps stay as original pixels, which cannot be retyped (cover them and add text in Edit PDF). Misread words with high confidence will be typed wrong. Flat rectangles keep their colour; gradients, patterned or rounded backgrounds and pictures behind text do not. Tables keep only their ruled lines and fills. A page of line art with labels (a plan or a diagram) is kept whole as a cleaned picture, with its words as invisible text; a switch retypes such pages anyway. Curved pages are not flattened, and photo edge detection runs only when every file is an image.
 - **OCR reads printed text, not handwriting,** and accuracy varies by language and scan quality.
 - **PDF to Audio reads aloud with your browser's voices.** Browsers don't let pages record speech, so it can't save an audio file.
 - **AI answers can be wrong.** Small on-device models are weaker than hosted ones. Chat shows the page each answer comes from, so you can check.

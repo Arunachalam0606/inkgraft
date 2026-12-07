@@ -89,6 +89,24 @@ export function detectPage(img: Img): { corners: Pt[]; found: boolean } {
   return { corners: out, found: true };
 }
 
+/**
+ * The sheet's corners when it clearly sits inside the image (covers 50-97% of it), for scans that are not photos: a
+ * flatbed scan with a printed border or a thin desk edge must not be cropped.
+ */
+export function detectSheet(img: Img): Pt[] | undefined {
+  const { corners: c, found } = detectPage(img), { width: W, height: H, data } = img;
+  const area = Math.abs(c.reduce((a, p, i) => a + p[0] * c[(i + 1) % 4][1] - c[(i + 1) % 4][0] * p[1], 0)) / 2 / (W * H);
+  if (!found || area < 0.5 || area > 0.97) return undefined;
+  // a real background is clearly darker than the sheet; a printed border or a pale scanner edge is not
+  const sum = [0, 0], n = [0, 0], sx = Math.max(1, W >> 8);
+  for (let y = 0; y < H; y += sx) for (let x = 0; x < W; x += sx) {
+    const side = c.every((a, i) => { const b = c[(i + 1) % 4]; return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0; }) ? 1 : 0, i = (y * W + x) * 4;
+    sum[side] += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]; n[side]++;
+  }
+  return n[0] && n[1] && sum[1] / n[1] - sum[0] / n[0] >= 45 ? c : undefined;
+}
+
+
 const cross = (o: Pt, a: Pt, b: Pt) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 const polyArea = (p: Pt[]) => p.reduce((s, a, i) => s + (a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1]), 0) / 2;
 

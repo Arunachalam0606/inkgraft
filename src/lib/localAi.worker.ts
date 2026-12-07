@@ -11,7 +11,7 @@ const ort = (f: string) => new URL(`/vendor/ort/${f}`, self.location.origin).hre
 env.backends.onnx.wasm!.wasmPaths = { mjs: ort('ort-wasm-simd-threaded.asyncify.mjs'), wasm: ort('ort-wasm-simd-threaded.asyncify.wasm') };
 
 export type Request =
-  | { id: number; type: 'load-chat'; repo: string; dtype: Dtype }
+  | { id: number; type: 'load-chat'; repo: string; dtype: Dtype; /** Cache Storage only: fail instead of downloading. */ localOnly?: boolean }
   | { id: number; type: 'generate'; messages: Msg[]; maxTokens: number }
   | { id: number; type: 'load-asr'; repo: string; webgpu: boolean }
   | { id: number; type: 'transcribe'; audio: Float32Array; language?: string; translate?: boolean }
@@ -44,10 +44,10 @@ async function handle(m: Request): Promise<unknown> {
       const key = `${m.repo}:${m.dtype}`;
       if (chat?.key !== key) {
         await chat?.pipe.then((p) => p.dispose()).catch(() => {});
-        chat = { key, pipe: pipeline('text-generation', m.repo, { device: 'webgpu', dtype: m.dtype, revision: revisionOf(m.repo), progress_callback: progress(m.id) }) as Promise<TextGenerationPipeline> };
+        chat = { key, pipe: pipeline('text-generation', m.repo, { device: 'webgpu', dtype: m.dtype, revision: revisionOf(m.repo), progress_callback: progress(m.id), ...(m.localOnly ? { local_files_only: true } : {}) }) as Promise<TextGenerationPipeline> };
         chat.pipe.catch(() => { chat = undefined; });
       }
-      await chat.pipe;
+      try { await chat.pipe; } catch (e) { if (m.localOnly) throw new Error('the model is no longer on this device'); throw e; }
       return;
     }
     case 'generate': {

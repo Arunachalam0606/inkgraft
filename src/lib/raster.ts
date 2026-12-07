@@ -2,7 +2,7 @@
 import { PDFDocument, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState } from '@cantoo/pdf-lib';
 import { createWorker } from 'tesseract.js';
 import { OPS, type PDFDocumentProxy } from 'pdfjs-dist';
-import { imageCoverage } from './redactionCheck';
+import { imageCoverage, placedScan } from './redactionCheck';
 import { openPdf, readBytes, renderPage, toCanvas } from './pdf';
 import { packBits, type Img } from './filters';
 import type { Word } from './pii';
@@ -90,7 +90,21 @@ export async function ocrWords(doc: PDFDocumentProxy, n: number, worker: Awaited
 }
 
 /** A page to rasterise: its size in PDF points and a renderer at any DPI. */
-export interface SrcPage { w: number; h: number; render: (dpi: number) => Promise<HTMLCanvasElement> }
+/** `cropped`: set by `render` when it cut the page down to the scan placed on it. */
+export interface SrcPage { w: number; h: number; render: (dpi: number) => Promise<HTMLCanvasElement>; cropped?: boolean }
+
+/** True when what lies outside `box` (fractions of `c`) is close to blank: under 0.5% of sampled pixels darker than luma 200. */
+function blankOutside(c: HTMLCanvasElement, box: FRect) {
+  const { width: w, height: h } = c, d = c.getContext('2d')!.getImageData(0, 0, w, h).data, x0 = box.x * w, x1 = (box.x + box.w) * w, y0 = box.y * h, y1 = (box.y + box.h) * h;
+  let dark = 0, n = 0;
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+    if (x >= x0 && x < x1 && y >= y0 && y < y1) continue;
+    n++;
+    const i = (y * w + x) * 4;
+    if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 200) dark++;
+  }
+  return dark <= 0.005 * n;
+}
 
 /** The pages of PDFs, Word files (.docx) and images (one page each), in the order given. */
 export async function loadPages(files: File[]): Promise<SrcPage[]> {
@@ -112,7 +126,19 @@ export async function loadPages(files: File[]): Promise<SrcPage[]> {
     const doc = await openPdf(bytes);
     for (let n = 1; n <= doc.numPages; n++) {
       const vp = (await doc.getPage(n)).getViewport({ scale: 1 });
-      pages.push({ w: vp.width, h: vp.height, render: (dpi) => renderPage(doc, n, { scale: dpi / 72 }) });
+      // a scan placed on a page of its own colour: keep only the scan (the width in points stays, the height follows the pixels)
+      const page = await doc.getPage(n), box = placedScan(await page.getOperatorList(), OPS as unknown as Record<string, number>, page.getViewport({ scale: 1, rotation: page.rotate }));
+      const sp: SrcPage = { w: vp.width, h: vp.height, render: async (dpi) => {
+        const full = await renderPage(doc, n, { scale: dpi / 72 });
+        if (!box || !blankOutside(full, box)) return full; // anything printed beside the scan keeps the whole page
+        sp.cropped = true;
+        const c = document.createElement('canvas'), x0 = Math.round(box.x * full.width), y0 = Math.round(box.y * full.height);
+        c.width = Math.round(box.w * full.width); c.height = Math.round(box.h * full.height);
+        c.getContext('2d')!.drawImage(full, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
+        full.width = full.height = 0;
+        return c;
+      } };
+      pages.push(sp);
     }
   }
   return pages;

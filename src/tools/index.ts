@@ -5,6 +5,7 @@ export const TOOL_UI: Record<string, LazyExoticComponent<ComponentType>> = {
   'scan-document': lazy(() => import('./Scanner').then((m) => ({ default: m.Scanner }))),
   'scan-copy': lazy(() => import('./ScanCopy').then((m) => ({ default: m.ScanCopy }))),
   'scan-clean': lazy(() => import('./CleanScan').then((m) => ({ default: m.CleanScan }))),
+  'remove-shadows': lazy(() => import('./ShadowClean').then((m) => ({ default: m.ShadowClean }))),
   'pdf-filters': lazy(() => import('./PdfFilters').then((m) => ({ default: m.PdfFilters }))),
   'handwriting': lazy(() => import('./Handwriting').then((m) => ({ default: m.Handwriting }))),
   'edit-pdf': lazy(() => import('./EditPdf').then((m) => ({ default: m.EditPdf }))),

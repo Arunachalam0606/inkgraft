@@ -4,7 +4,7 @@ import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream, type PDFConte
 
 import { latin1, fmtNum, parseContent, type ContentOp, type PdfValue } from './pdfContent.ts';
 import { streamBytes } from './pdfFonts.ts';
-import { apply, dropOrphans, invert, mul, readPageContent, replacePageContent, type Mat } from './pdfTextEdit.ts';
+import { apply, dropOrphans, invert, mul, reach, readPageContent, replacePageContent, type Mat } from './pdfTextEdit.ts';
 import type { Box } from './transform.ts';
 
 export interface Clip { path: Uint8Array; ctm: Mat; evenOdd: boolean }
@@ -221,30 +221,20 @@ export function rewritePageImages(doc: PDFDocument, a: PageImageAnalysis, edits:
   return replaced.size;
 }
 
-/** Collect every indirect object reachable from `start`, itself included. A stack: object chains can be very deep. */
-function reach(ctx: PDFContext, start: PDFObject | undefined, into: PDFRef[]) {
-  const stack = [start];
-  const seen = new Set<PDFObject>();
-  while (stack.length) {
-    const o = stack.pop();
-    if (!o || seen.has(o)) continue;
-    seen.add(o);
-    if (o instanceof PDFRef) {
-      into.push(o);
-      stack.push(ctx.lookup(o));
-    } else if (o instanceof PDFArray) for (const x of o.asArray()) stack.push(x);
-    else if (o instanceof PDFDict) for (const x of o.values()) stack.push(x);
-    else if (o instanceof PDFStream) stack.push(o.dict);
-  }
-}
-
 /** Names drawn by forms that have no /Resources of their own, and so look them up in the page's. */
-function borrowedNames(ctx: PDFContext, xo: PDFDict): Set<string> {
-  const names = new Set<string>();
-  for (const value of xo.values()) {
-    const form = get(ctx, value);
-    if (!(form instanceof PDFStream) || subtype(form) !== '/Form' || form.dict.get(PDFName.of('Resources'))) continue;
-    for (const { op, args } of parseContent(streamBytes(form) ?? new Uint8Array())) if (op === 'Do') names.add(nameArg(args[0]) ?? '');
+function borrowedNames(ctx: PDFContext, xo: PDFDict, only?: Set<string>): Set<string> {
+  const names = new Set<string>(), seen = new Set<string>();
+  // repeat until no new name turns up: a form that draws a resource-less form that draws the picture still counts
+  for (let more = true; more;) {
+    more = false;
+    for (const [key, value] of xo.entries()) {
+      const k = key.decodeText();
+      if (seen.has(k) || (only && !only.has(k) && !names.has(k))) continue;
+      seen.add(k);
+      const form = get(ctx, value);
+      if (!(form instanceof PDFStream) || subtype(form) !== '/Form' || form.dict.get(PDFName.of('Resources'))) continue;
+      for (const { op, args } of parseContent(streamBytes(form) ?? new Uint8Array())) if (op === 'Do') { const n = nameArg(args[0]) ?? ''; if (!names.has(n)) { names.add(n); more = true; } }
+    }
   }
   return names;
 }
@@ -266,11 +256,21 @@ function removeUnused(doc: PDFDocument, a: PageImageAnalysis, deleted: PageImage
   if (!names.size) return [];
   note(node.get(PDFName.of('Resources')));
   note(res.get(PDFName.of('XObject')));
+  // other pages may share this XObject dictionary: a name none of them draws goes from the shared dict too,
+  // or the dictionary would keep the picture alive
+  const drawn = new Set<string>();
+  for (const p of doc.getPages()) {
+    if (p.node === node || get(ctx, p.node.Resources()?.get(PDFName.of('XObject'))) !== xo) continue;
+    for (const { op, args } of parseContent(readPageContent(ctx, p))) if (op === 'Do') drawn.add(nameArg(args[0]) ?? '');
+  }
+  // a form those pages draw may itself draw a name through the shared dictionary
+  for (const name of borrowedNames(ctx, xo, new Set(drawn))) drawn.add(name);
   const ownRes = res.clone(ctx), ownXo = xo.clone(ctx);
   for (const name of names) {
     // everything it reaches too (a form's inner picture, /SMask, /Mask); dropOrphans keeps what others still use
     reach(ctx, ownXo.get(PDFName.of(name)), refs);
     ownXo.delete(PDFName.of(name));
+    if (!drawn.has(name)) xo.delete(PDFName.of(name));
   }
   ownRes.set(PDFName.of('XObject'), ownXo);
   node.set(PDFName.of('Resources'), ownRes);

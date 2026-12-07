@@ -5,7 +5,7 @@ import {
   Hash, ListOrdered, PanelTop, Stamp, Contrast, NotebookPen, Image, FileText, FileCode2, FileType, Table, FileImage,
   Type, Images, Tags, AudioLines, Lock, KeyRound, Fingerprint, ShieldCheck, ScanSearch, Columns2, Wrench, Receipt,
   Calculator, FolderCheck, BookOpen, Briefcase, FilePlus2, FileSpreadsheet, Presentation, FileCheck2, ShieldAlert,
-  Share2, PenTool, FileCode, Archive, ScanLine, WandSparkles, Bookmark, HardDrive, LockOpen, Sparkles, MessageSquareText, SlidersHorizontal, FileAudio, Languages,
+  Share2, PenTool, FileCode, Archive, ScanLine, WandSparkles, Bookmark, HardDrive, LockOpen, Sparkles, MessageSquareText, SlidersHorizontal, FileAudio, Languages, Eraser,
 } from 'lucide-react';
 
 export type CategoryId = 'scan' | 'pages' | 'edit' | 'to-pdf' | 'from-pdf' | 'security' | 'ai' | 'smart' | 'business' | 'collab';
@@ -44,6 +44,7 @@ export const TOOLS: Tool[] = [
   t('scan-document', 'Scan Document', 'Use your camera to scan a document, straighten it and save it as a PDF.', 'scan', Camera, true),
   t('scan-copy', 'Make Scanned Copy', 'Turn a PDF, Word file or images into a realistic scanner copy — tilt, paper tone, grain — with text kept crisp.', 'scan', ScanLine, true, { keywords: 'scanner scanned look photocopy fake scan print' }),
   t('scan-clean', 'Clean Up Scan', 'Rebuild a scan or photo as typed text on a clean white page.', 'scan', WandSparkles, true, { keywords: 'scan clean rebuild retype ocr born digital enhance photo' }),
+  t('remove-shadows', 'Remove Shadows & Fingers', 'Flatten shadows and uneven light and paint out fingers at the page edge on photos and scans of documents — images or PDFs, saved as PDF or images.', 'scan', Eraser, true, { keywords: 'shadow finger hand remove clean photo scan whiten paper flat light' }),
   t('workflow', 'Workflow Builder', 'Chain several tools — compress, watermark, number — and run them in one go.', 'scan', Workflow, true),
 
   t('merge', 'Merge PDFs', 'Combine several PDFs into one, in the order you choose.', 'pages', Files, true, { keywords: 'combine join' }),
@@ -73,7 +74,7 @@ export const TOOLS: Tool[] = [
   t('bates', 'Bates Numbering', 'Stamp sequential Bates numbers across documents.', 'edit', ListOrdered, true),
   t('header-footer', 'Headers & Footers', 'Add headers and footers with text, dates and page numbers.', 'edit', PanelTop, true),
   t('flatten', 'Flatten PDF', 'Make forms and annotations permanent.', 'edit', Stamp, true),
-  t('pdf-filters', 'PDF Filters', 'Scan-app filters for any PDF or image — Magic colour, B&W, Whiteboard and more — per page or for all.', 'edit', SlidersHorizontal, true, { keywords: 'filter enhance brighten black white grayscale sepia whiteboard clean scan' }),
+  t('pdf-filters', 'PDF Filters', 'Scan-app filters for any PDF or image — Magic colour, B&W, Whiteboard and more — per page or for all.', 'scan', SlidersHorizontal, true, { keywords: 'filter enhance brighten black white grayscale sepia whiteboard clean scan' }),
   t('invert', 'Invert Colours', 'Dark, sepia or high-contrast versions of a PDF.', 'edit', Contrast, true),
   t('handwriting', 'Text to Handwriting', 'Turn typed text into realistic handwritten notes.', 'edit', NotebookPen, true),
   t('pdf-to-handwriting', 'PDF to Handwriting', 'Turn a PDF or typed text into realistic handwritten notes.', 'edit', NotebookPen, true, { keywords: 'handwriting notes pdf' }),

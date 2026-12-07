@@ -1,22 +1,27 @@
 // Plan how to rebuild a scanned page as clean text, rules and picture crops. Pure, working-image pixels; tests/rebuild.test.ts
 // OCR text is only ever copied: never corrected, guessed or altered.
-import { PDFName, PDFString, type PDFDocument, type PDFPage } from '@cantoo/pdf-lib';
 import { threshold } from './filters.ts';
+import { layoutPage, type ScanLayout } from './scanLayout.ts';
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface OcrWordPx { text: string; conf: number; box: Box; bold?: boolean; alts?: string[]; agreed?: boolean }
 export type Rgb = [number, number, number];
 export type Fill = Box & { color: Rgb };
 export interface RgbaImg { data: Uint8ClampedArray; width: number; height: number }
-export interface OcrLinePx { words: OcrWordPx[]; baseline: { x0: number; y0: number; x1: number; y1: number }; rowHeight: number }
-export interface Rule { x0: number; y0: number; x1: number; y1: number; t: number; color?: Rgb; dash?: [on: number, off: number] }
-/** `unsure`: typed, but below the confidence bar, so a person should check it; always a run of its own. */
-export interface PlacedWord { id: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[] }
-export interface PagePlan { words: PlacedWord[]; patches: Box[]; rules: Rule[]; figures: Box[]; boxes: (Box & { t: number; color?: Rgb })[] }
+export interface OcrLinePx { words: OcrWordPx[]; baseline: { x0: number; y0: number; x1: number; y1: number }; rowHeight: number; para?: number }
+/** `edge` (on PagePlan): marks off the sheet or along its edge, kept as pictures until a person removes them. */
+/** `from`: the box of typed hyphens or underscores this rule replaced, so a person can keep the original instead. */
+export interface Rule { x0: number; y0: number; x1: number; y1: number; t: number; color?: Rgb; dash?: [on: number, off: number]; from?: Box }
+/** `unsure`: typed, but below the confidence bar, so a person should check it. `line`/`at`: the word's place in `layout`'s input (line, word). */
+export interface PlacedWord { id: number; line: number; at: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[]; speck?: boolean }
+/** Original pixels kept on the page; `dy` moves the crop with the typed line it sits on (the layout may shift that line). */
+/** `read`: what the reader made of a kept mark, so a person can choose to type it after all. */
+export type Patch = Box & { line?: number; dy?: number; base?: number; kind?: 'symbol' | 'dot' | 'junk'; read?: { text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb } };
+export interface PagePlan { words: PlacedWord[]; patches: Patch[]; rules: Rule[]; figures: Box[]; drawing?: boolean; boxes: (Box & { t: number; color?: Rgb })[]; layout: ScanLayout; edge?: Box[] }
 
 export const MIN_CONF = 85;
 export const MIN_CONF_DIGITS = 93; // a wrong digit or amount is worse than a patch of original pixels
-const ROW_TO_SIZE = 0.88; // cap on size from row height; Tesseract's row is 0.92 of the size for Arial, about 1.05 on a scanned Times page
+export const ROW_TO_SIZE = 0.88; // cap on size from row height; Tesseract's row is 0.92 of the size for Arial, about 1.05 on a scanned Times page
 
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
@@ -88,6 +93,16 @@ export function lineSize(rowHeight: number, words: OcrWordPx[], unitWidth: (text
   return fits.length ? Math.min(byRow, median(fits)) : byRow;
 }
 
+/** The page's ink: the median colour of its typed words, or undefined without any. */
+export const pageInk = (words: { color: Rgb }[]): Rgb | undefined => (words.length ? ([0, 1, 2].map((c) => median(words.map((w) => w.color[c]))) as Rgb) : undefined);
+/** Repaints a kept picture in the page's ink: its luminance picks a blend from `ink` (dark) to white (paper), so blue-grey scan ink and the paper tint read like the typed text beside it. */
+export function toInk(rgba: Uint8ClampedArray, ink: Rgb) {
+  for (let i = 0; i < rgba.length; i += 4) {
+    const t = Math.min(1, (0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]) / 255);
+    for (let c = 0; c < 3; c++) rgba[i + c] = Math.round(ink[c] + (255 - ink[c]) * t);
+  }
+}
+
 /** The text or line's own colour, from its pixels furthest from the background (edges are blends). Near-black and white are snapped. */
 export function inkColor(rgba: ArrayLike<number>, mask: Uint8Array, w: number, b: Box): Rgb {
   const ink: number[] = [], back: number[][] = [[], [], []];
@@ -108,12 +123,67 @@ const apart = (a: ArrayLike<number>, i: number, c: ArrayLike<number>) => Math.ma
 const CELL = 8;
 
 /**
+ * Where the sheet is, at cell level (CELL px): the largest bright connected region, with holes filled in so dark fills
+ * and dense text count as paper. Desk, table and scanner lid beyond the sheet stay outside. All paper if none is found.
+ */
+export function paperMask(img: { data: ArrayLike<number>; width: number; height: number }): Uint8Array {
+  const { data: d, width: w, height: h } = img, gw = Math.floor(w / CELL), gh = Math.floor(h / CELL), lum = new Float32Array(gw * gh);
+  for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
+    let sum = 0, n = 0;
+    for (let y = cy * CELL; y < (cy + 1) * CELL; y += 2) for (let x = cx * CELL; x < (cx + 1) * CELL; x += 2, n++) { const i = (y * w + x) * 4; sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; }
+    lum[cy * gw + cx] = sum / n;
+  }
+  const cut = 0.75 * [...lum].sort((a, b) => a - b)[Math.floor(0.9 * (lum.length - 1))];
+  const label = new Int32Array(gw * gh), sizes = [0];
+  const flood = (s: number, ok: (k: number) => boolean, mark: number) => {
+    const stack = [s];
+    let n = 0;
+    label[s] = mark;
+    while (stack.length) {
+      const k = stack.pop()!, cx = k % gw, cy = (k / gw) | 0;
+      n++;
+      for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]]) {
+        const j = ny * gw + nx;
+        if (nx >= 0 && ny >= 0 && nx < gw && ny < gh && !label[j] && ok(j)) { label[j] = mark; stack.push(j); }
+      }
+    }
+    return n;
+  };
+  for (let s = 0; s < lum.length; s++) if (!label[s] && lum[s] >= cut) sizes.push(flood(s, (k) => lum[k] >= cut, sizes.length));
+  const big = sizes.indexOf(Math.max(...sizes)), out = new Uint8Array(gw * gh).fill(1);
+  if (!lum.length || sizes.length < 2) return out;
+  // outside = what the image edge reaches without crossing the sheet; the rest is the sheet with its holes
+  const seen = new Uint8Array(gw * gh);
+  const stack: number[] = [];
+  for (let k = 0; k < lum.length; k++) if ((k % gw === 0 || k % gw === gw - 1 || k < gw || k >= lum.length - gw) && label[k] !== big) { seen[k] = 1; stack.push(k); }
+  while (stack.length) {
+    const k = stack.pop()!, cx = k % gw, cy = (k / gw) | 0;
+    out[k] = 0;
+    for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]]) {
+      const j = ny * gw + nx;
+      if (nx >= 0 && ny >= 0 && nx < gw && ny < gh && !seen[j] && label[j] !== big) { seen[j] = 1; stack.push(j); }
+    }
+  }
+  return out;
+}
+
+/** The share of `b` (px) that lies on the sheet, per `paperMask`. */
+export function onPaper(mask: Uint8Array, w: number, h: number, b: Box): number {
+  const gw = Math.floor(w / CELL), gh = Math.floor(h / CELL);
+  const x0 = Math.min(gw - 1, Math.max(0, Math.floor(b.x / CELL))), x1 = Math.min(gw - 1, Math.max(x0, Math.floor((b.x + b.w) / CELL)));
+  const y0 = Math.min(gh - 1, Math.max(0, Math.floor(b.y / CELL))), y1 = Math.min(gh - 1, Math.max(y0, Math.floor((b.y + b.h) / CELL)));
+  let on = 0, all = 0;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++, all++) on += mask[y * gw + x];
+  return all ? on / all : 1;
+}
+
+/**
  * Flat shaded rectangles (table headers, bands, boxes) in a deskewed scan, before any tone correction: regions of one
  * colour with straight sides that differ from the paper just around them. `color` is corrected for the paper's own tint
  * and shading; `raw` is what the scan holds.
  */
 export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
-  const { data: d, width: w, height: h } = img, gw = Math.floor(w / CELL), gh = Math.floor(h / CELL);
+  const { data: d, width: w, height: h } = img, gw = Math.floor(w / CELL), gh = Math.floor(h / CELL), sheet = paperMask(img);
   const cells = new Uint8Array(gw * gh * 3), px: number[][] = [[], [], []];
   for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
     for (const c of px) c.length = 0;
@@ -152,6 +222,9 @@ export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
     if (!ring.length) continue;
     const raw = colorOf(list), paper = colorOf(ring);
     if (Math.max(...raw.map((v, c) => Math.abs(v - paper[c]))) <= 14 || Math.max(...paper) < 150) continue;
+    // beyond the sheet, or only the paper's own tint (a faint box round a word): not a fill
+    const color = raw.map((v, c) => Math.min(255, Math.round((v * 255) / Math.max(1, paper[c])))) as Rgb;
+    if (onPaper(sheet, w, h, { x: x0 * CELL, y: y0 * CELL, w: bw * CELL, h: bh * CELL }) < 0.5 || Math.min(...color) > 232) continue;
     const grey = Math.max(...raw) - Math.min(...raw) < 20;
     if (grey && (x0 === 0 || y0 === 0 || x1 === gw - 1 || y1 === gh - 1)) continue; // a scanner's dark border
     // cell edges are coarse: move each side to the first line of pixels that is mostly this colour
@@ -167,7 +240,7 @@ export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
       return i;
     };
     const left = edge(true, box.x, 1, w), right = edge(true, box.r - 1, -1, w) + 1, top = edge(false, box.y, 1, h), bottom = edge(false, box.b - 1, -1, h) + 1;
-    out.push({ x: left, y: top, w: right - left, h: bottom - top, raw, paper, color: raw.map((v, c) => Math.min(255, Math.round((v * 255) / Math.max(1, paper[c])))) as Rgb });
+    out.push({ x: left, y: top, w: right - left, h: bottom - top, raw, paper, color });
   }
   return out.sort((a, b) => b.w * b.h - a.w * a.h);
 }
@@ -200,24 +273,47 @@ export function separate(raw: RgbaImg, clean: RgbaImg, fills: ReturnType<typeof 
   return { data: flat, width: w, height: h };
 }
 
-/** Deskewing leaves pure white wedges at the edges; carry the paper into them so tone correction sees one sheet. */
-export function extendEdges({ data: d, width: w, height: h }: RgbaImg) {
+/**
+ * Deskewing by `angle` (radians) leaves pure white wedges at the edges; carry the paper into them so tone correction
+ * sees one sheet. A wedge is at most |tan angle| times the other side wide, so a longer white run is real margin and
+ * is left alone beyond that; the tone must be paper (luma 170 or more), never a letter stroke.
+ */
+export function extendEdges({ data: d, width: w, height: h }: RgbaImg, angle: number) {
   const white = (i: number) => d[i] === 255 && d[i + 1] === 255 && d[i + 2] === 255;
-  const run = (start: number, step: number, n: number) => {
+  const t = Math.abs(Math.tan(angle));
+  const run = (start: number, step: number, n: number, other: number) => {
     let k = 0;
     while (k < n && white(start + k * step)) k++;
     if (!k || k >= n) return;
     // a bright-ish typical pixel just inside, so a dark edge line is not smeared into streaks
-    const near = Array.from({ length: 8 }, (_, j) => start + (k + 2 + j * 3) * step).sort((p, q) => d[p] + d[p + 1] + d[p + 2] - d[q] - d[q + 1] - d[q + 2]);
-    for (let j = 0; j < k + 2; j++) d.copyWithin(start + j * step, near[5], near[5] + 3);
+    const near = Array.from({ length: 8 }, (_, j) => start + (k + 2 + j * 3) * step).filter((p) => p + 2 < d.length && p >= 0).sort((p, q) => d[p] + d[p + 1] + d[p + 2] - d[q] - d[q + 1] - d[q + 2]);
+    const tone = near[Math.min(5, near.length - 1)];
+    if (tone === undefined || lumaAt(d, tone) < 170) return;
+    for (let j = 0; j < Math.min(k, Math.ceil(t * other) + 2); j++) d.copyWithin(start + j * step, tone, tone + 3);
   };
-  for (let y = 0; y < h; y++) { run(y * w * 4, 4, w / 4); run((y * w + w - 1) * 4, -4, w / 4); }
-  for (let x = 0; x < w; x++) { run(x * 4, w * 4, h / 4); run(((h - 1) * w + x) * 4, -w * 4, h / 4); }
+  for (let y = 0; y < h; y++) { run(y * w * 4, 4, w / 4, h); run((y * w + w - 1) * 4, -4, w / 4, h); }
+  for (let x = 0; x < w; x++) { run(x * 4, w * 4, h / 4, w); run(((h - 1) * w + x) * 4, -w * 4, h / 4, w); }
 }
 
-export function whitenPaper(img: { data: Uint8ClampedArray }) {
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] > 215) d[i] = d[i + 1] = d[i + 2] = 255;
+const lumaAt = (d: ArrayLike<number>, i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+
+/**
+ * Paper becomes white: pixels within 30 of the paper tone round them (per 64 px tile, so tinted or unevenly lit paper
+ * goes white too); tiles that are not light (desk) fall back to a plain brightness cut. Ink and shading darker than
+ * luma 160 are never touched.
+ */
+export function whitenPaper(img: { data: Uint8ClampedArray; width?: number; height?: number }) {
+  const d = img.data, w = img.width ?? d.length / 4, h = img.height ?? 1, T = 64;
+  for (let ty = 0; ty < h; ty += T) for (let tx = 0; tx < w; tx += T) {
+    const idx: number[] = [];
+    for (let y = ty; y < Math.min(h, ty + T); y += 2) for (let x = tx; x < Math.min(w, tx + T); x += 2) idx.push((y * w + x) * 4);
+    idx.sort((a, b) => lumaAt(d, a) - lumaAt(d, b));
+    const t = idx[Math.floor(0.85 * (idx.length - 1))], tone = lumaAt(d, t) >= 170 ? [d[t], d[t + 1], d[t + 2]] : undefined;
+    for (let y = ty; y < Math.min(h, ty + T); y++) for (let x = tx; x < Math.min(w, tx + T); x++) {
+      const i = (y * w + x) * 4, l = lumaAt(d, i);
+      if (tone ? l >= 160 && Math.max(Math.abs(d[i] - tone[0]), Math.abs(d[i + 1] - tone[1]), Math.abs(d[i + 2] - tone[2])) <= 30 : l > 215) d[i] = d[i + 1] = d[i + 2] = 255;
+    }
+  }
 }
 
 const minRun = (side: number) => Math.max(40, Math.round(side * 0.04));
@@ -236,6 +332,44 @@ export function findRules(mask: Uint8Array, w: number, h: number, text: Box[], d
   for (const b of text) clear(grow(b, 0, w, h));
   for (const r of solid) clear(grow(ruleBox(r), r.t / 2 + 2, w, h));
   return [...solid, ...scanRules(rest, w, h, [], true)];
+}
+
+function gridLines(rules: Rule[], w: number, h: number) {
+  const tol = Math.max(2, Math.round(Math.min(w, h) * 0.01)), longest = (r: Rule) => Math.max(r.x1 - r.x0, r.y1 - r.y0);
+  const cluster = (list: Rule[], at: (r: Rule) => number, side: number) => {
+    const groups: Rule[][] = [];
+    for (const r of [...list].sort((a, b) => at(a) - at(b))) {
+      const g = groups[groups.length - 1];
+      if (g && at(r) - at(g[g.length - 1]) <= tol) g.push(r); else groups.push([r]);
+    }
+    // a line of the table spans a good part of the page; a short underline or tick does not
+    return groups.filter((g) => g.reduce((n, r) => n + longest(r), 0) >= side * 0.1);
+  };
+  return { tol, longest, across: cluster(rules.filter((r) => r.y0 === r.y1), (r) => r.y0, w), down: cluster(rules.filter((r) => r.x0 === r.x1), (r) => r.x0, h) };
+}
+
+/** A drawing has dozens of long strokes each way; a ruled table has many rows but few columns, or a dozen lines each way at most. */
+export const isDrawingGrid = (rules: Rule[], w: number, h: number) => { const { across, down } = gridLines(rules, w, h); return across.length > 12 && down.length > 12; };
+
+/**
+ * Rules that make a table (three or more lines each way, found by clustering on y and x) become one straight grid across
+ * the table's full extent; the slanted, split and dashed pieces inside it are dropped. Anything else is left alone.
+ */
+export function snapGrid(rules: Rule[], w: number, h: number): Rule[] {
+  const { tol, longest, across, down } = gridLines(rules, w, h);
+  // a drawing has dozens of long strokes each way; a table has a dozen lines at most, so snapping would invent rules
+  if (across.length < 3 || down.length < 3 || across.length > 12 || down.length > 12) return rules;
+  const med = (g: Rule[], at: (r: Rule) => number) => at([...g].sort((a, b) => at(a) - at(b))[g.length >> 1]);
+  const ys = across.map((g) => med(g, (r) => r.y0)), xs = down.map((g) => med(g, (r) => r.x0));
+  const area = { x0: Math.min(...across.flat().map((r) => r.x0)), x1: Math.max(...across.flat().map((r) => r.x1)), y0: Math.min(...down.flat().map((r) => r.y0)), y1: Math.max(...down.flat().map((r) => r.y1)) };
+  const made = new Set([...across.flat(), ...down.flat()]);
+  const keep = rules.filter((r) => !made.has(r) && !((r.dash || longest(r) < Math.min(w, h) * 0.1) && (r.x0 === r.x1 || r.y0 === r.y1) && r.x0 >= area.x0 - tol && r.x1 <= area.x1 + tol && r.y0 >= area.y0 - tol && r.y1 <= area.y1 + tol));
+  const t = (g: Rule[]) => Math.max(1, ...g.filter((r) => !r.dash).map((r) => r.t));
+  return [
+    ...keep,
+    ...across.map((g, i): Rule => ({ x0: area.x0, y0: ys[i], x1: area.x1, y1: ys[i], t: t(g) })),
+    ...down.map((g, i): Rule => ({ x0: xs[i], y0: area.y0, x1: xs[i], y1: area.y1, t: t(g) })),
+  ];
 }
 
 const ruleBox = (r: Rule): Box => ({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 });
@@ -289,6 +423,7 @@ function scanRules(mask: Uint8Array, w: number, h: number, text: Box[], dashed: 
         if (filled < 0.2) continue; // scattered specks
         if (filled < 0.9) rule.dash = [(span * filled) / each, (span * (1 - filled)) / each];
         rule.t = Math.max(1, Math.min(t / filled, s.hi - s.lo + 1));
+        rule.from = vertical ? { x: s.lo - 1, y: s.a, w: s.hi - s.lo + 3, h: span } : { x: s.a, y: s.lo - 1, w: span, h: s.hi - s.lo + 3 }; // the original dashes, to keep
       }
       out.push(rule);
     }
@@ -325,7 +460,8 @@ const union = (boxes: Box[]): Box => {
 };
 
 /** Boxes around ink that is neither text nor a rule: logos, stamps, signatures, handwriting, pictures. */
-export function findFigures(mask: Uint8Array, w: number, h: number, text: Box[], rules: Rule[] = []): Box[] {
+/** `dots`: also box a small mark of at least 6 ink pixels (a dot, a speck), which is otherwise left out. */
+export function findFigures(mask: Uint8Array, w: number, h: number, text: Box[], rules: Rule[] = [], dots = false): Box[] {
   const left = mask.slice();
   const lineBoxes = rules.map((r) => ({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }));
   for (const b of [...text.map((t) => grow(t, 3, w, h)), ...lineBoxes.map((b, i) => grow(b, rules[i].t / 2 + 2, w, h))]) {
@@ -338,17 +474,18 @@ export function findFigures(mask: Uint8Array, w: number, h: number, text: Box[],
   for (let s = 0; s < cells.length; s++) {
     if (seen[s] || cells[s] < 2) continue; // a lone pixel is dust
     const stack = [s];
-    let n = 0, x0 = gw, y0 = gh, x1 = 0, y1 = 0;
+    let n = 0, ink = 0, x0 = gw, y0 = gh, x1 = 0, y1 = 0;
     seen[s] = 1;
     while (stack.length) {
       const c = stack.pop()!, cx = c % gw, cy = (c / gw) | 0;
-      n++; x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
+      n++; ink += cells[c]; x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
       for (let y = Math.max(0, cy - 1); y <= Math.min(gh - 1, cy + 1); y++) for (let x = Math.max(0, cx - 1); x <= Math.min(gw - 1, cx + 1); x++) {
         const k = y * gw + x;
         if (!seen[k] && cells[k] >= 2) { seen[k] = 1; stack.push(k); }
       }
     }
     if (n >= 6) boxes.push(grow({ x: x0 * C, y: y0 * C, w: (x1 - x0 + 1) * C, h: (y1 - y0 + 1) * C }, 6, w, h));
+    else if (dots && ink >= 6) boxes.push(grow({ x: x0 * C, y: y0 * C, w: (x1 - x0 + 1) * C, h: (y1 - y0 + 1) * C }, 2, w, h));
   }
   for (let merged = true; merged;) {
     merged = false;
@@ -362,18 +499,242 @@ export function findFigures(mask: Uint8Array, w: number, h: number, text: Box[],
   return boxes;
 }
 
-const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+/** A fast run of straight, evenly spaced dashes or dots (even slanted a few degrees) becomes one axis-aligned rule: median line, first to last piece, one dash pattern. `covered` are the pieces it replaces. */
+export function findDashRows(mask: Uint8Array, w: number, h: number, skip: Box[], rules: Rule[]): { rules: Rule[]; covered: Box[] } {
+  const rest = mask.slice();
+  const clear = (b: Box) => { for (let y = b.y; y < b.y + b.h; y++) rest.fill(0, y * w + b.x, y * w + b.x + b.w); };
+  for (const b of skip) clear(grow(b, 0, w, h));
+  for (const r of rules) clear(grow(ruleBox(r), r.t / 2 + 2, w, h));
+  const seen = new Uint8Array(w * h), pieces: Box[] = [];
+  for (let s = 0; s < rest.length; s++) {
+    if (!rest[s] || seen[s]) continue;
+    const stack = [s];
+    let x0 = w, y0 = h, x1 = 0, y1 = 0, n = 0;
+    seen[s] = 1;
+    while (stack.length) {
+      const k = stack.pop()!, x = k % w, y = (k / w) | 0;
+      n++; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
+        const j = yy * w + xx;
+        if (rest[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    const b = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+    if (n >= 3 && Math.min(b.w, b.h) <= 10 && Math.max(b.w, b.h) <= 80) pieces.push(b);
+  }
+  if (pieces.length > 4000) return { rules: [], covered: [] }; // a halftone or a drawing, not a page of dashed rules
+  const out: Rule[] = [], covered: Box[] = [];
+  for (const vertical of [false, true]) {
+    // along = the rule's direction, across = its thickness
+    const lo = (p: Box) => (vertical ? p.y : p.x), len = (p: Box) => (vertical ? p.h : p.w), thick = (p: Box) => (vertical ? p.w : p.h), mid = (p: Box) => (vertical ? p.x + p.w / 2 : p.y + p.h / 2);
+    const chains: Box[][] = [], ends = new Map<number, Box[][]>(); // chains by where their last piece sits across the line
+    const bucket = (c: Box[]) => Math.round(mid(c[c.length - 1]) / 4);
+    for (const p of [...pieces].sort((a, b) => lo(a) - lo(b))) {
+      let best: Box[] | undefined, at = Infinity;
+      const k = Math.round(mid(p) / 4);
+      // a piece joins a chain whose last piece is within 2.5 + 0.1 d across, d < 3 len + 12 along: at most 28 px, 7 buckets
+      for (let j = k - 7; j <= k + 7; j++) for (const c of ends.get(j) ?? []) {
+        const q = c[c.length - 1], d = lo(p) - lo(q);
+        // a few degrees of slant is fine; a piece off the line is not
+        if (d > 0 && d < 3 * Math.max(len(p), len(q)) + 12 && Math.abs(mid(p) - mid(q)) <= 2.5 + 0.1 * d && d < at) { best = c; at = d; }
+      }
+      if (best) { const from = ends.get(bucket(best))!; from.splice(from.indexOf(best), 1); best.push(p); } else chains.push(best = [p]);
+      ends.set(bucket(best), [...(ends.get(bucket(best)) ?? []), best]);
+    }
+    for (const c of chains) {
+      if (c.length < 5) continue;
+      const pitches = c.slice(1).map((p, i) => lo(p) - lo(c[i])), pitch = median(pitches), on = median(c.map(len)), t = median(c.map(thick));
+      if (t > 8 || pitches.filter((d) => Math.abs(d - pitch) <= 0.4 * pitch).length < 0.7 * pitches.length) continue;
+      const a0 = lo(c[0]), a1 = lo(c[c.length - 1]) + len(c[c.length - 1]), at = median(c.map(mid)), off = pitch - on;
+      out.push({ ...(vertical ? { x0: at, y0: a0, x1: at, y1: a1 } : { x0: a0, y0: at, x1: a1, y1: at }), t: Math.max(1, t), ...(off >= Math.max(1.5, 0.2 * on) && { dash: [on, off] as [number, number] }) });
+      const pieces = c.map((p) => grow(p, 1, w, h));
+      out[out.length - 1].from = union(pieces);
+      covered.push(...pieces);
+    }
+  }
+  // a drawing or a halftone is full of aligned specks; a page has a handful of dashed rules
+  return out.length > 40 ? { rules: [], covered: [] } : { rules: out, covered };
+}
+
+/** Runs of hyphens, dashes or underscores the reader took for a word. */
+const RULE_TEXT = /^[_\-–—]{3,}$/;
+export const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+
+/** Likely a speck of dust or ink, not text: one low-confidence punctuation mark, tiny, alone on its line. Only a suggestion. */
+const isSpeck = (o: OcrWordPx, onLine: number) => onLine === 1 && o.conf < MIN_CONF && !/[\p{L}\p{N}]/u.test(o.text) && o.text.trim().length <= 2 && o.box.w <= 14 && o.box.h <= 14;
+
+/** What a person decides for one item: keep the original pixels, remove it as dust, type what was read, or draw the rule. */
+export type Choice = 'picture' | 'dust' | 'text' | 'rule';
+export type ItemKind = 'word' | 'dust' | 'symbol' | 'image' | 'dot' | 'junk' | 'group' | 'edge' | 'rule' | 'drawing';
+export type EditMap = Map<string, { text: string; confirmed: boolean; choice?: Choice; explicit?: boolean }>;
+/** One thing on a page a person approves. `id` is `page-w`/`p`/`f`/`r` plus the index; `fallback` is the choice until they make one. `suggest` only suggests: nothing is removed until it is chosen. */
+export interface PageItem { id: string; page: number; kind: ItemKind; box: Box; text: string; alts: string[]; options: Choice[]; fallback: Choice; suggest?: 'dust' | 'rule' }
+const isDot = (b: Box) => Math.max(b.w, b.h) <= 40;
+
+/** More small marks than this on one page are offered as one group, so a noisy scan cannot flood the list. */
+const MAX_SMALL = 4;
+const MAX_ITEMS = 300;
+type Small = { id: string; box: Box };
+/** Specks, dots and junk lines: the marks a person usually removes. */
+function smallMarks(plan: { words: PlacedWord[]; patches: Patch[]; figures?: Box[] }, page: number): Small[] {
+  return [
+    ...plan.words.filter((w) => w.unsure && w.speck).map((w) => ({ id: `${page}-${w.id}`, box: w.box })),
+    ...plan.patches.flatMap((p, i) => (p.kind === 'dot' || p.kind === 'junk' ? [{ id: `${page}-p${i}`, box: p as Box }] : [])),
+    ...(plan.figures ?? []).flatMap((f, i) => (isDot(f) ? [{ id: `${page}-f${i}`, box: f }] : [])),
+  ];
+}
+const isSliver = (w: PlacedWord) => !!w.unsure && !w.speck && (w.text.trim().length <= 2 || !/[\p{L}\p{N}]/u.test(w.text));
+/** An unsure sliver (one or two characters, or punctuation only) beside a word on its line is judged with that word, not on its own: sliver id to that word. */
+export function joinSlivers(words: PlacedWord[]): Map<number, PlacedWord> {
+  const next = new Map<number, PlacedWord>();
+  for (const w of words) {
+    if (!isSliver(w)) continue;
+    let best: PlacedWord | undefined, near = Infinity;
+    for (const o of words) {
+      if (o === w || o.line !== w.line || o.speck) continue;
+      const gap = Math.max(o.box.x - (w.box.x + w.box.w), w.box.x - (o.box.x + o.box.w), 0);
+      if (gap <= 0.8 * Math.max(o.box.h, w.box.h) && gap < near) { best = o; near = gap; }
+    }
+    if (best) next.set(w.id, best);
+  }
+  const joined = new Map<number, PlacedWord>();
+  for (const w of words) {
+    let to = next.get(w.id);
+    for (let i = 0; to && next.has(to.id) && i < 5; i++) to = next.get(to.id); // a sliver beside a sliver follows it to a real word
+    if (to && !next.has(to.id)) joined.set(w.id, to);
+  }
+  return joined;
+}
+const MAX_RULES = 4; // more rebuilt dashed lines than this on a page are one item
+const ruleGroupId = (page: number) => `${page}-rg`;
+const groupId = (page: number) => `${page}-g`;
+const edgeId = (page: number) => `${page}-e`;
+
+/** Everything on a page that is not plainly typed text: unsure words, kept marks, junk lines, pictures, small dots, rules rebuilt from dashes. A page kept as a picture lists nothing. */
+export function pageItems(plan: PagePlan, page: number): PageItem[] {
+  if (plan.drawing) return [];
+  const items: PageItem[] = [];
+  const joined = joinSlivers(plan.words);
+  for (const w of plan.words) if (w.unsure && !joined.has(w.id)) items.push({ id: `${page}-${w.id}`, page, kind: w.speck ? 'dust' : 'word', box: w.box, text: w.text, alts: w.alts ?? [], options: ['text', 'picture', 'dust'], fallback: 'picture', ...(w.speck && { suggest: 'dust' as const }) });
+  for (const [id, to] of joined) { // the item of the word a sliver joins covers the sliver too
+    const it = items.find((i) => i.id === `${page}-${to.id}`);
+    if (it) it.box = union([it.box, plan.words.find((w) => w.id === id)!.box]);
+  }
+  plan.patches.forEach((p, i) => items.push({ id: `${page}-p${i}`, page, kind: p.kind ?? 'symbol', box: p, text: p.read?.text ?? '', alts: [], options: p.read ? ['picture', 'dust', 'text'] : ['picture', 'dust'], fallback: 'picture', ...((p.kind === 'dot' || p.kind === 'junk') && { suggest: 'dust' as const }) }));
+  plan.figures.forEach((f, i) => items.push({ id: `${page}-f${i}`, page, kind: isDot(f) ? 'dot' : 'image', box: f, text: '', alts: [], options: ['picture', 'dust'], fallback: 'picture', ...(isDot(f) && { suggest: 'dust' as const }) }));
+  // a rule found or rebuilt from dashes: the scan's own pixels stay until the person picks the straight line
+  const ruled = plan.rules.flatMap((r, i) => (r.from ? [{ id: `${page}-r${i}`, box: r.from }] : []));
+  if (ruled.length > MAX_RULES) items.push({ id: ruleGroupId(page), page, kind: 'rule', box: union(ruled.map((r) => r.box)), text: `${ruled.length} dashed lines`, alts: [], options: ['rule', 'picture'], fallback: 'picture', suggest: 'rule' });
+  else for (const r of ruled) items.push({ id: r.id, page, kind: 'rule', box: r.box, text: '', alts: [], options: ['rule', 'picture'], fallback: 'picture', suggest: 'rule' });
+  if (plan.edge?.length) items.unshift({ id: edgeId(page), page, kind: 'edge', box: union(plan.edge), text: `${plan.edge.length} edge marks`, alts: [], options: ['picture', 'dust'], fallback: 'picture', suggest: 'dust' });
+  const small = smallMarks(plan, page);
+  if (small.length <= MAX_SMALL) return items;
+  const ids = new Set(small.map((m) => m.id));
+  return [{ id: groupId(page), page, kind: 'group', box: union(small.map((m) => m.box)), text: `${small.length} small marks`, alts: [], options: ['picture', 'dust'], fallback: 'picture', suggest: 'dust' }, ...items.filter((it) => !ids.has(it.id))];
+}
+/** The choice that 'Confirm all' applies: one the person set themselves (explicit) always wins, else the item's suggestion (remove dust, straight line), else what stays by default. Unsure words, symbols, pictures and drawings carry no suggestion, so they stay pictures. */
+export const confirmChoice = (it: Pick<PageItem, 'id' | 'fallback' | 'kind' | 'suggest'>, edits: EditMap): Choice => {
+  const e = edits.get(it.id);
+  return e?.explicit && e.choice ? e.choice : it.suggest ?? it.fallback;
+};
+/** One line saying what 'Confirm all suggestions' will do, from the items that would change and those kept as pictures. */
+export function confirmSummary(items: Pick<PageItem, 'id' | 'fallback' | 'kind' | 'suggest'>[], edits: EditMap): string {
+  const n = (kinds: ItemKind[], c: Choice) => items.filter((i) => kinds.includes(i.kind) && confirmChoice(i, edits) === c).length;
+  const part = (count: number, one: string, many = `${one}s`) => (count ? [`${count} ${count > 1 ? many : one}`] : []);
+  const does = [
+    ...part(n(['edge'], 'dust'), 'edge strip'), ...part(n(['dust', 'dot'], 'dust'), 'likely speck'), ...part(n(['junk'], 'dust'), 'junk line'), ...part(n(['group'], 'dust'), 'group of small marks', 'groups of small marks'),
+  ];
+  const lines = n(['rule'], 'rule'), unsure = n(['word'], 'picture'), pics = items.filter((i) => ['symbol', 'image', 'drawing'].includes(i.kind) && confirmChoice(i, edits) === 'picture').length;
+  const out = [does.length ? `removes ${does.join(', ')}` : '', ...(lines ? [`straightens ${lines} dashed line${lines > 1 ? 's' : ''}`] : [])].filter(Boolean).join(', ');
+  const keeps = [...part(unsure, 'unsure word'), ...part(pics, 'symbol or picture', 'symbols or pictures')].join(' and ');
+  return [out, keeps && `keeps ${keeps} as pictures`].filter(Boolean).join('; ') || 'keeps everything as it is';
+}
+export const itemChoice = (it: Pick<PageItem, 'id' | 'fallback'>, edits: EditMap) => edits.get(it.id)?.choice ?? it.fallback;
+
+/** The plan after the person's choices. Nothing is removed unless they chose dust: a suggestion alone keeps the original pixels. `extra` are kept marks they chose to type. */
+export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figures?: Box[]; rules?: Rule[]; edge?: Box[] }, edits: EditMap, page: number, hasGlyphs: (t: string) => boolean) {
+  const words: (PlacedWord & { checked: boolean })[] = [], patches: Patch[] = [], dust: { box: Box }[] = [], extra: NonNullable<Patch['read']>[] = [], figures: Box[] = [], rules: Rule[] = [];
+  const members = new Set(smallMarks(plan as { words: PlacedWord[]; patches: Patch[]; figures?: Box[] }, page).map((m) => m.id)), grouped = members.size > MAX_SMALL;
+  const get = (id: string) => edits.get(grouped && members.has(id) ? groupId(page) : id);
+  const kept = (b: Box) => patches.push({ x: Math.max(0, b.x - 2), y: Math.max(0, b.y - 2), w: b.w + 4, h: b.h + 4 });
+  const joined = joinSlivers(plan.words);
+  for (const w of plan.words) {
+    const key = joined.get(w.id) ?? w, edit = w.unsure ? get(`${page}-${key.id}`) : undefined, text = edit && key === w ? edit.text.trim() : w.text, choice = edit?.confirmed ? (edit.choice ?? 'text') : edit?.choice === 'dust' ? 'dust' : 'picture'; // nothing unsure is typed until a person confirms it
+    if (w.unsure && choice === 'dust') dust.push(w);
+    else if (w.unsure && choice === 'picture') kept(w.box);
+    else if (text && hasGlyphs(text)) words.push({ ...w, text, checked: !w.unsure || !!edit?.confirmed });
+    else kept(w.box);
+  }
+  plan.patches.forEach((p, i) => {
+    const edit = get(`${page}-p${i}`), text = (edit?.text ?? p.read?.text ?? '').trim();
+    if (edit?.choice === 'dust') dust.push({ box: p });
+    else if (edit?.choice === 'text' && p.read && text && hasGlyphs(text)) extra.push({ ...p.read, text, baseY: p.read.baseY + (p.dy ?? 0) });
+    else patches.push(p);
+  });
+  (plan.figures ?? []).forEach((f, i) => { if (get(`${page}-f${i}`)?.choice === 'dust') dust.push({ box: f }); else figures.push(f); });
+  const many = (plan.rules ?? []).filter((r) => r.from).length > MAX_RULES;
+  (plan.rules ?? []).forEach((r, i) => {
+    if (r.from && edits.get(many ? ruleGroupId(page) : `${page}-r${i}`)?.choice !== 'rule') kept(r.from);
+    else rules.push(r);
+  });
+  // marks off the sheet or along its edge stay as pictures unless a person removes them
+  for (const b of plan.edge ?? []) { if (edits.get(edgeId(page))?.choice === 'dust') dust.push({ box: b }); else kept(b); }
+  return { words, patches, dust, extra, figures, rules };
+}
+
+/** Where the tool changed the page, for the preview only: typed text, rebuilt rules, removed marks, and the whole page when it is kept as a picture. */
+export type Mark = { kind: 'text' | 'rule' | 'removed' | 'drawing'; box: Box };
+export function changeMarks(plan: PagePlan & { w: number; h: number }, applied: { words: PlacedWord[]; dust: { box: Box }[]; rules: Rule[] }): Mark[] {
+  if (plan.drawing) return [{ kind: 'drawing', box: { x: 0, y: 0, w: plan.w, h: plan.h } }];
+  const marks: Mark[] = [], lines = new Map<number, Box[]>();
+  for (const w of applied.words) lines.set(w.line, [...(lines.get(w.line) ?? []), w.box]);
+  for (const boxes of lines.values()) marks.push({ kind: 'text', box: union(boxes) });
+  for (const r of applied.rules) marks.push({ kind: 'rule', box: { x: Math.min(r.x0, r.x1) - r.t, y: Math.min(r.y0, r.y1) - r.t, w: Math.abs(r.x1 - r.x0) + 2 * r.t, h: Math.abs(r.y1 - r.y0) + 2 * r.t } });
+  for (const d of applied.dust) marks.push({ kind: 'removed', box: d.box });
+  return marks;
+}
+
+/** A page of line art and labels, not of text: retyping its labels gives ghosts and stray words, so it is kept as a cleaned picture. */
+function looksLikeDrawing(plan: PagePlan, mask: Uint8Array, sheet: Uint8Array, w: number, h: number, read: number, grid: boolean) {
+  if (grid) return true;
+  if (plan.rules.length > 40) return false; // a long ruled table or form: its few words are still text
+  const gw = Math.floor(w / CELL);
+  // ruled lines are the page's structure, not a drawing: they do not count as ink outside the words
+  mask = mask.slice();
+  for (const r of plan.rules) { const b = grow(ruleBox(r), r.t / 2 + 2, w, h); for (let y = b.y; y < b.y + b.h; y++) mask.fill(0, y * w + b.x, y * w + b.x + b.w); }
+  let ink = 0, inWords = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x] && sheet[Math.min(gw - 1, (x / CELL) | 0) + ((y / CELL) | 0) * gw]) ink++;
+  for (const { box, unsure } of plan.words) {
+    if (unsure) continue;
+    for (let y = Math.max(0, box.y - 2); y < Math.min(h, box.y + box.h + 2); y++) for (let x = Math.max(0, box.x - 2); x < Math.min(w, box.x + box.w + 2); x++) inWords += mask[y * w + x];
+  }
+  const doubtful = plan.patches.filter((p) => p.kind !== 'junk').length + plan.words.filter((o) => o.unsure).length;
+  return (ink > 0 && inWords < 0.5 * ink) || (read > 0 && read < 80 && doubtful / read > 0.35);
+}
 
 export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, hasGlyphs: (text: string) => boolean, unitWidth: (text: string, bold?: boolean) => number, faint = mask, keepUnsure = false, ruleMask = mask): PagePlan {
-  const plan: PagePlan = { words: [], patches: [], rules: [], figures: [], boxes: [] };
-  const text: Box[] = [];
+  const plan: PagePlan = { words: [], patches: [], rules: [], figures: [], boxes: [], layout: { lines: [], tabs: [], blocks: [], sizes: [] } };
+  let read = 0; // words that count toward the page
+  const typedLines: OcrLinePx[] = [], bases: number[] = []; // bases: OCR baseline of each typed line
+  const text: Box[] = [], typedRules: Rule[] = [], edge: Box[] = [];
   const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
+  const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
   for (const line of lines) {
     // a long "|" or "___" word is a ruled line the OCR read as text: leave it to the rule finder
-    const words = line.words.filter((o) => o.text.trim() && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
+    // words off the sheet (desk, or a dark band the paper mask drops) would be typed over a blank page: leave them out
+    // typed hyphens or underscores are a rule: drawn across the word's box, dashed for hyphens, solid for the rest
+    const ruled = line.words.filter((o) => RULE_TEXT.test(o.text.trim()) && o.box.w >= 3 * o.box.h && onSheet(o.box));
+    for (const o of ruled) {
+      const n = o.text.trim().length, hyphens = !/_/.test(o.text), pitch = o.box.w / n, cy = o.box.y + o.box.h / 2, t = Math.max(1, Math.min(6, o.box.h));
+      typedRules.push({ x0: o.box.x, y0: cy, x1: o.box.x + o.box.w, y1: cy, t, from: o.box, ...(hyphens && pitch >= 2 && { dash: [0.6 * pitch, 0.4 * pitch] as [number, number] }) });
+      text.push(o.box);
+    }
+    edge.push(...line.words.filter((o) => !ruled.includes(o) && o.text.trim() && !onSheet(o.box)).map((o) => grow(o.box, 0, w, h)));
+    const words = line.words.filter((o) => !ruled.includes(o) && o.text.trim() && onSheet(o.box) && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
       .map((o) => ({ ...o, box: grow(o.box, 0, w, h) }));
     if (!words.length) continue;
-    const medianH = median(words.map((o) => o.box.h));
+    read += words.length;
+    const medianH = median(words.map((o) => o.box.h)), firstPatch = plan.patches.length;
     const shaky = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH));
     // pictures either way: no letters in our fonts, far taller than the line, or nothing readable (handwriting, stamps,
     // stray marks). keepUnsure also keeps everything below the confidence bar.
@@ -383,40 +744,64 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
         || (shaky[i] && (o.box.h > 2.5 * pageH || /^\|+$/.test(o.text) || (/[\p{L}\p{N}]/u.test(o.text) && o.box.h < 0.6 * pageH)))));
     text.push(...words.map((o) => o.box));
     // pixels are the only copy of a kept word: text hidden under it would survive a cover in Edit PDF
-    const patch = (box: Box) => { plan.patches.push(grow(box, 2, w, h)); };
-    if (keepUnsure && kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box))); continue; }
+    // a box that spans two rows is clipped to this line's band, or it would carry the next row's ink along with the line
+    const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0), row = line.rowHeight;
+    const patch = (box: Box, clipped = false, o?: OcrWordPx) => {
+      const g = grow(box, 2, w, h), base = y0 + slope * (g.x + g.w / 2 - x0), top = base - 1.1 * row, bottom = top + 1.45 * row;
+      const kind = o && Math.max(box.w, box.h) <= 14 && !/[\p{L}\p{N}]/u.test(o.text) ? 'dot' as const : 'symbol' as const;
+      const read = o && o.text.trim() && hasGlyphs(o.text) ? { text: o.text, box: o.box, baseY: y0 + slope * (o.box.x + o.box.w / 2 - x0), size: lineSize(row, [o], unitWidth), bold: !!o.bold, color: inkColor(rgba, mask, w, o.box) } : undefined;
+      if (clipped && g.h > 1.5 * row && bottom > Math.max(g.y, top)) { const y = Math.max(g.y, top); plan.patches.push({ ...g, y, h: Math.min(g.y + g.h, bottom) - y, line: typedLines.length, base, kind, read }); }
+      else plan.patches.push({ ...g, line: typedLines.length, base, kind, read });
+    };
     const sure = words.filter((_, i) => !kept[i] && !shaky[i]);
+    // scanner-edge junk: no word to trust and mostly unreadable or tiny. One item to approve; the pixels stay until removed.
+    if (words.length >= 3 && !sure.length && words.filter((o) => o.conf < 30 || o.box.h < 0.6 * pageH).length >= 0.6 * words.length) {
+      const box = union(words.map((o) => o.box)), g = grow(box, 2, w, h), text = words.map((o) => o.text).join(' ');
+      plan.patches.push({ ...g, kind: 'junk', read: hasGlyphs(text) ? { text, box, baseY: y0 + slope * (box.x + box.w / 2 - x0), size: lineSize(row, words, unitWidth), bold: false, color: inkColor(rgba, mask, w, box) } : undefined });
+      continue;
+    }
+    if (keepUnsure && kept.filter(Boolean).length > words.length / 2) { patch(union(words.map((o) => o.box))); continue; }
     const size = lineSize(line.rowHeight, sure.length ? sure : words.filter((_, i) => !kept[i]), unitWidth);
-    const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0);
-    // neighbouring words of one style become one run, so the result can be edited a phrase at a time
-    let run: PlacedWord | undefined;
+    // words stay single here; the layout groups them into segments, and the writer joins each segment into one run
+    const typed: OcrWordPx[] = [];
     words.forEach((o, i) => {
-      if (kept[i]) { patch(o.box); run = undefined; return; }
-      const color = inkColor(rgba, mask, w, o.box), bold = !!o.bold;
-      if (run && !shaky[i] && !run.unsure && run.bold === bold && !RTL.test(run.text + o.text) && color.every((v, c) => Math.abs(v - run!.color[c]) < 60)
-        // the next word must start where this run, stretched to its measured width, would put it
-        && Math.abs(run.box.x + (unitWidth(`${run.text} `, bold) * run.box.w) / unitWidth(run.text, bold) - o.box.x) < 0.4 * size) {
-        run.text += ` ${o.text}`;
-        run.box = union([run.box, o.box]);
+      if (kept[i]) {
+        patch(o.box, sure.length > 0, o);
+        // only the clipped crop is kept, so ink of the same mark outside it (a ring around a star) is still found as a figure
+        text[text.indexOf(o.box)] = plan.patches[plan.patches.length - 1];
         return;
       }
-      run = { id: plan.words.length, text: o.text, box: o.box, baseY: y0 + slope * (o.box.x + o.box.w / 2 - x0), size, bold, color, ...(shaky[i] && { unsure: true, alts: o.alts ?? [] }) };
-      plan.words.push(run);
+      const baseY = y0 + slope * (o.box.x + o.box.w / 2 - x0);
+      plan.words.push({ id: plan.words.length, line: typedLines.length, at: typed.length, text: o.text, box: o.box, baseY, size, bold: !!o.bold, color: inkColor(rgba, mask, w, o.box), ...(shaky[i] && { unsure: true, alts: o.alts ?? [], ...(isSpeck(o, words.length) && { speck: true }) }) });
+      typed.push({ ...o, box: { ...o.box, y: baseY - o.box.h } }); // the layout reads a baseline from the word bottoms: use the OCR baseline, not descenders
     });
+    if (typed.length) { typedLines.push({ words: typed, baseline: line.baseline, rowHeight: size * ROW_TO_SIZE, para: line.para }); bases.push(median(typed.map((o) => o.box.y + o.box.h))); }
+    else for (const p of plan.patches.slice(firstPatch)) delete p.line; // no typed line to move with
   }
-  plan.rules = findRules(ruleMask, w, h, text).map((r) => ({ ...r, color: inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h)) }));
-  // fainter marks still belong on the page
-  plan.figures = findFigures(faint, w, h, text, plan.rules);
+  plan.layout = layoutPage(typedLines, { pageW: w, para: typedLines.map((l) => l.para!) });
+  // a patch moves with its line: the layout may have pushed the line apart from its neighbours or onto its block's pitch
+  for (const p of plan.patches) {
+    const at = p.line === undefined ? undefined : plan.layout.lines.find((l) => l.src === p.line);
+    if (at) p.dy = at.baseline - (p.base ?? bases[p.line!]); // from the line's own height at the patch: a tilted line is straightened under it
+  }
+  const found = findRules(ruleMask, w, h, text), dashed = findDashRows(ruleMask, w, h, text, found);
+  plan.rules = snapGrid([...found, ...dashed.rules, ...typedRules].filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })), w, h).map((r) => {
+    const c = inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h));
+    // a dashed rule is sampled from faint, blended pieces: draw it in the text ink, not lavender
+    return { ...r, color: r.dash && lumaAt(c, 0) > 110 && Math.max(...c) - Math.min(...c) < 40 ? ([28, 30, 34] as Rgb) : c };
+  });
+  // fainter marks still belong on the page; the pieces of a dashed rule are drawn as that rule
+  const left = faint.slice();
+  for (const b of dashed.covered) for (let y = b.y; y < b.y + b.h; y++) left.fill(0, y * w + b.x, y * w + b.x + b.w);
+  const inner = (b: Box) => onSheet(b) && onPaper(sheet, w, h, grow(b, 2 * CELL, w, h)) >= 0.9; // not the strip along the sheet's edge
+  const figures = findFigures(left, w, h, text, plan.rules, true);
+  plan.figures = figures.filter(inner);
+  edge.push(...figures.filter((b) => !inner(b)), ...plan.patches.filter((b) => !onSheet(b)));
+  plan.patches = plan.patches.filter(onSheet);
+  if (edge.length) plan.edge = edge;
+  plan.drawing = looksLikeDrawing(plan, mask, sheet, w, h, read, isDrawingGrid(found.concat(dashed.rules), w, h));
   Object.assign(plan, joinBoxes(plan.rules));
+  if (pageItems(plan, 0).length > MAX_ITEMS) plan.drawing = true; // a noisy scan is kept whole, not listed in thousands
   return plan;
 }
 
-export const UNSURE_NOTE = 'Unsure reading, check against the original';
-
-/** A highlight over a typed word nobody has checked. An annotation, so it is visible, removable and not page content. */
-export function flagUnsure(doc: PDFDocument, page: PDFPage, [x0, y0, x1, y1]: [number, number, number, number]) {
-  page.node.addAnnot(doc.context.register(doc.context.obj({
-    Type: PDFName.of('Annot'), Subtype: PDFName.of('Highlight'), F: 4, C: [0.95, 0.68, 0.2], CA: 0.5,
-    Rect: [x0, y0, x1, y1], QuadPoints: [x0, y1, x1, y1, x0, y0, x1, y0], Contents: PDFString.of(UNSURE_NOTE),
-  })));
-}
