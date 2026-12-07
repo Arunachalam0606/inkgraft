@@ -90,7 +90,7 @@ export function CleanScan() {
   // a changed choice or reading needs its own confirmation
   const setEdit = (w: ReviewWord, change: { text?: string; confirmed?: boolean; choice?: Choice }) => {
     setDone(undefined);
-    setEdits((m) => new Map(m).set(w.id, { text: w.text, choice: itemChoice(w, m), ...m.get(w.id), confirmed: false, ...change, ...(change.choice && { explicit: true }) }));
+    setEdits((m) => new Map(m).set(w.id, { text: w.text, choice: itemChoice(w, m), ...m.get(w.id), confirmed: false, ...change, ...((change.choice || change.confirmed) && { explicit: true }) }));
   };
   const focusCard = (id: string) => { setFocus(id); document.getElementById(`item-${id}`)?.scrollIntoView({ block: 'nearest' }); };
   const review = scan?.review ?? [];
