@@ -280,7 +280,8 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       blank.width = plan.w; blank.height = plan.h;
       const x = blank.getContext('2d')!;
       x.drawImage(canvas, 0, 0);
-      for (const { box } of [...plan.words, ...dust]) {
+      // only the words that will be typed are blanked: a word kept as a picture must keep its own pixels, or its patch is a hole
+      for (const { box } of [...words, ...dust]) {
         // blank with the colour behind the word: the smallest fill holding its centre, else paper
         const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
         const under = src.fills.findLast((f) => cx >= f.x && cx < f.x + f.w && cy >= f.y && cy < f.y + f.h);

@@ -621,6 +621,17 @@ test('smoothBold: a face whose bold is only a quarter heavier keeps its bold wor
   assert.deepEqual(a.map((r) => !!r.word.bold), [true, true, false, false, false, false]);
 });
 
+test('a picture under a word that is now typed is dropped, so the ink is not printed twice', () => {
+  // page 5 of the real sample: a word read both as a symbol patch and as text left a blank gap in the line
+  const w = { id: 0, line: 0, at: 0, text: 'Quality', box: { x: 10, y: 10, w: 60, h: 20 }, baseY: 30, size: 18, bold: true, color: [28, 30, 34] as [number, number, number] };
+  const twin = { x: 12, y: 10, w: 56, h: 20, kind: 'symbol' as const };
+  const out = applyEdits({ words: [w], patches: [twin], rules: [], figures: [], edge: [], boxes: [] } as never, new Map(), 0, () => true);
+  assert.deepEqual(out.words.map((o) => o.text), ['Quality']);
+  assert.equal(out.patches.length, 0, 'the typed word replaces the picture of its own ink');
+  const apart = { x: 200, y: 10, w: 40, h: 20, kind: 'symbol' as const };
+  assert.equal(applyEdits({ words: [w], patches: [apart], rules: [], figures: [], edge: [], boxes: [] } as never, new Map(), 0, () => true).patches.length, 1, 'a picture elsewhere on the line stays');
+});
+
 test('an unsure word kept as a picture moves with its line, like typed text', () => {
   const layout = { lines: [{ src: 0, x0: 10, x1: 30, baseline: 32, size: 18, cls: 0, bold: false, heading: false, marker: false, justified: false, segments: [] }], tabs: [], blocks: [], sizes: [18] };
   const plan = { words: [{ id: 0, line: 0, at: 0, text: 'Landiord', box: { x: 10, y: 4, w: 20, h: 16 }, baseY: 20, size: 18, bold: false, color: [28, 30, 34] as [number, number, number], unsure: true }], patches: [], rules: [], figures: [], edge: [], boxes: [], layout };

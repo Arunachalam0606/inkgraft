@@ -713,11 +713,16 @@ export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figure
     else if (text && hasGlyphs(text)) words.push({ ...w, text, checked: !w.unsure || !!edit?.confirmed });
     else kept(w.box, w);
   }
+  // a picture under a word that is now typed would print the same ink twice and leave a blank gap: the typed word replaces it
+  const typed = words.map((w) => w.box), underTyped = (b: Box) => typed.some((t) => {
+    const w = Math.min(b.x + b.w, t.x + t.w) - Math.max(b.x, t.x), h = Math.min(b.y + b.h, t.y + t.h) - Math.max(b.y, t.y);
+    return w > 0 && h > 0 && w * h >= 0.5 * b.w * b.h;
+  });
   plan.patches.forEach((p, i) => {
     const edit = get(`${page}-p${i}`), text = (edit?.text ?? p.read?.text ?? '').trim();
     if (edit?.choice === 'dust') dust.push({ box: p });
     else if (edit?.choice === 'text' && p.read && text && hasGlyphs(text)) extra.push({ ...p.read, text, baseY: p.read.baseY + (p.dy ?? 0) });
-    else patches.push(p);
+    else if (!underTyped(p)) patches.push(p);
   });
   (plan.figures ?? []).forEach((f, i) => { if (get(`${page}-f${i}`)?.choice === 'dust') dust.push({ box: f }); else figures.push(f); });
   const many = (plan.rules ?? []).filter((r) => r.from).length > MAX_RULES;
