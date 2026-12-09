@@ -43,21 +43,30 @@ export function smoothBold(rated: RatedWord[], lines: OcrLinePx[]) {
   const raw = new Set(rated.filter((r) => r.word.bold).map((r) => r.word));
   for (const line of lines) {
     const ws = line.words;
-    for (let i = 0; i < ws.length; i++) if (raw.has(ws[i]) && ws.length > 1 && !raw.has(ws[i - 1]) && !raw.has(ws[i + 1])) ws[i].bold = false;
     // a word must also stand clear of its own line's usual stroke, or it is a weak call; a word much taller than the
     // line is a row-spanning box that swallowed the next row's ink, so its weight means nothing
     const mine = rated.filter((r) => ws.includes(r.word)), plain = mine.filter((r) => !raw.has(r.word)).map((r) => r.over), usualH = median(ws.map((w) => w.box.h));
     const drop = (r: RatedWord) => { raw.delete(r.word); r.word.bold = false; };
-    if (plain.length > 1) for (const r of mine) if (r.over < median(plain) * 1.3 || r.word.box.h > 1.4 * usualH) drop(r);
-    // on a long line a short run of bold words is more often noise than emphasis: it needs clearer proof
+    const proven = (r: RatedWord) => r.over >= median(plain) * (1 + 0.8 * (r.step - 1));
+    // a bold word with no bold neighbour needs clearer proof than one in a bold run, or it is a weak call (but a single
+    // bolded word of a sentence is real emphasis too, so the proof is its own weight, not the absence of neighbours)
+    for (let i = 0; i < ws.length; i++) {
+      if (!raw.has(ws[i]) || ws.length < 2 || raw.has(ws[i - 1]) || raw.has(ws[i + 1])) continue;
+      const r = mine.find((m) => m.word === ws[i]);
+      if (r && !proven(r)) drop(r);
+    }
+    // on a long line a short run of bold words is more often noise than emphasis: it needs clearer proof too
     if (plain.length > 1 && ws.length >= 6) {
       for (let i = 0; i < ws.length; i++) {
         if (!raw.has(ws[i]) || raw.has(ws[i - 1])) continue;
         let j = i;
         while (raw.has(ws[j + 1])) j++;
-        if (j - i < 2) for (const r of mine.filter((m) => ws.indexOf(m.word) >= i && ws.indexOf(m.word) <= j)) if (r.over < median(plain) * 1.4) drop(r);
+        if (j - i < 2) for (const r of mine.filter((m) => ws.indexOf(m.word) >= i && ws.indexOf(m.word) <= j)) if (!proven(r)) drop(r);
       }
     }
+    // the bar follows the face's own bold/regular ink ratio: 1.3x is right for Arial's extra weight, but Times' bold is
+    // only about a quarter heavier, so a fixed bar would drop every bold word on a Times page
+    if (plain.length > 1) for (const r of mine) if (raw.has(r.word) && (r.over < median(plain) * (1 + 0.6 * (r.step - 1)) || r.word.box.h > 1.4 * usualH)) drop(r);
     if (ws.filter((w) => raw.has(w)).length >= 0.6 * ws.length) for (const w of ws) w.bold = true;
   }
 }
