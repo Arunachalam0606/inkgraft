@@ -107,6 +107,29 @@ export function layoutPage(input: OcrLinePx[], { pageW, para }: LayoutOptions): 
   return { lines, tabs, blocks, sizes };
 }
 
+/** A gap this wide (em) at a stop another line also uses is a column; a smaller break is just typing, not a column. */
+export const COLUMN_GAP = 2;
+/**
+ * The columns of one line: its segments run together wherever the break is a list marker, a label and its value or a
+ * wide gap the scan left (those read as one space), and stay apart at a real column stop.
+ */
+export function lineColumns(line: LayoutLine, stopUse: Map<number, number>): Segment[][] {
+  const em = line.size / ROW_TO_SIZE, out: Segment[][] = [];
+  for (const s of line.segments) {
+    const col = out[out.length - 1], prev = col?.[col.length - 1], gap = prev ? s.x0 - prev.x1 : 0;
+    // a very wide gap is a layout break (a footer's two ends) whatever stop it snapped to
+    const column = gap >= 4 * em || (gap >= COLUMN_GAP * em && (stopUse.get(s.x0) ?? 0) >= 2);
+    if (col && !column) col.push(s); else out.push([s]);
+  }
+  return out;
+}
+/** How many lines start a segment at each tab stop: a stop only one line uses is not a column. */
+export function stopsUsed(layout: ScanLayout): Map<number, number> {
+  const use = new Map<number, number>();
+  for (const l of layout.lines) for (const s of l.segments) use.set(s.x0, (use.get(s.x0) ?? 0) + 1);
+  return use;
+}
+
 /** Split typed words into groups wherever a kept picture (`walls`, page pixels) sits between two of them. */
 export function groupWords<T extends { box: Box }>(ws: T[], walls: Box[]): T[][] {
   const groups: T[][] = [];

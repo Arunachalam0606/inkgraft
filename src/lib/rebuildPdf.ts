@@ -7,10 +7,10 @@ import { detectPage, detectSheet } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
-import { applyEdits, pageInk, pageItems, toInk, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type EditMap, type Fill, type Gray, type PageItem, type OcrLinePx, type PagePlan, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
+import { applyEdits, pageInk, pageItems, toInk, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type EditMap, type Fill, type Gray, type PageItem, type OcrLinePx, type PagePlan, type Patch, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
 import { estimateSkew } from './skew';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
-import { groupWords } from './scanLayout';
+import { lineColumns, stopsUsed } from './scanLayout';
 import { warp, type Pt } from './warp.ts';
 import { woffToSfnt } from './woff.ts';
 
@@ -262,7 +262,7 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     }
     for (const f of src.fills) page.drawRectangle({ x: f.x * k, y: src.h - (f.y + f.h) * k, width: f.w * k, height: f.h * k, color: color(f.color) });
 
-    const ink = pageInk(words), crop = async (from: HTMLCanvasElement, b: Box, filter = 'none', dy = 0, recolour = false) => {
+    const ink = pageInk(words), crop = async (from: HTMLCanvasElement, b: Box, filter = 'none', dy = 0, recolour = false, dx = 0) => {
       const c = document.createElement('canvas');
       c.width = b.w; c.height = b.h;
       const cx = c.getContext('2d')!;
@@ -272,7 +272,7 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       }
       const jpg = await doc.embedJpg(new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.9)).arrayBuffer()));
       c.width = c.height = 0;
-      page.drawImage(jpg, { x: b.x * k, y: src.h - (b.y + b.h + dy) * k, width: b.w * k, height: b.h * k });
+      page.drawImage(jpg, { x: (b.x + dx) * k, y: src.h - (b.y + b.h + dy) * k, width: b.w * k, height: b.h * k });
     };
     // words that will be typed, and dust, are blanked out of every picture, or they would show twice or come back
     const blank = document.createElement('canvas'), blanked = figures.length > 0 || dust.length > 0;
@@ -288,9 +288,57 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
         x.fillStyle = under ? `rgb(${under.color})` : '#fff';
         x.fillRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
       }
-      for (const f of figures) await crop(blank, f);
     }
-    for (const p of plan.patches) await crop(blanked ? blank : canvas, p, 'none', p.dy, true); // the page is already whitened against its own paper tone
+    // typeset first: each typed word, kept word and piece of a line's own ink takes its place in the flow
+    const { layout } = plan, blockOf = new Map(layout.blocks.flatMap((b) => b.lines.map((i) => [i, b] as const))), used = stopsUsed(layout);
+    const inline = new Map(plan.patches.flatMap((p, i) => (p.at !== undefined && p.line !== undefined ? [[i, p] as const] : [])));
+    const draws: { text: string; x: number; y: number; size: number; color: Rgb; bold: boolean }[] = [], moved = new Map<string, number>();
+    layout.lines.forEach((line, li) => {
+      const pt = (line.size / ROW_TO_SIZE) * k, y = src.h - line.baseline * k, block = blockOf.get(li)!, drop = (b: Box) => (b as Patch).dy ?? 0;
+      // a picture that sits in the band of a typed line: its own text if it lies inside the line, else a fixed box
+      const onLine = (b: Box) => b.y + drop(b) < line.baseline - 0.2 * line.size && b.y + drop(b) + b.h > line.baseline - 0.8 * line.size;
+      // segments that are only a marker or a label break read as one line of typing; the real column stops stay
+      const cols = lineColumns(line, used), space = width(split(' ', src.family, false), pt), alone = cols.length === 1;
+      // every picture on this line is a fixed box: typed text never runs onto it
+      const walls = [...plan.patches.filter((p, i) => !inline.has(i) && onLine(p)), ...figures.filter((f) => onLine(f))];
+      let end = 0; // where the last column on this line ended
+      for (const col of cols) {
+        const x0 = col[0].x0, x1 = col[col.length - 1].x1, first = col[0].first, last = col[col.length - 1].last;
+        // typed words and kept words in reading order: one flow with a normal space between neighbours
+        const slots: { at: number; word?: PlacedWord; patch?: number }[] = [
+          ...words.filter((w) => w.line === line.src && w.at >= first && w.at <= last).map((w) => ({ at: w.at, word: w })),
+          ...[...inline].filter(([, p]) => p.line === line.src && p.at! >= first && p.at! <= last).map(([i, p]) => ({ at: p.at!, patch: i })),
+        ].sort((a, b) => a.at - b.at);
+        if (!slots.length) continue;
+        // a kept word is as wide as its own crop, so the text beside it keeps one space away
+        const wide = slots.map((s) => (s.word ? width(split(s.word.text, src.family, s.word.bold), pt) : plan.patches[s.patch!].w * k));
+        const total = wide.reduce((n, v) => n + v, 0), span = total + space * (slots.length - 1), intact = slots.length === last - first + 1;
+        const justify = line.justified && alone && intact && slots.length > 1;
+        let x = x0 * k, gap = space;
+        if (justify) { const e = (block.right * k - x - total) / (slots.length - 1); if (e >= 0 && e <= 4 * space) gap = e; }
+        else if (alone && intact && block.align === 'center') x = ((x0 + x1) / 2) * k - span / 2;
+        else if (alone && intact && block.align === 'right') x = x1 * k - span;
+        let fit = 1;
+        if (!justify) {
+          // never start under a kept picture, or on the column before it
+          const from = Math.max(0, end, ...walls.filter((b) => b.x + b.w <= x0 + 2).map((b) => (b.x + b.w) * k));
+          // our font can run wider than the scan's: squeeze the line (to 75%) into the room before the next kept picture
+          const room = Math.min(Infinity, ...walls.filter((b) => b.x >= x1 - 2).map((b) => b.x * k)) - x;
+          if (span > room) fit = Math.max(0.75, room / span);
+          x = Math.max(from, Math.min(x, x + room - span * fit));
+        }
+        slots.forEach((s, i) => {
+          if (s.word) draws.push({ text: s.word.text, x: RTL.test(s.word.text) ? s.word.box.x * k : x, y, size: pt * fit, color: s.word.color, bold: s.word.bold });
+          else moved.set(`p${s.patch}`, x / k);
+          x += (wide[i] + gap) * fit;
+        });
+        end = x;
+      }
+    });
+    // kept words follow the line they belong to; pictures stay where they were
+    const shift = (id: string, x: number) => (moved.has(id) ? moved.get(id)! - x : 0);
+    for (const f of figures) await crop(blank, f);
+    for (const [i, p] of plan.patches.entries()) await crop(blanked ? blank : canvas, p, 'none', p.dy, true, shift(`p${i}`, p.x)); // the page is already whitened against its own paper tone
     blank.width = blank.height = 0;
     canvas.width = canvas.height = 0;
     // words kept as pictures stay searchable and reach Word/CSV exports as invisible text
@@ -304,52 +352,7 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
     for (const b of plan.boxes) page.drawRectangle({ x: b.x * k, y: src.h - (b.y + b.h) * k, width: b.w * k, height: b.h * k, borderWidth: b.t * k, borderColor: color(b.color!) });
     // kept marks the person chose to type sit where they were
     for (const e of extra) type(page, split(e.text, src.family, e.bold), e.box.x * k, src.h - e.baseY * k, e.size * k, e.color, { bold: e.bold });
-    // typeset from the layout: one run per segment at its tab stop, on the block's regular baseline, in its size class
-    const { layout } = plan, blockOf = new Map(layout.blocks.flatMap((b) => b.lines.map((i) => [i, b] as const)));
-    layout.lines.forEach((line, li) => {
-      const pt = (line.size / ROW_TO_SIZE) * k, y = src.h - line.baseline * k, block = blockOf.get(li)!;
-      const space = width(split(' ', src.family, false), pt), alone = line.segments.length === 1;
-      // kept pictures on this line are fixed boxes: typed text never moves onto them, and the words around them stay put
-      const walls = patches.filter((p) => p.y + (p.dy ?? 0) < line.baseline - 0.2 * line.size && p.y + (p.dy ?? 0) + p.h > line.baseline - 0.8 * line.size);
-      let end = 0; // where the last typed group on this line ended
-      for (const seg of line.segments) {
-        const ws = words.filter((w) => w.line === line.src && w.at >= seg.first && w.at <= seg.last);
-        if (!ws.length) continue;
-        const lead = src.plan.words.find((w) => w.line === line.src && w.at === seg.first)!, shift = seg.x0 - lead.box.x;
-        // a picture between two typed words (kept, or an unsure word not typed) ends the group: each group starts where its first word was
-        const groups = groupWords(ws, walls);
-        const intact = groups.length === 1 && ws.length === seg.last - seg.first + 1;
-        for (const g of groups) {
-          // justified lines are typed word by word: PDF word spacing (Tw) does nothing to the embedded two-byte fonts
-          const justify = line.justified && alone && intact && g.length > 1, runs: PlacedWord[][] = [];
-          for (const w of g) {
-            const r = runs[runs.length - 1], p = r?.[r.length - 1];
-            if (!justify && p && p.bold === w.bold && !RTL.test(p.text + w.text) && p.color.every((v, c) => Math.abs(v - w.color[c]) < 60)) r.push(w); else runs.push([w]);
-          }
-          const texts = runs.map((r) => r.map((w) => w.text).join(' ')), wide = texts.map((t, i) => width(split(t, src.family, runs[i][0].bold), pt));
-          const total = wide.reduce((n, v) => n + v, 0);
-          let x = (g[0].box.x + shift) * k, gap = space;
-          if (justify) { const e = (block.right * k - x - total) / (runs.length - 1); if (e >= 0 && e <= 4 * space) gap = e; }
-          else if (alone && intact && block.align === 'center') x = ((seg.x0 + seg.x1) / 2) * k - (total + space * (runs.length - 1)) / 2;
-          else if (alone && intact && block.align === 'right') x = seg.x1 * k - (total + space * (runs.length - 1));
-          // typed text never starts under a kept picture or on the group before it, whatever tab stop the layout snapped its line to
-          const last = g[g.length - 1].box, from = Math.max(0, end, ...walls.filter((b) => b.x + b.w <= g[0].box.x + 2).map((b) => (b.x + b.w) * k));
-          let fit = 1;
-          if (!justify) {
-            x = Math.max(x, from);
-            // our font can run wider than the scan's: the group is squeezed (to 75%) into the room before the next kept picture, then backed off
-            const room = Math.min(Infinity, ...walls.filter((b) => b.x >= last.x + last.w - 2).map((b) => b.x * k)) - x, span = total + gap * (runs.length - 1);
-            if (span > room) fit = Math.max(0.75, room / span);
-            x = Math.max(from, Math.min(x, x + room - span * fit));
-          }
-          runs.forEach((r, i) => {
-            type(page, split(texts[i], src.family, r[0].bold), RTL.test(texts[i]) ? r[0].box.x * k : x, y, pt * fit, r[0].color, { bold: r[0].bold });
-            x += (wide[i] + gap) * fit;
-          });
-          end = x;
-        }
-      }
-    });
+    for (const d of draws) type(page, split(d.text, src.family, d.bold), d.x, d.y, d.size, d.color, { bold: d.bold });
   }
   const sum = (f: (p: CleanPlan) => number) => plans.reduce((n, p) => n + f(p), 0);
   return { bytes: await doc.save(), plans, stats: { words: sum((p) => p.words.reduce((n, w) => n + w.text.split(' ').length, 0)), kept: sum((p) => (p.drawing ? 0 : p.patches.length)), figures: sum((p) => (p.drawing ? 0 : p.figures.length)) } };

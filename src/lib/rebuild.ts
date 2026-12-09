@@ -16,7 +16,7 @@ export interface Rule { x0: number; y0: number; x1: number; y1: number; t: numbe
 export interface PlacedWord { id: number; line: number; at: number; text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb; unsure?: boolean; alts?: string[]; speck?: boolean }
 /** Original pixels kept on the page; `dy` moves the crop with the typed line it sits on (the layout may shift that line). */
 /** `read`: what the reader made of a kept mark, so a person can choose to type it after all. */
-export type Patch = Box & { line?: number; dy?: number; base?: number; kind?: 'symbol' | 'dot' | 'junk'; read?: { text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb } };
+export type Patch = Box & { line?: number; at?: number; dy?: number; base?: number; kind?: 'symbol' | 'dot' | 'junk'; read?: { text: string; box: Box; baseY: number; size: number; bold: boolean; color: Rgb } };
 export interface PagePlan { words: PlacedWord[]; patches: Patch[]; rules: Rule[]; figures: Box[]; drawing?: boolean; boxes: (Box & { t: number; color?: Rgb })[]; layout: ScanLayout; edge?: Box[] }
 
 export const MIN_CONF = 85;
@@ -703,7 +703,7 @@ export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figure
   };
   const kept = (b: Box, w?: PlacedWord) => {
     const dy = shift(w);
-    patches.push({ x: Math.max(0, b.x - 2), y: Math.max(0, b.y - 2), w: b.w + 4, h: b.h + 4, ...(w?.baseY !== undefined && { base: w.baseY }), ...(dy !== undefined && { dy }) });
+    patches.push({ x: Math.max(0, b.x - 2), y: Math.max(0, b.y - 2), w: b.w + 4, h: b.h + 4, ...(w?.baseY !== undefined && { base: w.baseY }), ...(w?.line !== undefined && { line: w.line }), ...(w?.at !== undefined && { at: w.at }), ...(dy !== undefined && { dy }) });
   };
   const joined = joinSlivers(plan.words);
   for (const w of plan.words) {
