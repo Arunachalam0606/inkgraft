@@ -372,6 +372,41 @@ export function snapGrid(rules: Rule[], w: number, h: number): Rule[] {
   ];
 }
 
+/**
+ * A printed dashed rule is ink standing clearly off the paper round it; the soft shading of a fold, a crease or the
+ * ragged edge of a scan binarizes into dash-like specks too, but sits at almost the paper's own tone. The comparison is
+ * relative, so a pale printed line on tinted paper still counts as ink.
+ */
+export function printedDashes(faint: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, rules: Rule[], contrast = 50): Rule[] {
+  return rules.filter((r) => {
+    if (!r.dash) return true;
+    const pad = Math.max(2, Math.round(r.t / 2)), ink: number[] = [], paper: number[] = [];
+    const x0 = Math.max(0, Math.round(Math.min(r.x0, r.x1)) - 2 * pad), x1 = Math.min(w - 1, Math.round(Math.max(r.x0, r.x1)) + 2 * pad);
+    const y0 = Math.max(0, Math.round(Math.min(r.y0, r.y1)) - 2 * pad), y1 = Math.min(h - 1, Math.round(Math.max(r.y0, r.y1)) + 2 * pad);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * w + x;
+      (faint[i] ? ink : paper).push(lumaAt(rgba, i * 4));
+    }
+    if (!ink.length || !paper.length) return true; // nothing to compare: leave it alone
+    ink.sort((a, b) => a - b); paper.sort((a, b) => a - b);
+    return paper[paper.length >> 1] - ink[ink.length >> 1] >= contrast;
+  });
+}
+
+/**
+ * A line found inside the strip of junk along the sheet's edge is that edge's own texture (a fold, a shadow, the ragged
+ * cut), not printed content: drop it there, the same way the marks themselves are only offered as junk.
+ */
+export function rulesOnEdge(rules: Rule[], edge: Box[], w = 0, h = 0): Rule[] {
+  const inside = (b: Box) => edge.some((e) => {
+    const w = Math.min(b.x + b.w, e.x + e.w) - Math.max(b.x, e.x), h = Math.min(b.y + b.h, e.y + e.h) - Math.max(b.y, e.y);
+    return w > 0 && h > 0 && w * h >= 0.5 * b.w * b.h;
+  });
+  // a line that runs into the sheet's own crop border is that border's texture: printed content keeps a margin
+  const runsOff = (b: Box) => (w > 0 && (b.x <= 2 || b.x + b.w >= w - 2)) || (h > 0 && (b.y <= 2 || b.y + b.h >= h - 2));
+  return rules.filter((r) => { const b = r.from ?? ruleBox(r); return !inside(b) && !runsOff(b); });
+}
+
 const ruleBox = (r: Rule): Box => ({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 });
 
 function scanRules(mask: Uint8Array, w: number, h: number, text: Box[], dashed: boolean): Rule[] {
@@ -571,8 +606,8 @@ export type EditMap = Map<string, { text: string; confirmed: boolean; choice?: C
 export interface PageItem { id: string; page: number; kind: ItemKind; box: Box; text: string; alts: string[]; options: Choice[]; fallback: Choice; suggest?: 'dust' | 'rule' }
 const isDot = (b: Box) => Math.max(b.w, b.h) <= 40;
 
-/** More small marks than this on one page are offered as one group, so a noisy scan cannot flood the list. */
-const MAX_SMALL = 4;
+/** More small marks (or marks off the sheet) than this on one page are offered as one group, so a noisy scan cannot flood the list. */
+const MAX_SMALL = 3;
 const MAX_ITEMS = 300;
 type Small = { id: string; box: Box };
 /** Specks, dots and junk lines: the marks a person usually removes. */
@@ -605,7 +640,7 @@ export function joinSlivers(words: PlacedWord[]): Map<number, PlacedWord> {
   }
   return joined;
 }
-const MAX_RULES = 4; // more rebuilt dashed lines than this on a page are one item
+const MAX_RULES = 1; // more rebuilt dashed lines than this on a page are one item, so a crease cannot fill the list
 const ruleGroupId = (page: number) => `${page}-rg`;
 const groupId = (page: number) => `${page}-g`;
 const edgeId = (page: number) => `${page}-e`;
@@ -626,11 +661,15 @@ export function pageItems(plan: PagePlan, page: number): PageItem[] {
   const ruled = plan.rules.flatMap((r, i) => (r.from ? [{ id: `${page}-r${i}`, box: r.from }] : []));
   if (ruled.length > MAX_RULES) items.push({ id: ruleGroupId(page), page, kind: 'rule', box: union(ruled.map((r) => r.box)), text: `${ruled.length} dashed lines`, alts: [], options: ['rule', 'picture'], fallback: 'picture', suggest: 'rule' });
   else for (const r of ruled) items.push({ id: r.id, page, kind: 'rule', box: r.box, text: '', alts: [], options: ['rule', 'picture'], fallback: 'picture', suggest: 'rule' });
-  if (plan.edge?.length) items.unshift({ id: edgeId(page), page, kind: 'edge', box: union(plan.edge), text: `${plan.edge.length} edge marks`, alts: [], options: ['picture', 'dust'], fallback: 'picture', suggest: 'dust' });
+  const edge = plan.edge?.length ? { box: union(plan.edge), n: plan.edge.length } : undefined;
   const small = smallMarks(plan, page);
-  if (small.length <= MAX_SMALL) return items;
+  // small marks and marks off the sheet are one decision (dust), so one group holds both
+  if (small.length + (edge?.n ?? 0) <= MAX_SMALL) {
+    if (edge) items.unshift({ id: edgeId(page), page, kind: 'edge', box: edge.box, text: `${edge.n} edge marks`, alts: [], options: ['picture', 'dust'], fallback: 'picture', suggest: 'dust' });
+    return items;
+  }
   const ids = new Set(small.map((m) => m.id));
-  return [{ id: groupId(page), page, kind: 'group', box: union(small.map((m) => m.box)), text: `${small.length} small marks`, alts: [], options: ['picture', 'dust'], fallback: 'picture', suggest: 'dust' }, ...items.filter((it) => !ids.has(it.id))];
+  return [{ id: groupId(page), page, kind: 'group', box: union([...small.map((m) => m.box), ...(plan.edge ?? [])]), text: `${small.length + (edge?.n ?? 0)} small marks`, alts: [], options: ['picture', 'dust'], fallback: 'picture', suggest: 'dust' }, ...items.filter((it) => !ids.has(it.id))];
 }
 /** The choice that 'Confirm all' applies: one the person set themselves (explicit) always wins, else the item's suggestion (remove dust, straight line), else what stays by default. Unsure words, symbols, pictures and drawings carry no suggestion, so they stay pictures. */
 export const confirmChoice = (it: Pick<PageItem, 'id' | 'fallback' | 'kind' | 'suggest'>, edits: EditMap): Choice => {
@@ -652,18 +691,27 @@ export function confirmSummary(items: Pick<PageItem, 'id' | 'fallback' | 'kind' 
 export const itemChoice = (it: Pick<PageItem, 'id' | 'fallback'>, edits: EditMap) => edits.get(it.id)?.choice ?? it.fallback;
 
 /** The plan after the person's choices. Nothing is removed unless they chose dust: a suggestion alone keeps the original pixels. `extra` are kept marks they chose to type. */
-export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figures?: Box[]; rules?: Rule[]; edge?: Box[] }, edits: EditMap, page: number, hasGlyphs: (t: string) => boolean) {
+export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figures?: Box[]; rules?: Rule[]; edge?: Box[]; layout?: PagePlan['layout'] }, edits: EditMap, page: number, hasGlyphs: (t: string) => boolean) {
   const words: (PlacedWord & { checked: boolean })[] = [], patches: Patch[] = [], dust: { box: Box }[] = [], extra: NonNullable<Patch['read']>[] = [], figures: Box[] = [], rules: Rule[] = [];
-  const members = new Set(smallMarks(plan as { words: PlacedWord[]; patches: Patch[]; figures?: Box[] }, page).map((m) => m.id)), grouped = members.size > MAX_SMALL;
+  const smallIds = smallMarks(plan as { words: PlacedWord[]; patches: Patch[]; figures?: Box[] }, page).map((m) => m.id);
+  const members = new Set([...smallIds, ...(plan.edge?.length ? [edgeId(page)] : [])]), grouped = smallIds.length + (plan.edge?.length ? 1 : 0) > MAX_SMALL;
   const get = (id: string) => edits.get(grouped && members.has(id) ? groupId(page) : id);
-  const kept = (b: Box) => patches.push({ x: Math.max(0, b.x - 2), y: Math.max(0, b.y - 2), w: b.w + 4, h: b.h + 4 });
+  /** How far the layout moved this word's line: typed text and planned patches already follow it, and so must a kept word. */
+  const shift = (w?: PlacedWord) => {
+    const at = w?.line === undefined ? undefined : plan.layout?.lines.find((l) => l.src === w.line);
+    return at && w?.baseY !== undefined ? at.baseline - w.baseY : undefined;
+  };
+  const kept = (b: Box, w?: PlacedWord) => {
+    const dy = shift(w);
+    patches.push({ x: Math.max(0, b.x - 2), y: Math.max(0, b.y - 2), w: b.w + 4, h: b.h + 4, ...(w?.baseY !== undefined && { base: w.baseY }), ...(dy !== undefined && { dy }) });
+  };
   const joined = joinSlivers(plan.words);
   for (const w of plan.words) {
     const key = joined.get(w.id) ?? w, edit = w.unsure ? get(`${page}-${key.id}`) : undefined, text = edit && key === w ? edit.text.trim() : w.text, choice = edit?.confirmed ? (edit.choice ?? 'text') : edit?.choice === 'dust' ? 'dust' : 'picture'; // nothing unsure is typed until a person confirms it
     if (w.unsure && choice === 'dust') dust.push(w);
-    else if (w.unsure && choice === 'picture') kept(w.box);
+    else if (w.unsure && choice === 'picture') kept(w.box, w);
     else if (text && hasGlyphs(text)) words.push({ ...w, text, checked: !w.unsure || !!edit?.confirmed });
-    else kept(w.box);
+    else kept(w.box, w);
   }
   plan.patches.forEach((p, i) => {
     const edit = get(`${page}-p${i}`), text = (edit?.text ?? p.read?.text ?? '').trim();
@@ -678,7 +726,7 @@ export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figure
     else rules.push(r);
   });
   // marks off the sheet or along its edge stay as pictures unless a person removes them
-  for (const b of plan.edge ?? []) { if (edits.get(edgeId(page))?.choice === 'dust') dust.push({ box: b }); else kept(b); }
+  for (const b of plan.edge ?? []) { if (get(edgeId(page))?.choice === 'dust') dust.push({ box: b }); else kept(b); }
   return { words, patches, dust, extra, figures, rules };
 }
 
@@ -779,13 +827,16 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     else for (const p of plan.patches.slice(firstPatch)) delete p.line; // no typed line to move with
   }
   plan.layout = layoutPage(typedLines, { pageW: w, para: typedLines.map((l) => l.para!) });
-  // a patch moves with its line: the layout may have pushed the line apart from its neighbours or onto its block's pitch
+  // a patch moves with its line: the layout may have pushed the line apart from its neighbours or onto its block's pitch.
+  // It must sit in the line's own span: a patch far left of it (a leader beside a signature) belongs to that signature, not to a line of words further right
+  const onSpan = (b: Box, l: { x0: number; x1: number; size: number }) => b.x < l.x1 + 2 * l.size && b.x + b.w > l.x0 - 2 * l.size;
   for (const p of plan.patches) {
     const at = p.line === undefined ? undefined : plan.layout.lines.find((l) => l.src === p.line);
-    if (at) p.dy = at.baseline - (p.base ?? bases[p.line!]); // from the line's own height at the patch: a tilted line is straightened under it
+    if (at && onSpan(p, at)) p.dy = at.baseline - (p.base ?? bases[p.line!]); // from the line's own height at the patch: a tilted line is straightened under it
   }
   const found = findRules(ruleMask, w, h, text), dashed = findDashRows(ruleMask, w, h, text, found);
-  plan.rules = snapGrid([...found, ...dashed.rules, ...typedRules].filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 })), w, h).map((r) => {
+  const onSheetRules = [...found, ...dashed.rules, ...typedRules].filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }));
+  plan.rules = snapGrid(printedDashes(faint, rgba, w, h, onSheetRules), w, h).map((r) => {
     const c = inkColor(rgba, mask, w, grow({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, r.t / 2, w, h));
     // a dashed rule is sampled from faint, blended pieces: draw it in the text ink, not lavender
     return { ...r, color: r.dash && lumaAt(c, 0) > 110 && Math.max(...c) - Math.min(...c) < 40 ? ([28, 30, 34] as Rgb) : c };
@@ -799,6 +850,7 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   edge.push(...figures.filter((b) => !inner(b)), ...plan.patches.filter((b) => !onSheet(b)));
   plan.patches = plan.patches.filter(onSheet);
   if (edge.length) plan.edge = edge;
+  plan.rules = rulesOnEdge(plan.rules, plan.edge ?? [], w, h); // the sheet's own edge texture is not a ruled line
   plan.drawing = looksLikeDrawing(plan, mask, sheet, w, h, read, isDrawingGrid(found.concat(dashed.rules), w, h));
   Object.assign(plan, joinBoxes(plan.rules));
   if (pageItems(plan, 0).length > MAX_ITEMS) plan.drawing = true; // a noisy scan is kept whole, not listed in thousands

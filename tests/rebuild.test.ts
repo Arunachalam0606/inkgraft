@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { applyEdits, changeMarks, confirmChoice, confirmSummary, pageInk, pageItems, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { applyEdits, changeMarks, confirmChoice, confirmSummary, pageInk, pageItems, printedDashes, rulesOnEdge, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -125,12 +125,23 @@ test('planPage keeps each word with its own colour and its place in the layout',
 
 test('planPage: a patch stays inside its line band and moves with its line when the layout pushes that line down', () => {
   const w = 500, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
-  const line = (y: number, tall: Box) => ({ words: [word('abc', 99, 10, y - 18, 60, 20), { ...word('zz', 20), box: tall }], baseline: { x0: 0, y0: y, x1: 500, y1: y }, rowHeight: 20 });
+  const line = (y: number, tall: Box) => ({ words: [word('abc', 99, 250, y - 18, 60, 20), { ...word('zz', 20), box: tall }], baseline: { x0: 0, y0: y, x1: 500, y1: y }, rowHeight: 20 });
   const p = planPage([line(28, { x: 300, y: 10, w: 60, h: 60 }), line(33, { x: 300, y: 15, w: 60, h: 20 })], m, rgba, w, h, () => true, unit);
   const [spanning, small] = p.patches;
   assert.ok(spanning.y + spanning.h <= 28 + 0.35 * 20 + 1e-9, 'a box spanning two rows is cut at the row band');
   assert.deepEqual([spanning.line, small.line], [0, 1]);
   assert.ok(small.dy! > 0, 'the second line was pushed down, its patch goes with it');
+});
+
+test('a picture far to the left of a line of words keeps its own baseline', () => {
+  // the dotted leader beside the signature at the foot of page 8 of the real sample: its line of words starts far right
+  const w = 500, h = 200, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
+  const leader = { ...word('zz', 20), box: { x: 20, y: 150, w: 60, h: 13 } };
+  const row = (y: number) => ({ words: [word('abc', 99, 380, y - 18, 60, 20), ...(y === 150 ? [leader] : [])], baseline: { x0: 0, y0: y, x1: 500, y1: y }, rowHeight: 20 });
+  const p = planPage([row(60), row(150)], m, rgba, w, h, () => true, unit);
+  const dots = p.patches.find((o) => o.y !== undefined && o.w === 64)!;
+  assert.equal(dots.line, 1, 'the leader is on the second line');
+  assert.equal(dots.dy, undefined, 'but a line of words at the far right does not drag it down');
 });
 
 test('planPage lists a line of unreadable edge junk as an item: kept by default, removed only once chosen', () => {
@@ -419,7 +430,10 @@ test('a dashed rule of slanted pieces becomes one straight dashed rule, and its 
 
 test('a dashed rule found by findRules carries the box of its dashes, so it is listed for approval', () => {
   const w = 600, h = 200, dashes: Box[] = Array.from({ length: 15 }, (_, i) => ({ x: 40 + i * 28, y: 100, w: 16, h: 3 }));
-  const p = planPage([row([word('Name', 96, 10, 10, 60, 20)])], mask(w, h, ...dashes), new Uint8ClampedArray(w * h * 4).fill(255), w, h, () => true, unit);
+  // the page's pixels: white paper with print ink along the dashes, as a scan really has
+  const rgba = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (const d of dashes) for (let y = d.y; y < d.y + d.h; y++) for (let x = d.x; x < d.x + d.w; x++) rgba.set([40, 40, 40, 255], (y * w + x) * 4);
+  const p = planPage([row([word('Name', 96, 10, 10, 60, 20)])], mask(w, h, ...dashes), rgba, w, h, () => true, unit);
   const it = pageItems(p, 0).find((i) => i.kind === 'rule')!;
   assert.ok(it && it.box.w >= 380 && it.box.y <= 100 && it.box.y + it.box.h >= 103);
   assert.equal(def(p).rules.length, 0, 'kept as the scan had it until chosen');
@@ -565,4 +579,65 @@ test('applyEdits with the confirmed choices removes specks, junk and a group, st
   assert.equal(g.length, 1);
   assert.equal(applyEdits(many as never, new Map([[g[0].id, { text: '', confirmed: true, choice: confirmChoice(g[0], new Map()) }]]), 0, () => true).dust.length, 6);
   assert.equal(applyEdits(many as never, new Map([[g[0].id, { text: '', confirmed: true, choice: confirmChoice(g[0], new Map([[g[0].id, { text: '', confirmed: false, choice: 'picture' as const, explicit: true }]])) }]]), 0, () => true).dust.length, 0);
+});
+
+test('printedDashes: a dashed rule of soft shading is not drawn back, printed ink is', () => {
+  const w = 300, h = 100, faint = new Uint8Array(w * h);
+  const page = (ink: number, sheet: number) => {
+    const rgba = new Uint8ClampedArray(w * h * 4).fill(sheet);
+    for (let x = 10; x < 290; x += 8) for (let y = 50; y < 54; y++) { const i = y * w + x; faint[i] = 1; rgba.set([ink, ink, ink, 255], i * 4); }
+    return rgba;
+  };
+  const dashed = { x0: 10, y0: 52, x1: 290, y1: 52, t: 3, dash: [4, 4] as [number, number] };
+  assert.deepEqual(printedDashes(faint, page(185, 195), w, h, [dashed]), [], 'a fold or a ragged edge sits at the paper tone');
+  assert.deepEqual(printedDashes(faint, page(60, 245), w, h, [dashed]), [dashed], 'printed dashes are ink');
+  assert.deepEqual(printedDashes(faint, page(150, 235), w, h, [dashed]), [dashed], 'a pale printed line on tinted paper still counts');
+  const solid = { x0: 10, y0: 52, x1: 290, y1: 52, t: 3 };
+  assert.deepEqual(printedDashes(faint, page(185, 195), w, h, [solid]), [solid], 'a solid line is never judged by shade');
+});
+
+test('rulesOnEdge: a line inside the strip of junk along the sheet edge is that edge, not a rule', () => {
+  // the crease at the foot of page 7 of the real sample: dashed rules inside the edge marks' own boxes
+  const edge = [{ x: 520, y: 1830, w: 300, h: 164 }];
+  const across = { ...rule(548, 1874, 809, 1874, [3, 8]), from: { x: 548, y: 1871, w: 261, h: 6 } };
+  assert.deepEqual(rulesOnEdge([across], edge), [], 'a fold line inside the edge marks goes');
+  const short = { ...rule(603, 1911, 684, 1911, [4, 1.5]), from: { x: 602, y: 1904, w: 83, h: 16 } };
+  assert.deepEqual(rulesOnEdge([short], edge), [], 'a short speck inside the edge marks goes too');
+  const leader = { ...rule(250, 1500, 500, 1500, [3, 6]), from: { x: 250, y: 1497, w: 250, h: 6 } };
+  assert.deepEqual(rulesOnEdge([leader], edge), [leader], 'a dotted leader above the signature stays');
+  const row = rule(100, 200, 500, 200);
+  assert.deepEqual(rulesOnEdge([row], []), [row], 'with no edge marks nothing is dropped');
+  // the crease at the foot of page 8 of the real sample runs from the margin off the bottom of the sheet
+  const foot = { ...rule(580, 1837, 590, 1994, [3.3, 11.9]), from: { x: 578, y: 1837, w: 17, h: 157 } };
+  assert.deepEqual(rulesOnEdge([foot], [], 1652, 1993), [], 'a dashed line that runs off the sheet is the sheet edge');
+  const inset = { ...rule(580, 1800, 590, 1960, [3.3, 11.9]), from: { x: 578, y: 1800, w: 17, h: 160 } };
+  assert.deepEqual(rulesOnEdge([inset], [], 1652, 1993), [inset], 'a dashed line that stops inside the sheet stays');
+});
+
+test('smoothBold: a face whose bold is only a quarter heavier keeps its bold words', () => {
+  const a = [rate('Total', 1.25), rate('amount', 1.25), rate('due', 1), rate('on', 1), rate('receipt', 1), rate('today', 1)]
+    .map((r, i) => (i < 2 ? { ...r, step: 1.25 } : r)); // Times' bold is about a quarter heavier, not half
+  smoothBold(a, [line(...a.map((r) => r.word))]);
+  assert.deepEqual(a.map((r) => !!r.word.bold), [true, true, false, false, false, false]);
+});
+
+test('an unsure word kept as a picture moves with its line, like typed text', () => {
+  const layout = { lines: [{ src: 0, x0: 10, x1: 30, baseline: 32, size: 18, cls: 0, bold: false, heading: false, marker: false, justified: false, segments: [] }], tabs: [], blocks: [], sizes: [18] };
+  const plan = { words: [{ id: 0, line: 0, at: 0, text: 'Landiord', box: { x: 10, y: 4, w: 20, h: 16 }, baseY: 20, size: 18, bold: false, color: [28, 30, 34] as [number, number, number], unsure: true }], patches: [], rules: [], figures: [], edge: [], boxes: [], layout };
+  const out = applyEdits(plan as never, new Map(), 0, () => true);
+  assert.equal(out.patches.length, 1);
+  assert.equal(out.patches[0].base, 20);
+  assert.equal(out.patches[0].dy, 12, 'the line was pushed down 12 px, so the picture goes with it');
+});
+
+test('four small marks and the marks off the sheet are one group, not five items', () => {
+  const dot = (i: number) => ({ x: 50 + i * 20, y: 40, w: 6, h: 6, kind: 'dot' as const, base: 46, line: 0 });
+  const plan = { words: [], patches: [dot(0), dot(1), dot(2), dot(3)], rules: [], figures: [], boxes: [], edge: [{ x: 0, y: 0, w: 10, h: 500 }] };
+  const items = pageItems(plan as never, 0);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].kind, 'group');
+  assert.equal(items[0].text, '5 small marks');
+  const gone = applyEdits(plan as never, new Map([[items[0].id, { text: '', confirmed: true, choice: 'dust' as const }]]), 0, () => true);
+  assert.equal(gone.dust.length, 5, 'the group removes the dots and the edge marks together');
+  assert.equal(gone.patches.length, 0);
 });
