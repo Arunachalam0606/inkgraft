@@ -194,7 +194,7 @@ export function Dropzone({ onFiles, accept = 'application/pdf,.pdf', multiple = 
         </button>
       )}
       {pdfOnly && (
-        <button type="button" onClick={() => void samplePdf().then((f) => take(multiple ? [f, f] : [f]))}
+        <button type="button" onClick={() => void Promise.all(multiple ? [samplePdf(), samplePdf('sample-letter-2.pdf')] : [samplePdf()]).then(take, () => setNote('Could not make the sample. Reload the page and try again.'))}
           className="mx-auto mt-2 inline-flex h-10 items-center rounded-full px-4 text-[14px] text-muted transition-colors hover:text-fg active:scale-[0.97] pointer-coarse:h-11">
           {multiple ? 'Try with two sample PDFs' : 'Try with a sample PDF'}
         </button>

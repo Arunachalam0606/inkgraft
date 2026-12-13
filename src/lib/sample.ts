@@ -1,5 +1,5 @@
 /** A small two-page PDF with real text, a table and a rule, made on this device: lets anyone try a tool without their own file. */
-export async function samplePdf(): Promise<File> {
+export async function samplePdf(name = 'sample-letter.pdf'): Promise<File> {
   const { PDFDocument, StandardFonts, rgb } = await import('@cantoo/pdf-lib');
   const doc = await PDFDocument.create();
   doc.setTitle('Sample letter');
@@ -47,5 +47,5 @@ export async function samplePdf(): Promise<File> {
   ]) line(p2, t);
 
   const bytes = await doc.save();
-  return new File([bytes], 'sample-letter.pdf', { type: 'application/pdf' });
+  return new File([bytes], name, { type: 'application/pdf' });
 }
