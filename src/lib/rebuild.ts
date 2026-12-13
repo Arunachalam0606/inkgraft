@@ -380,16 +380,18 @@ export function snapGrid(rules: Rule[], w: number, h: number): Rule[] {
 export function printedDashes(faint: Uint8Array, rgba: ArrayLike<number>, w: number, h: number, rules: Rule[], contrast = 50): Rule[] {
   return rules.filter((r) => {
     if (!r.dash) return true;
-    const pad = Math.max(2, Math.round(r.t / 2)), ink: number[] = [], paper: number[] = [];
+    // tone histograms, not pixel lists: a slanted line's box can be most of the page
+    const pad = Math.max(2, Math.round(r.t / 2)), ink = new Uint32Array(256), paper = new Uint32Array(256);
+    let ni = 0, np = 0;
     const x0 = Math.max(0, Math.round(Math.min(r.x0, r.x1)) - 2 * pad), x1 = Math.min(w - 1, Math.round(Math.max(r.x0, r.x1)) + 2 * pad);
     const y0 = Math.max(0, Math.round(Math.min(r.y0, r.y1)) - 2 * pad), y1 = Math.min(h - 1, Math.round(Math.max(r.y0, r.y1)) + 2 * pad);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const i = y * w + x;
-      (faint[i] ? ink : paper).push(lumaAt(rgba, i * 4));
+      const i = y * w + x, l = Math.min(255, Math.max(0, Math.round(lumaAt(rgba, i * 4))));
+      if (faint[i]) { ink[l]++; ni++; } else { paper[l]++; np++; }
     }
-    if (!ink.length || !paper.length) return true; // nothing to compare: leave it alone
-    ink.sort((a, b) => a - b); paper.sort((a, b) => a - b);
-    return paper[paper.length >> 1] - ink[ink.length >> 1] >= contrast;
+    if (!ni || !np) return true; // nothing to compare: leave it alone
+    const median = (hist: Uint32Array, n: number) => { let s = 0; for (let v = 0; v < 256; v++) if ((s += hist[v]) > n >> 1) return v; return 255; };
+    return median(paper, np) - median(ink, ni) >= contrast;
   });
 }
 
