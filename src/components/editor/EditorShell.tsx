@@ -49,9 +49,16 @@ export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, expo
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
   }, [full, compact]);
+  // phones: the tool title, file card and mode switch fill the first screen, so bring the editor up under the app bar
+  useEffect(() => {
+    if (!compact) return;
+    // wait for the first page to lay out: scrolling earlier is clamped by a page that is still short
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => frame.current?.scrollIntoView({ block: 'start' })); });
+    return () => cancelAnimationFrame(id);
+  }, [compact]);
   if (compact) {
     return (
-      <div style={{ '--peek': `${sheetHeader ? 132 : 72}px` } as React.CSSProperties} className={`grid grid-cols-[minmax(0,1fr)] gap-3 ${detent === 'closed' ? '' : detent === 'peek' ? 'pb-[calc(var(--peek)+var(--safe-b,0px)+32px)]' : 'pb-[56dvh]'}`}>
+      <div ref={frame} style={{ '--peek': `${sheetHeader ? 132 : 72}px` } as React.CSSProperties} className={`grid scroll-mt-[calc(64px+var(--safe-t,0px))] grid-cols-[minmax(0,1fr)] gap-3 ${detent === 'closed' ? '' : detent === 'peek' ? 'pb-[calc(var(--peek)+var(--safe-b,0px)+32px)]' : 'pb-[56dvh]'}`}>
         <div className="flex items-center gap-2">
           <span className="flex-1 font-mono text-[12px] text-muted">{status}</span>
           <Button size="sm" busy={exportBusy} disabled={exportDisabled} onClick={onExport} icon={<ArrowDown />}>{exportLabel}</Button>
