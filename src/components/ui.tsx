@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { formatBytes, renderPage } from '../lib/pdf';
 import { navigate } from '../lib/router';
+import { samplePdf } from '../lib/sample';
 import { noteInputs, noteRemoved, takePreload } from '../lib/historyRuntime';
 
 /** Strong ease-out for enter/exit (emil-design-eng). Matches --ease-out in index.css. */
@@ -190,6 +191,12 @@ export function Dropzone({ onFiles, accept = 'application/pdf,.pdf', multiple = 
         <button type="button" onClick={() => (images ? camera.current?.click() : navigate('/tools/scan-document'))}
           className="mt-3 hidden h-12 items-center justify-center gap-2 rounded-full text-[15px] font-medium shadow-[inset_0_0_0_1px_var(--line-2)] transition-transform active:scale-[0.97] pointer-coarse:inline-flex">
           <Camera className="size-4" />{images ? 'Scan with camera' : 'Scan paper with the camera'}
+        </button>
+      )}
+      {pdfOnly && (
+        <button type="button" onClick={() => void Promise.all(multiple ? [samplePdf(), samplePdf('sample-letter-2.pdf')] : [samplePdf()]).then(take, () => setNote('Could not make the sample. Reload the page and try again.'))}
+          className="mx-auto mt-2 inline-flex h-10 items-center rounded-full px-4 text-[14px] text-muted transition-colors hover:text-fg active:scale-[0.97] pointer-coarse:h-11">
+          {multiple ? 'Try with two sample PDFs' : 'Try with a sample PDF'}
         </button>
       )}
       <input ref={input} type="file" hidden accept={accept} multiple={multiple} onChange={(e) => { take([...(e.target.files ?? [])]); e.target.value = ''; }} />
