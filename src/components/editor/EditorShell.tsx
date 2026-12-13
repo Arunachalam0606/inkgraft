@@ -1,5 +1,5 @@
 import { ArrowDown, Maximize2, Minimize2, X } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../ui';
 import { Sheet, useCompact, type Detent } from '../Sheet';
 
@@ -39,9 +39,26 @@ export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, expo
     document.documentElement.toggleAttribute('data-editor-full', full && !compact);
     return () => document.documentElement.removeAttribute('data-editor-full');
   }, [full, compact]);
+  // fit the first screen: everything above the frame (app bar, breadcrumb, title) plus the page's bottom padding
+  const frame = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el || full || compact) return;
+    const fit = () => el.style.setProperty('--chrome', `${Math.round(el.getBoundingClientRect().top + window.scrollY) + 32}px`);
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [full, compact]);
+  // phones: the tool title, file card and mode switch fill the first screen, so bring the editor up under the app bar
+  useEffect(() => {
+    if (!compact) return;
+    // wait for the first page to lay out: scrolling earlier is clamped by a page that is still short
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => frame.current?.scrollIntoView({ block: 'start' })); });
+    return () => cancelAnimationFrame(id);
+  }, [compact]);
   if (compact) {
     return (
-      <div style={{ '--peek': `${sheetHeader ? 132 : 72}px` } as React.CSSProperties} className={`grid grid-cols-[minmax(0,1fr)] gap-3 ${detent === 'closed' ? '' : detent === 'peek' ? 'pb-[calc(var(--peek)+var(--safe-b,0px)+32px)]' : 'pb-[56dvh]'}`}>
+      <div ref={frame} style={{ '--peek': `${sheetHeader ? 132 : 72}px` } as React.CSSProperties} className={`grid scroll-mt-[calc(64px+var(--safe-t,0px))] grid-cols-[minmax(0,1fr)] gap-3 ${detent === 'closed' ? '' : detent === 'peek' ? 'pb-[calc(var(--peek)+var(--safe-b,0px)+32px)]' : 'pb-[56dvh]'}`}>
         <div className="flex items-center gap-2">
           <span className="flex-1 font-mono text-[12px] text-muted">{status}</span>
           <Button size="sm" busy={exportBusy} disabled={exportDisabled} onClick={onExport} icon={<ArrowDown />}>{exportLabel}</Button>
@@ -60,7 +77,7 @@ export function EditorShell({ tabs, activeTab, onTab, onCloseTab, onExport, expo
     );
   }
   return (
-    <div className={`flex flex-col overflow-hidden bg-surface ${full ? 'fixed inset-0 z-40 pt-[var(--safe-t)] pb-[var(--safe-b)]' : 'h-[calc(100dvh-var(--chrome,0px))] min-h-[520px] rounded-[20px]'}`}>
+    <div ref={frame} className={`flex flex-col overflow-hidden bg-surface ${full ? 'fixed inset-0 z-40 pt-[var(--safe-t)] pb-[var(--safe-b)]' : 'h-[calc(100dvh-var(--chrome,0px))] min-h-[520px] rounded-[20px]'}`}>
       <div className="flex h-12 shrink-0 items-center gap-2 px-3 shadow-[0_1px_0_var(--line)]">
         <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 gap-1 overflow-x-auto no-scrollbar">
           {tabs.map((t) => (

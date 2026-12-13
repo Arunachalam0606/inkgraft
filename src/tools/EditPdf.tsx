@@ -65,7 +65,7 @@ export function EditPdf() {
     <section>
       <FileChip file={pdf.file} extra={` · ${pdf.count} pages`} onRemove={handleReset} />
 
-      <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-2 md:p-4 md:flex-row md:items-center md:justify-between">
+      <div className="mt-3 flex flex-col gap-3 md:mt-4 md:flex-row md:items-center md:justify-between md:rounded-2xl md:border md:border-line md:bg-surface md:p-4">
         <div className="space-y-1">
           <span className="block text-[12px] font-medium tracking-wide text-muted uppercase max-md:sr-only">Editing Mode</span>
 
