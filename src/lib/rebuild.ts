@@ -750,9 +750,11 @@ export function changeMarks(plan: PagePlan & { w: number; h: number }, applied: 
 }
 
 /** A page of line art and labels, not of text: retyping its labels gives ghosts and stray words, so it is kept as a cleaned picture. */
-function looksLikeDrawing(plan: PagePlan, mask: Uint8Array, sheet: Uint8Array, w: number, h: number, read: number, grid: boolean) {
+function looksLikeDrawing(plan: PagePlan, mask: Uint8Array, sheet: Uint8Array, w: number, h: number, read: number, grid: boolean, prose = 0) {
   if (grid) return true;
   if (plan.rules.length > 40) return false; // a long ruled table or form: its few words are still text
+  // a low-resolution letter reads many words as unsure, but they still run in lines; a drawing's labels are short
+  if (prose >= 8) return false;
   const gw = Math.floor(w / CELL);
   // ruled lines are the page's structure, not a drawing: they do not count as ink outside the words
   mask = mask.slice();
@@ -858,7 +860,8 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   plan.patches = plan.patches.filter(onSheet);
   if (edge.length) plan.edge = edge;
   plan.rules = rulesOnEdge(plan.rules, plan.edge ?? [], w, h); // the sheet's own edge texture is not a ruled line
-  plan.drawing = looksLikeDrawing(plan, mask, sheet, w, h, read, isDrawingGrid(found.concat(dashed.rules), w, h));
+  const prose = lines.filter((l) => l.words.filter((o) => /[\p{L}\p{N}]{2,}/u.test(o.text)).length >= 4).length;
+  plan.drawing = looksLikeDrawing(plan, mask, sheet, w, h, read, isDrawingGrid(found.concat(dashed.rules), w, h), prose);
   Object.assign(plan, joinBoxes(plan.rules));
   if (pageItems(plan, 0).length > MAX_ITEMS) plan.drawing = true; // a noisy scan is kept whole, not listed in thousands
   return plan;

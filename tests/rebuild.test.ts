@@ -652,3 +652,13 @@ test('four small marks and the marks off the sheet are one group, not five items
   assert.equal(gone.dust.length, 5, 'the group removes the dots and the edge marks together');
   assert.equal(gone.patches.length, 0);
 });
+
+test('planPage: a low-resolution letter with many unsure words is still text, not a drawing', () => {
+  const { w, h, rgba } = page(800, 600), boxes: Box[] = [];
+  const lines = Array.from({ length: 10 }, (_, i) => {
+    const y = 20 + i * 40, words = Array.from({ length: 5 }, (_, j) => word(`word${j}`, 40, 20 + j * 120, y, 100, 18));
+    boxes.push(...words.map((o) => o.box));
+    return row(words, y + 18);
+  });
+  assert.equal(planPage(lines, mask(w, h, ...boxes), rgba, w, h, () => true, unit).drawing, false);
+});
