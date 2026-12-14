@@ -776,6 +776,15 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   const text: Box[] = [], typedRules: Rule[] = [], edge: Box[] = [];
   const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
   const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
+  // a short, thin mark well outside the text block and in the outer 5% of the page is the scanner's edge shadow read as
+  // "1" or "|" (alone, or joined onto a line across the margin): offered as an edge mark, never typed. A wide mark there
+  // (a dotted leader by a signature) is left alone. The block's sides come from longer words on lines of two or more,
+  // so the marks themselves cannot widen it.
+  const short = (o: OcrWordPx) => o.text.trim().length <= 2;
+  const body = lines.filter((l) => l.words.filter((o) => o.text.trim()).length >= 2).flatMap((l) => l.words.filter((o) => !short(o)).map((o) => o.box));
+  const textL = Math.min(...body.map((b) => b.x)), textR = Math.max(...body.map((b) => b.x + b.w)), strip = 0.05 * w;
+  const inMargin = (o: OcrWordPx) => body.length > 0 && short(o) && o.box.w <= 0.6 * o.box.h
+    && ((o.box.x > textR + 2 * pageH && o.box.x + o.box.w > w - strip) || (o.box.x + o.box.w < textL - 2 * pageH && o.box.x < strip));
   for (const line of lines) {
     // a long "|" or "___" word is a ruled line the OCR read as text: leave it to the rule finder
     // words off the sheet (desk, or a dark band the paper mask drops) would be typed over a blank page: leave them out
@@ -787,7 +796,11 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
       text.push(o.box);
     }
     edge.push(...line.words.filter((o) => !ruled.includes(o) && o.text.trim() && !onSheet(o.box)).map((o) => grow(o.box, 0, w, h)));
-    const words = line.words.filter((o) => !ruled.includes(o) && o.text.trim() && onSheet(o.box) && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
+    // the edge item owns a margin mark's pixels: listed as text too, so the figure finder does not keep its ink a second time
+    const margin = line.words.filter((o) => !ruled.includes(o) && o.text.trim() && onSheet(o.box) && inMargin(o)).map((o) => grow(o.box, 0, w, h));
+    edge.push(...margin);
+    text.push(...margin);
+    const words = line.words.filter((o) => !ruled.includes(o) && o.text.trim() && onSheet(o.box) && !inMargin(o) && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
       .map((o) => ({ ...o, box: grow(o.box, 0, w, h) }));
     if (!words.length) continue;
     read += words.length;
