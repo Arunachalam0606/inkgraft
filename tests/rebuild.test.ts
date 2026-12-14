@@ -31,6 +31,15 @@ test('planPage keeps unsure words as pixels with no text under them, and never c
   assert.ok(p.patches[1].w > 190);
 });
 
+test('planPage: a lone mark read in the margin beyond the text (scanner-edge shadow) is an edge mark, not typed', () => {
+  const w = 1000, h = 400, m = mask(w, h), rgba = new Uint8ClampedArray(w * h * 4);
+  const line = (words: OcrWordPx[]) => ({ words, baseline: { x0: 0, y0: words[0].box.y + 20, x1: w, y1: words[0].box.y + 20 }, rowHeight: 23 });
+  const body = [line([word('Thanks', 96, 100, 10), word('for', 96, 180, 10), word('all', 96, 600, 10)]), line([word('Total:', 96, 100, 60), word('1.00', 96, 560, 60, 80), word('|', 97, 978, 60, 4)])];
+  const p = planPage([...body, line([word('1', 96, 960, 200, 10)]), line([word('|', 97, 975, 120, 4)]), line([word('2', 96, 480, 300, 10)]), line([word('3', 96, 850, 340, 10)])], m, rgba, w, h, () => true, unit);
+  assert.deepEqual(p.words.map((x) => x.text), ['Thanks', 'for', 'all', 'Total:', '1.00', '2', '3'], 'a centred page number, and one in the margin but off the edge strip, stay typed');
+  assert.equal(p.edge?.length, 3, 'the lone marks and the one joined onto a text line are edge marks, kept as pictures until removed');
+});
+
 test('findRules: finds both directions, bridges small gaps, ignores strokes inside text and thick blocks', () => {
   const w = 1000, h = 600;
   const m = mask(w, h, { x: 100, y: 100, w: 200, h: 2 }, { x: 304, y: 100, w: 200, h: 2 }, { x: 800, y: 50, w: 3, h: 300 }, { x: 100, y: 400, w: 100, h: 40 }, { x: 610, y: 210, w: 60, h: 3 });
