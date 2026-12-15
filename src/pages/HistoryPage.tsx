@@ -191,17 +191,23 @@ export function SettingsPage() {
 /** The one-time question, shown when the first run finishes and nothing has been chosen yet. */
 export function HistoryConsent() {
   const pending = pendingConsent.use();
+  const [more, setMore] = useState(false);
+  const names = pending ? [...pending.inputs.map((f) => f.name), ...pending.outputs.map((o) => o.name)] : [];
   return (
     <AnimatePresence>
       {pending && (
         <motion.div role="dialog" aria-label="Keep a history on this device" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.25, ease: EASE_OUT }}
           className="fixed right-4 bottom-[calc(76px+var(--safe-b))] left-4 z-40 rounded-[20px] border border-line-strong bg-raised p-5 shadow-[var(--soft)] md:right-6 md:bottom-6 md:left-auto md:w-[400px]">
           <h2 className="text-[17px] font-medium tracking-[-0.02em]">Keep a history on this device?</h2>
-          <p className="mt-1.5 text-[14px] text-muted">{KEPT_COPY} {EXPIRY_COPY} {NEVER_COPY} Turn it off, or clear it now, in Settings.</p>
+          <p className="mt-1.5 text-[14px] text-muted">
+            Your files and results stay in this browser for 7 days, never uploaded. Anyone using this browser can open them.{' '}
+            <button type="button" aria-expanded={more} onClick={() => setMore((m) => !m)} className="relative text-ink underline underline-offset-2 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] active:opacity-70">{more ? 'Show less' : 'Learn more'}</button>
+          </p>
+          {more && <p className="mt-2 text-[13px] text-muted">{KEPT_COPY} {EXPIRY_COPY} {NEVER_COPY} Turn it off, or clear it now, in Settings.</p>}
           <p className="mt-3 font-mono text-[11px] tracking-wide text-faint uppercase">This would keep</p>
           <ul className="mt-1 text-[13.5px]">
-            {[...pending.inputs.map((f) => f.name), ...pending.outputs.map((o) => o.name)].slice(0, 6).map((n, i) => <li key={i} dir="auto" className="truncate">{safeName(n)}</li>)}
-            {pending.inputs.length + pending.outputs.length > 6 && <li className="text-muted">and {pending.inputs.length + pending.outputs.length - 6} more</li>}
+            {names.slice(0, 3).map((n, i) => <li key={i} dir="auto" className="truncate">{safeName(n)}</li>)}
+            {names.length > 3 && <li className="text-muted">and {names.length - 3} more</li>}
           </ul>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="sm" onClick={() => answerConsent('on')}>Keep history</Button>
