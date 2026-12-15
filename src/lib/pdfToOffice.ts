@@ -2,6 +2,9 @@
 import { Document, HeadingLevel, Packer, PageBreak, Paragraph, TextRun } from 'docx';
 import PptxGenJS from 'pptxgenjs';
 import * as XLSX from 'xlsx';
+import { PDFDocument } from '@cantoo/pdf-lib';
+
+import { pdfToWordLayout, type RenderArt } from './pdfToWordLayout.ts';
 
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
@@ -49,7 +52,10 @@ interface ColumnBucket {
 }
 
 export interface PdfToWordOptions {
+  /** 'layout' (default) keeps the page design; 'flow' extracts headings, paragraphs and lists. */
+  layout?: 'layout' | 'flow';
   pageBreaks?: boolean;
+  renderArt?: RenderArt;
 }
 
 export interface PdfToPptxOptions {
@@ -298,11 +304,16 @@ export async function pdfToMarkdown(bytes: Uint8Array): Promise<string> {
   return pageOutputs.join('\n\n---\n\n');
 }
 
-/** Extract structured headings, paragraphs, and lists per page and build a .docx file. */
+/** Build a .docx that keeps the page layout, or one of flowing headings, paragraphs and lists. */
 export async function pdfToWord(
   bytes: Uint8Array,
   options: PdfToWordOptions = {},
 ): Promise<Uint8Array> {
+  // pdf-lib cannot rewrite encrypted or damaged files that pdf.js can still read: those get the flowing text
+  const rewritable = () => PDFDocument.load(bytes).then(() => true, () => false);
+  if ((options.layout ?? 'layout') === 'layout' && (await rewritable())) {
+    return pdfToWordLayout(bytes, options.renderArt);
+  }
   const pageBreaks = options.pageBreaks ?? true;
   const pages = await extractPages(bytes);
   const bodySize = estimateBodyFontSize(pages);

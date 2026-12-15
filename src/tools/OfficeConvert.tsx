@@ -17,6 +17,7 @@ import { baseName, download, formatBytes, openPdf, readBytes, renderPage } from 
 import { excelToPdf, pptxToPdf, wordToPdf } from '../lib/officeToPdf';
 import { pdfToExcel, pdfToMarkdown, pdfToPptx, pdfToWord } from '../lib/pdfToOffice';
 import { convertToPdfA, type PdfAPart } from '../lib/pdfa';
+import { renderArt } from '../lib/pageArt';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
@@ -303,18 +304,21 @@ export function PdfToWord() {
   return (
     <PdfExportTool
       action="Convert to Word (.docx)"
-      dropHint="Text-based PDFs · headings, paragraphs & lists · stays on this device"
-      optionLabel="Page breaks"
-      optionId="pdf-to-word-breaks"
-      defaultOption="breaks"
+      dropHint="Same page layout, editable text · stays on this device"
+      optionLabel="Layout"
+      optionId="pdf-to-word-layout"
+      defaultOption="layout"
       options={[
-        { value: 'breaks', label: 'Keep page breaks' },
-        { value: 'flow', label: 'Continuous flow' },
+        { value: 'layout', label: 'Same layout' },
+        { value: 'breaks', label: 'Text pages' },
+        { value: 'flow', label: 'Text flow' },
       ]}
-      note="Extracts selectable headings, paragraphs, and lists into an editable Word (.docx) file. Run OCR first on scanned PDFs."
+      note="Same layout puts each line in a text box where it was, over a picture of rules, fills and photos. Scans, rotated and right-to-left lines stay in the picture; run Clean Up Scan first on scans. For Google Docs or Word to PDF, use a text option."
       extension="docx"
       mimeType={DOCX_MIME}
-      convert={(bytes, option) => pdfToWord(bytes, { pageBreaks: option === 'breaks' })}
+      convert={(bytes, option) => option === 'layout'
+        ? pdfToWord(bytes, { renderArt })
+        : pdfToWord(bytes, { layout: 'flow', pageBreaks: option === 'breaks' })}
     />
   );
 }

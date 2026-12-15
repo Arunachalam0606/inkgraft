@@ -1,3 +1,4 @@
+import { applyImageEdits, type ImageEdit } from './pdfImageEdit.ts';
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont } from '@cantoo/pdf-lib';
 import { OPS, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist';
 import type { TextItem, TextMarkedContent, TextStyle } from 'pdfjs-dist/types/src/display/api';
@@ -363,10 +364,13 @@ export async function applyInPlaceEdits(
   textEdits: Map<string, ItemEdit>,
   overlays: InPlaceOverlay[],
   fonts?: FallbackOptions,
+  imageEdits: Map<string, ImageEdit> = new Map(),
 ): Promise<{ bytes: Uint8Array; outcomes: EditOutcome[] }> {
   const doc = await load(bytes);
   // with font sources, lines the original font can't draw get a look-alike / metric / picked font
   const outcomes = fonts ? await applyEditsWithFonts(doc, textEdits, fonts) : await applyTextEdits(doc, textEdits);
+  // before the overlays: they append their own picture paints, which would shift the image ids
+  applyImageEdits(doc, imageEdits);
   const pages = doc.getPages();
   const resolveFont = createFontResolver(doc);
 

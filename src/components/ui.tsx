@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { formatBytes, renderPage } from '../lib/pdf';
 import { navigate } from '../lib/router';
+import { samplePdf } from '../lib/sample';
+import { noteInputs, noteRemoved, takePreload } from '../lib/historyRuntime';
 
 /** Strong ease-out for enter/exit (emil-design-eng). Matches --ease-out in index.css. */
 export const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -79,7 +81,7 @@ export function FileChip({ file, onRemove, extra }: { file: File; onRemove?: () 
         <span className="block truncate font-mono text-[11.5px] text-muted">{formatBytes(file.size)}{extra}</span>
       </span>
       {onRemove && (
-        <button onClick={onRemove} aria-label={`Remove ${file.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-surface hover:text-fg active:bg-surface-2 pointer-coarse:size-11">
+        <button onClick={() => { noteRemoved(file); onRemove(); }} aria-label={`Remove ${file.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-surface hover:text-fg active:bg-surface-2 pointer-coarse:size-11">
           <X className="size-4" />
         </button>
       )}
@@ -139,7 +141,7 @@ export function Dropzone({ onFiles, accept = 'application/pdf,.pdf', multiple = 
   const take = (list: File[]) => {
     const { ok, note: n } = sortDrop(list, latest.current.accept, latest.current.multiple);
     setNote(n);
-    if (ok.length) latest.current.onFiles(ok);
+    if (ok.length) { noteInputs(ok, latest.current.multiple); latest.current.onFiles(ok); }
   };
   const takeRef = useRef(take);
   takeRef.current = take;
@@ -154,7 +156,7 @@ export function Dropzone({ onFiles, accept = 'application/pdf,.pdf', multiple = 
   const title = label ?? `Drop ${noun} anywhere on this page`;
 
   return (
-    <div className={`relative flex w-full flex-col ${compact ? '' : 'min-h-[min(62dvh,560px)] flex-1'}`}>
+    <div className={`relative flex w-full flex-col ${compact ? '' : 'min-h-[min(54dvh,560px)] flex-1 md:min-h-[min(62dvh,560px)]'}`}>
       <button
         type="button" onClick={() => input.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
@@ -189,6 +191,12 @@ export function Dropzone({ onFiles, accept = 'application/pdf,.pdf', multiple = 
         <button type="button" onClick={() => (images ? camera.current?.click() : navigate('/tools/scan-document'))}
           className="mt-3 hidden h-12 items-center justify-center gap-2 rounded-full text-[15px] font-medium shadow-[inset_0_0_0_1px_var(--line-2)] transition-transform active:scale-[0.97] pointer-coarse:inline-flex">
           <Camera className="size-4" />{images ? 'Scan with camera' : 'Scan paper with the camera'}
+        </button>
+      )}
+      {pdfOnly && (
+        <button type="button" onClick={() => void Promise.all(multiple ? [samplePdf(), samplePdf('sample-letter-2.pdf')] : [samplePdf()]).then(take, () => setNote('Could not make the sample. Reload the page and try again.'))}
+          className="mx-auto mt-2 inline-flex h-10 items-center rounded-full px-4 text-[14px] text-muted transition-colors hover:text-fg active:scale-[0.97] pointer-coarse:h-11">
+          {multiple ? 'Try with two sample PDFs' : 'Try with a sample PDF'}
         </button>
       )}
       <input ref={input} type="file" hidden accept={accept} multiple={multiple} onChange={(e) => { take([...(e.target.files ?? [])]); e.target.value = ''; }} />
@@ -234,6 +242,8 @@ export function DropProvider({ name, children }: { name: string; children: React
     window.addEventListener('dragover', overFn); window.addEventListener('drop', drop);
     return () => { window.removeEventListener('dragenter', enter); window.removeEventListener('dragleave', leave); window.removeEventListener('dragover', overFn); window.removeEventListener('drop', drop); };
   }, []);
+  // "Use again" from History: files waiting for this tool go to its first Dropzone
+  useEffect(() => { const f = takePreload(); if (f) targets.current[0]?.take(f); }, [count]);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(undefined), 4000); return () => clearTimeout(t); }, [note]);
 
   return (

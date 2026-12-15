@@ -1,6 +1,8 @@
 import { useRef, useState, type UIEvent } from 'react';
 import { Segmented } from './ui';
 import { ZoomControls } from './Zoom';
+import { CompareSlider, OrientationToggle } from './CompareSlider';
+import type { Orientation } from '../lib/compareSlider';
 
 type View = 'side' | 'slider' | 'overlay' | 'diff';
 
@@ -10,6 +12,7 @@ export function CompareViews({ a, b, diff, page, names = ['Original', 'Changed']
   const [view, setView] = useState<View>('side');
   const [zoom, setZoom] = useState(1);
   const [mix, setMix] = useState(50);
+  const [orientation, setOrientation] = useState<Orientation>('horizontal');
   const panes = useRef(new Set<HTMLDivElement>());
   const track = (el: HTMLDivElement | null) => { if (el) panes.current.add(el); };
   const sync = (e: UIEvent<HTMLDivElement>) => {
@@ -42,24 +45,24 @@ export function CompareViews({ a, b, diff, page, names = ['Original', 'Changed']
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <Segmented id="compare-view" size="sm" value={view} onChange={setView}
           options={[{ value: 'side', label: 'Side by side' }, { value: 'slider', label: 'Slider' }, { value: 'overlay', label: 'Overlay' }, ...(diff ? [{ value: 'diff' as const, label: 'Differences' }] : [])]} />
-        <ZoomControls zoom={zoom} onZoom={setZoom} />
+        <div className="flex flex-wrap items-center gap-3">
+          {view === 'slider' && <OrientationToggle value={orientation} onChange={setOrientation} />}
+          <ZoomControls zoom={zoom} onZoom={setZoom} />
+        </div>
       </div>
-      {(view === 'slider' || view === 'overlay') && (
+      {view === 'overlay' && (
         <label className="mb-3 flex items-center gap-3 text-[12px] text-muted">
-          {view === 'slider' ? first : `${first} only`}
+          {`${first} only`}
           <input type="range" min={0} max={100} value={mix} onChange={(e) => setMix(+e.target.value)} className="ig-range h-8 flex-1"
-            style={{ '--v': `${mix}%` } as React.CSSProperties} aria-label={view === 'slider' ? 'Divider position' : `${second} opacity`} />
-          {view === 'slider' ? second : `${second} only`}
+            style={{ '--v': `${mix}%` } as React.CSSProperties} aria-label={`${second} opacity`} />
+          {`${second} only`}
         </label>
       )}
       <div className={view === 'side' ? 'grid grid-cols-2 gap-3' : 'mx-auto max-w-[760px]'}>
         {view === 'side' && [pane(first, img(a, first)), pane(second, img(b, second))]}
-        {view === 'slider' && pane(`${first} left of the line, ${second.toLowerCase()} right of it`, (
-          <div className="relative">
-            {stacked({ clipPath: `inset(0 0 0 ${mix}%)` })}
-            <i aria-hidden className="absolute inset-y-0 w-0.5 bg-accent" style={{ left: `${mix}%` }} />
-          </div>
-        ))}
+        {view === 'slider' && pane(`${first} ${orientation === 'horizontal' ? 'left of' : 'above'} the line, ${second.toLowerCase()} ${orientation === 'horizontal' ? 'right of' : 'below'} it`,
+          <CompareSlider orientation={orientation} beforeLabel={first} afterLabel={second} before={img(a, first)}
+            after={b ? <img src={b} alt={`${second}, page ${page}`} draggable={false} className="block w-full bg-white" /> : null} />)}
         {view === 'overlay' && pane(`${second} over ${first.toLowerCase()}`, stacked({ opacity: mix / 100 }))}
         {view === 'diff' && pane('Differences', img(diff, 'Differences'))}
       </div>
