@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { applyEdits, changeMarks, confirmChoice, confirmSummary, pageInk, pageItems, printedDashes, rulesOnEdge, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { applyEdits, changeMarks, confirmChoice, confirmSummary, pageInk, pageItems, printedDashes, rulesOnEdge, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, secondReading, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -670,4 +670,12 @@ test('planPage: a low-resolution letter with many unsure words is still text, no
     return row(words, y + 18);
   });
   assert.equal(planPage(lines, mask(w, h, ...boxes), rgba, w, h, () => true, unit).drawing, false);
+});
+
+test('secondReading: only an exact match without digits becomes sure; disagreement is offered, never applied', () => {
+  assert.deepEqual(secondReading('Bank', [], ' Bank\n'), { sure: true, alts: [] });
+  assert.equal(secondReading('4,200.00', [], '4,200.00').sure, false);
+  assert.equal(secondReading('₹', [], '₹').sure, false);
+  assert.deepEqual(secondReading('Bamk', ['Bank', 'Barik'], 'Bank'), { sure: false, alts: ['Bank', 'Barik'] });
+  assert.deepEqual(secondReading('Bamk', ['x'], ''), { sure: false, alts: ['x'] });
 });

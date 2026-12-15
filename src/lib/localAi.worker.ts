@@ -1,7 +1,7 @@
 // Web Worker that owns transformers.js: the chat/summary LLM on WebGPU and Whisper on WebGPU or wasm.
 // Only model weights are fetched (from Hugging Face); the ONNX Runtime wasm is self-hosted under /vendor/ort/.
 import { revisionOf } from './modelRevisions.ts';
-import { env, InterruptableStoppingCriteria, pipeline, TextStreamer, type AutomaticSpeechRecognitionPipeline, type FeatureExtractionPipeline, type TextGenerationPipeline, type TranslationPipeline } from '@huggingface/transformers';
+import { AutoProcessor, env, Florence2ForConditionalGeneration, InterruptableStoppingCriteria, pipeline, RawImage, TextStreamer, type AutomaticSpeechRecognitionPipeline, type FeatureExtractionPipeline, type TextGenerationPipeline, type TranslationPipeline } from '@huggingface/transformers';
 import type { Dtype, Msg } from './llm.ts';
 
 env.allowLocalModels = false;
@@ -19,6 +19,8 @@ export type Request =
   | { id: number; type: 'embed'; texts: string[] }
   | { id: number; type: 'load-translate'; repo: string }
   | { id: number; type: 'translate'; texts: string[]; from: string; to: string }
+  | { id: number; type: 'load-ocr'; repo: string }
+  | { id: number; type: 'ocr'; rgba: Uint8ClampedArray; width: number; height: number }
   | { id: number; type: 'stop' };
 
 export type Response =
@@ -33,6 +35,9 @@ let chat: { key: string; pipe: Promise<TextGenerationPipeline> } | undefined;
 let embedder: { key: string; pipe: Promise<FeatureExtractionPipeline> } | undefined;
 let translator: { key: string; pipe: Promise<TranslationPipeline> } | undefined;
 let asr: { key: string; pipe: Promise<AutomaticSpeechRecognitionPipeline> } | undefined;
+
+type Florence = { model: Awaited<ReturnType<typeof Florence2ForConditionalGeneration.from_pretrained>>; processor: Awaited<ReturnType<typeof AutoProcessor.from_pretrained>> };
+let reader: Promise<Florence> | undefined;
 
 const progress = (id: number) => (p: { status: string; loaded?: number; total?: number }) => {
   if (p.status === 'progress_total' && p.total) post({ id, type: 'progress', loaded: p.loaded ?? 0, total: p.total });
@@ -115,6 +120,24 @@ async function handle(m: Request): Promise<unknown> {
         out.push(r[0].translation_text);
       }
       return out;
+    }
+    case 'load-ocr': {
+      if (!reader) {
+        const opts = { revision: revisionOf(m.repo), progress_callback: progress(m.id) };
+        // q8 on wasm (the four _quantized files, ~275 MB): works without WebGPU
+        reader = Promise.all([Florence2ForConditionalGeneration.from_pretrained(m.repo, { ...opts, device: 'wasm', dtype: 'q8' }), AutoProcessor.from_pretrained(m.repo, opts)])
+          .then(([model, processor]) => ({ model, processor }));
+        reader.catch(() => { reader = undefined; });
+      }
+      await reader;
+      return;
+    }
+    case 'ocr': {
+      if (!reader) throw new Error('model not loaded');
+      const { model, processor } = await reader;
+      const inputs = await processor(new RawImage(m.rgba, m.width, m.height, 4).rgb(), '<OCR>');
+      const ids = await model.generate({ ...inputs, max_new_tokens: 32, do_sample: false } as never);
+      return processor.batch_decode(ids as never, { skip_special_tokens: true })[0];
     }
     case 'stop':
       stopper.interrupt();

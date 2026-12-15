@@ -4,6 +4,7 @@ export const MODEL_REVISIONS: Record<string, string> = {
   'onnx-community/whisper-base': '27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c',
   'Xenova/multilingual-e5-small': '761b726dd34fb83930e26aab4e9ac3899aa1fa78',
   'Xenova/m2m100_418M': '9c374f0b7aca709787cea97b047bfbbd1559d177',
+  'onnx-community/Florence-2-base-ft': 'e88a44eaf3791a35eae0c5a47b3dbcd36e67eb6f',
 };
 
 export const revisionOf = (repo: string): string => {

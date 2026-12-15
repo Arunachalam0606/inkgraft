@@ -7,7 +7,7 @@ import { detectPage, detectSheet } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
 import { ocrWorker, type SrcPage } from './raster';
-import { applyEdits, pageInk, pageItems, toInk, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, separate, stretch, upscale, whitenPaper, type Box, type EditMap, type Fill, type Gray, type PageItem, type OcrLinePx, type PagePlan, type Patch, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
+import { applyEdits, pageInk, pageItems, toInk, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, secondReading, separate, stretch, upscale, whitenPaper, type Box, type EditMap, type Fill, type Gray, type PageItem, type OcrLinePx, type PagePlan, type Patch, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
 import { estimateSkew } from './skew';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
 import { lineColumns, stopsUsed } from './scanLayout';
@@ -234,6 +234,31 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
     canvas.width = canvas.height = 0;
   }
   return scan;
+}
+
+/** Ask a second reader about each unsure word, shown alone on a white square. A word it confirms is typed like sure text. Changes `scan` and returns it. */
+export async function askSecondReader(scan: Scan, read: (img: ImageData) => Promise<string>, onStatus: (s: string) => void = () => undefined): Promise<Scan> {
+  const review: ReviewWord[] = [], words = scan.review.filter((w) => w.kind === 'word');
+  let page: { i: number; bmp: ImageBitmap } | undefined, n = 0;
+  for (const w of scan.review) {
+    // only unsure words get a second reading; marks, rules and pictures stay on the list as they are
+    if (w.kind !== 'word') { review.push(w); continue; }
+    onStatus(`Second reading · word ${++n} of ${words.length}`);
+    const { plan, png } = scan.pages[w.page];
+    if (page?.i !== w.page) { page?.bmp.close(); page = { i: w.page, bmp: await createImageBitmap(png) }; }
+    // a square keeps the letters' shape when the model resizes it
+    const pad = 4, bw = w.box.w + 2 * pad, bh = w.box.h + 2 * pad, side = Math.max(bw, bh), c = document.createElement('canvas');
+    c.width = c.height = side;
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    x.fillStyle = '#fff'; x.fillRect(0, 0, side, side);
+    x.drawImage(page.bmp, w.box.x - pad, w.box.y - pad, bw, bh, (side - bw) / 2, (side - bh) / 2, bw, bh);
+    const opinion = secondReading(w.text, w.alts, await read(x.getImageData(0, 0, side, side)));
+    const planned = plan.words.find((p) => `${w.page}-${p.id}` === w.id);
+    if (opinion.sure && planned) delete planned.unsure;
+    else review.push({ ...w, alts: opinion.alts });
+  }
+  page?.bmp.close();
+  return { ...scan, review };
 }
 
 /** Pass 2: draw the planned pages with the person's corrections. Unsure words are typed like the rest; the page carries no marks. */
