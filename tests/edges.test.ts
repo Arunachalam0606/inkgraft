@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectPage } from '../src/lib/edges.ts';
+import { detectPage, detectSheet } from '../src/lib/edges.ts';
 import { rng } from '../src/lib/scanLook.ts';
 import type { Pt } from '../src/lib/warp.ts';
 
@@ -51,4 +51,15 @@ test('falls back to the full image when the page barely stands out', () => {
 
 test('falls back when there is no page at all', () => {
   assert.equal(detectPage(photo(400, 300, undefined)).found, false);
+});
+
+test('detectSheet: a flatbed scan with a printed border is not cropped, a page on a desk is', () => {
+  const w = 400, h = 300, data = new Uint8ClampedArray(w * h * 4).fill(235);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    data[(y * w + x) * 4 + 3] = 255;
+    const edge = Math.min(x - 12, w - 13 - x, y - 12, h - 13 - y);
+    if (edge >= 0 && edge < 3) data.fill(30, (y * w + x) * 4, (y * w + x) * 4 + 3);
+  }
+  assert.equal(detectSheet({ data, width: w, height: h }), undefined);
+  assert.ok(detectSheet(photo(400, 300, [[30, 20], [370, 30], [360, 280], [20, 270]])));
 });

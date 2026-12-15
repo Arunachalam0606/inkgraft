@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, PDFName, type PDFDict } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, type PDFDict, type PDFRef } from '@cantoo/pdf-lib';
 import { OPS, getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { latin1 } from '../src/lib/pdfContent.ts';
 import { analyzePageImages, applyImageEdits, imageBox, matrixForBox, type ImageEdit } from '../src/lib/pdfImageEdit.ts';
-import { readPageContent, type Mat } from '../src/lib/pdfTextEdit.ts';
+import { dropOrphans, readPageContent, replacePageContent, type Mat } from '../src/lib/pdfTextEdit.ts';
 import { fileContains } from './fileScan.ts';
 
 const MARK = 'IMGMARKER';
@@ -66,6 +66,35 @@ test('deleting removes the paint, the resource and the image data', async () => 
   applyImageEdits(doc, remove('p1-img0'));
   assert.equal(await paints(doc), 0);
   assert.equal(await fileContains(await doc.save(), MARK), null);
+});
+
+test('deleting also drops the page thumbnail, which still holds the picture', async () => {
+  const doc = await fixture(ONE);
+  doc.getPage(0).node.set(PDFName.of('Thumb'), image(doc));
+  applyImageEdits(doc, remove('p1-img0'));
+  assert.equal(doc.getPage(0).node.get(PDFName.of('Thumb')), undefined);
+});
+
+test('rewriting a page drops its thumbnail, so text edits leave no old picture behind', async () => {
+  const doc = await fixture('BT ET');
+  doc.getPage(0).node.set(PDFName.of('Thumb'), doc.context.register(doc.context.stream(latin1('THUMBMARK'), { Type: 'XObject', Subtype: 'Image', Width: 9, Height: 1, ColorSpace: 'DeviceGray', BitsPerComponent: 8 })));
+  const orphans: PDFRef[] = [];
+  replacePageContent(doc, 0, latin1('BT ET'), orphans);
+  dropOrphans(doc, orphans);
+  assert.equal(doc.getPage(0).node.get(PDFName.of('Thumb')), undefined);
+  assert.equal(await fileContains(await doc.save(), 'THUMBMARK'), null);
+});
+
+test('a picture only the deleting page drew leaves a shared Resources dictionary too', async () => {
+  const doc = await fixture(ONE, 'BT ET');
+  applyImageEdits(doc, remove('p1-img0'));
+  assert.equal(await fileContains(await doc.save(), MARK), null);
+});
+
+test('a picture another page sharing the Resources still draws stays', async () => {
+  const doc = await fixture(ONE, ONE);
+  applyImageEdits(doc, remove('p1-img0'));
+  assert.notEqual(await fileContains(await doc.save(), MARK), null);
 });
 
 test('a picture shared with another page or used twice survives deleting one use', async () => {
@@ -148,6 +177,27 @@ test('a picture also drawn by a form without its own resources keeps its name', 
   xo.set(PDFName.of('Borrow'), ctx.register(ctx.stream(latin1('q 20 0 0 20 5 5 cm /Im1 Do Q 0 0 1 1 re f'), { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50] })));
   applyImageEdits(doc, remove('p1-img0'));
   assert.equal(await paints(doc), 1);
+});
+
+test('a picture another page draws through a form without resources stays when page 1 deletes it', async () => {
+  const doc = await fixture(ONE, '/Borrow Do');
+  const ctx = doc.context;
+  const xo = doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject')) as PDFDict;
+  xo.set(PDFName.of('Borrow'), ctx.register(ctx.stream(latin1('q 20 0 0 20 5 5 cm /Im1 Do Q'), { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50] })));
+  applyImageEdits(doc, remove('p1-img0'));
+  assert.notEqual(await fileContains(await doc.save(), MARK), null);
+  assert.equal(await paints(doc, 2), 1);
+});
+
+test('a picture another page draws through a form that draws a resource-less form stays when page 1 deletes it', async () => {
+  const doc = await fixture(ONE, '/Outer Do');
+  const ctx = doc.context;
+  const xo = doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject')) as PDFDict;
+  const form = (body: string) => ctx.register(ctx.stream(latin1(body), { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50] }));
+  xo.set(PDFName.of('Inner'), form('q 20 0 0 20 5 5 cm /Im1 Do Q'));
+  xo.set(PDFName.of('Outer'), form('/Inner Do'));
+  applyImageEdits(doc, remove('p1-img0'));
+  assert.equal(await paints(doc, 2), 1);
 });
 
 test('pictures under a text clip or a flattened clip are not movable', async () => {

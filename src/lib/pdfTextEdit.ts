@@ -798,10 +798,30 @@ export function rewritePageText(
 export function replacePageContent(doc: PDFDocument, pageIndex: number, bytes: Uint8Array, orphans: PDFRef[]) {
   const ctx = doc.context;
   const node = doc.getPage(pageIndex).node;
+  // the page's embedded thumbnail still shows the old content
+  reach(ctx, node.get(PDFName.of('Thumb')), orphans);
+  node.delete(PDFName.of('Thumb'));
   const old = node.get(PDFName.of('Contents'));
   node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(bytes)));
   const resolved = old instanceof PDFRef ? (orphans.push(old), ctx.lookup(old)) : old;
   if (resolved instanceof PDFArray) resolved.asArray().forEach((x) => x instanceof PDFRef && orphans.push(x));
+}
+
+/** Collect every indirect object reachable from `start`, itself included. A stack: object chains can be very deep. */
+export function reach(ctx: PDFContext, start: PDFObject | undefined, into: PDFRef[]) {
+  const stack = [start];
+  const seen = new Set<PDFObject>();
+  while (stack.length) {
+    const o = stack.pop();
+    if (!o || seen.has(o)) continue;
+    seen.add(o);
+    if (o instanceof PDFRef) {
+      into.push(o);
+      stack.push(ctx.lookup(o));
+    } else if (o instanceof PDFArray) for (const x of o.asArray()) stack.push(x);
+    else if (o instanceof PDFDict) for (const x of o.values()) stack.push(x);
+    else if (o instanceof PDFStream) stack.push(o.dict);
+  }
 }
 
 function collectRefs(obj: PDFObject | undefined, into: Set<string>) {

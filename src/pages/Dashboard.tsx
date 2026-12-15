@@ -1,30 +1,19 @@
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CATEGORIES, TOOLS, toolById, type CategoryId, type Tool } from '../lib/registry';
+import { TILES, type TileSpec } from '../lib/dashboardTiles';
 import { FAMILY_TINT } from '../lib/families';
 import { openTool } from '../components/CommandPalette';
-import { FileIcon, type FileKind } from '../components/ui';
+import { FileIcon } from '../components/ui';
 import { ToolRow } from '../components/ToolRow';
 import GraftFigure from '../figure/GraftFigure';
-
-interface TileSpec { title: string; desc: string; ids: string[]; cat?: CategoryId; tone?: 'pine' | 'mint'; wide?: boolean; flow?: [FileKind[], FileKind[]] }
-
-const TILES: TileSpec[] = [
-  { title: 'Convert from PDF', desc: 'Editable Word, Excel and PowerPoint files, rebuilt from the page.', cat: 'from-pdf', wide: true, flow: [['PDF'], ['DOC', 'XLS', 'PPT', 'MD']],
-    ids: ['pdf-to-word', 'pdf-to-excel', 'pdf-to-pptx', 'pdf-to-markdown', 'pdf-to-pdfa', 'pdf-to-epub'] },
-  { title: 'Edit in place', desc: 'Real text in its own font, with a sidebar to match.', tone: 'pine', ids: ['edit-pdf', 'sign', 'redact', 'fill-form'] },
-  { title: 'Make it look scanned', desc: 'Office, photocopier or phone looks, with filters.', cat: 'scan', ids: ['scan-copy', 'pdf-filters', 'scan-document'] },
-  { title: 'Pages', desc: 'Merge, split by text, bookmarks or size.', cat: 'pages', ids: ['merge', 'split', 'organize', 'compress'] },
-  { title: 'Ask your PDF', desc: 'Summaries and answers from a model that runs on your device.', tone: 'mint', ids: ['ai-chat', 'ai-summarize', 'audio-to-pdf'] },
-  { title: 'Convert to PDF', desc: 'Office files, images, eBooks and audio in, a clean PDF out.', cat: 'to-pdf', wide: true, flow: [['DOC', 'XLS', 'PPT', 'IMG', 'EPUB', 'AUDIO'], ['PDF']],
-    ids: ['word-to-pdf', 'excel-to-pdf', 'pptx-to-pdf', 'images-to-pdf', 'ebook-to-pdf', 'audio-to-pdf'] },
-  { title: 'Security', desc: 'Protect, unlock, auto-redact and check redactions.', cat: 'security', ids: ['encrypt', 'unlock', 'auto-redact', 'fingerprint'] },
-];
 
 // the things other PDF sites don't do on your own device
 const FEATURES = [
   { id: 'edit-pdf', title: 'Edit the real text', body: 'Click a line and type, in the document’s own font.' },
   { id: 'scan-editor', title: 'Edit a scanned page', body: 'New letters are cut from the scan itself.' },
+  { id: 'scan-clean', title: 'Clean up a scan', body: 'Typed, structured text on a straight page. You approve it before saving.' },
+  { id: 'remove-shadows', title: 'Remove shadows and fingers', body: 'Flatten uneven light and paint out a thumb at the page edge.' },
   { id: 'scan-copy', title: 'Make a scanned copy', body: 'Office, photocopier or phone looks, with tilt and grain.' },
   { id: 'ai-chat', title: 'Ask your PDF', body: 'Answers, summaries and translation from an on-device model.' },
 ];
@@ -49,7 +38,7 @@ function Hero() {
           </div>
           <GraftFigure />
         </div>
-        <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {FEATURES.map((f) => {
             const tool = toolById(f.id);
             return tool && (
@@ -78,6 +67,7 @@ function Tile({ spec }: { spec: TileSpec }) {
       className={`col-span-12 grid content-start gap-3.5 rounded-[20px] p-6 ${spec.wide ? 'lg:col-span-8' : 'md:col-span-6 lg:col-span-4'} ${tone}`}>
       <h3 className="text-[22px] leading-tight font-medium tracking-[-0.025em]">{spec.title}</h3>
       <p className={`text-[14.5px] leading-snug ${soft}`}>{spec.desc}</p>
+      {spec.note && <p className={`font-mono text-[12.5px] leading-snug ${soft}`}>{spec.note}</p>}
       {spec.flow && (
         <div className="flex flex-wrap items-center gap-2.5" aria-hidden>
           <span className="flex gap-2.5">{spec.flow[0].map((k) => <FileIcon key={k} kind={k} />)}</span>

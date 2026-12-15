@@ -51,6 +51,7 @@ When you add a dependency or a font, add it here in the same commit.
 | multilingual-e5-small (ONNX build `Xenova/multilingual-e5-small`), meaning-based search in Chat | MIT | https://huggingface.co/intfloat/multilingual-e5-small |
 | Qwen3 0.6B (ONNX build `onnx-community/Qwen3-0.6B-ONNX`), Standard chat and summary model | Apache-2.0 | https://huggingface.co/Qwen/Qwen3-0.6B |
 | M2M-100 418M (ONNX build `Xenova/m2m100_418M`), translation between about 95 languages | MIT | https://huggingface.co/facebook/m2m100_418M |
+| Florence-2 base, fine-tuned (ONNX build `onnx-community/Florence-2-base-ft`), optional second reading in Clean Up Scan | MIT | https://huggingface.co/microsoft/Florence-2-base-ft |
 | Whisper base, multilingual (ONNX build `onnx-community/whisper-base`), speech to text in Audio to PDF | MIT | https://huggingface.co/openai/whisper-base |
 
 NLLB-200 (CC-BY-NC-4.0), Llama 3.2 (Llama Community Licence) and Gemma 3 (Gemma Terms of Use) were evaluated and are

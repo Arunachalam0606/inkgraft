@@ -45,8 +45,10 @@ let worker, ocrLabel = '';
 async function ocr(canvas) {
   if (!worker) {
     setStatus('Loading text recognition…');
+    // the worker is a blob, so its own root is not this page: give it whole URLs or importScripts fails
     worker = await Tesseract.createWorker('eng', 1, {
-      workerPath: '/vendor/tesseract/worker.min.js', corePath: '/vendor/tesseract/core', langPath: '/vendor/tesseract/lang',
+      cacheMethod: 'none',
+      workerPath: `${location.origin}/vendor/tesseract/worker.min.js`, corePath: `${location.origin}/vendor/tesseract/core`, langPath: `${location.origin}/vendor/tesseract/lang`,
       logger: (m) => { if (m.status === 'recognizing text') setStatus(`${ocrLabel} · ${Math.round(m.progress * 100)}%`); },
     });
   }
@@ -116,7 +118,7 @@ async function openFile(file) {
     refreshFind(); renderHistory();
   } catch (e) {
     console.error(e);
-    setStatus(''); alert('Could not open this file: ' + e.message);
+    setStatus(''); toast('Could not open this file: ' + e.message); // never a modal: it freezes the whole editor
   }
 }
 
@@ -356,14 +358,17 @@ function analyze(pg, ln, box, text, families) {
   const noise = Math.min(10, Math.sqrt(vn ? v / vn : 0));
 
   const a = ln.angle, { wT, hT } = trueSize(box, a);
-  let best = null;
+  let best = null, regular = null;
   for (const family of families) for (const weight of [400, 700]) {
     const f = fit(family, weight, text, wT, hT);
     if (!f) continue;
     const st = placeAt({ family, weight, size: f.size, hs: f.hs, angle: a, stroke: 0 }, text, box);
     const { score } = overlapScore(st, text, r, ink);
+    if (weight === 400 && (!regular || score > regular.score)) regular = { ...st, score };
     if (!best || score > best.score) best = { ...st, score };
   }
+  // heavy strokes cover more of the same ink, so bold always scores a little higher: take it only when it fits clearly better
+  if (best && best.weight === 700 && regular && best.score < regular.score * 1.06) best = regular;
   if (!best) return { ...placeAt({ family: families[0], weight: 400, size: hT, hs: 1, angle: a, stroke: 0 }, text, box), score: 0, color, bg, noise, blur: 0.5 };
 
   // stroke weight: erode/thicken until rendered ink area matches the scan's
@@ -939,13 +944,14 @@ function openEditor() {
   const st = styleFor(pg, ln, box, orig);
   const k = pg.el.clientWidth / pg.canvas.width;
   mctx.font = fontStr(st);
-  const fm = mctx.measureText('Hg'), asc = fm.fontBoundingBoxAscent, desc = fm.fontBoundingBoxDescent;
-  const lead = mctx.measureText(orig).actualBoundingBoxLeft; // drawGlyphs shifts the pen so ink starts at ox
+  // the field holds the scan's ink, not the font's em box: its ascent/descent are the ink of this very text
+  const fm = mctx.measureText(orig), asc = fm.actualBoundingBoxAscent, desc = fm.actualBoundingBoxDescent, padY = st.size * 0.12;
+  const lead = fm.actualBoundingBoxLeft; // drawGlyphs shifts the pen so ink starts at ox
 
   const inp = document.createElement('input');
   inp.className = 'inline'; inp.value = orig; inp.spellcheck = false; inp.setAttribute('aria-label', 'Edit text');
   Object.assign(inp.style, {
-    left: `${st.ox * k}px`, top: `${(st.oy - asc) * k}px`, height: `${(asc + desc) * k}px`, lineHeight: `${(asc + desc) * k}px`,
+    left: `${st.ox * k}px`, top: `${(st.oy - asc - padY) * k}px`, height: `${(asc + desc + 2 * padY) * k}px`, lineHeight: `${(asc + desc + 2 * padY) * k}px`,
     font: `${st.weight} ${st.size * k}px "${st.family}"`, textIndent: `${lead * k}px`,
     transformOrigin: `0 ${asc * k}px`, transform: `rotate(${st.angle}rad) scaleX(${st.hs})`,
   });

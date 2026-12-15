@@ -42,6 +42,7 @@ export const readBytes = (file: File) => file.arrayBuffer().then((b) => new Uint
 
 export function download(data: Uint8Array | Blob, name: string, type = 'application/pdf') {
   const blob = data instanceof Blob ? data : new Blob([data as BlobPart], { type });
+  void import('./historyRuntime').then((h) => h.recordDownload(blob, name, type));
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.appendChild(a);

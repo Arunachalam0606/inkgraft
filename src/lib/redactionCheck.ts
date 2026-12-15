@@ -120,3 +120,30 @@ export function imageCoverage(opList: OpList, OPS: Record<string, number>, vp: {
   });
   return Math.min(1, area / (vp.width * vp.height));
 }
+
+/**
+ * The page rectangle (fractions, top-left origin) of the one image that covers at least half of the page, or
+ * undefined. A scan placed on a page of its own colour is cropped to this before cleaning, so the backdrop never
+ * counts as paper. shortcut: only single image paints (the usual scan); form clipping is ignored.
+ */
+export function placedScan(opList: OpList, OPS: Record<string, number>, vp: Viewport): FRect | undefined {
+  const single = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject].filter((o) => o !== undefined));
+  const stack: Matrix6[] = [];
+  let ctm: Matrix6 = [1, 0, 0, 1, 0, 0], best: FRect | undefined;
+  opList.fnArray.forEach((fn, i) => {
+    const args = opList.argsArray[i] as unknown[];
+    if (fn === OPS.save || fn === OPS.paintFormXObjectBegin) {
+      stack.push(ctm);
+      if (fn === OPS.paintFormXObjectBegin && Array.isArray(args) && ((args[0] as ArrayLike<number> | undefined)?.length ?? 0) >= 6) ctm = mul(ctm, Array.from(args[0] as ArrayLike<number>).slice(0, 6) as Matrix6);
+    } else if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
+    else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) ctm = mul(ctm, args.slice(0, 6) as Matrix6);
+    else if (single.has(fn)) {
+      const p = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => vp.convertToViewportPoint(ctm[0] * u + ctm[2] * v + ctm[4], ctm[1] * u + ctm[3] * v + ctm[5]));
+      const x0 = Math.max(0, Math.min(...p.map((q) => q[0]))) / vp.width, x1 = Math.min(1, Math.max(...p.map((q) => q[0])) / vp.width);
+      const y0 = Math.max(0, Math.min(...p.map((q) => q[1]))) / vp.height, y1 = Math.min(1, Math.max(...p.map((q) => q[1])) / vp.height);
+      const r = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      if (r.w * r.h >= 0.5 && r.w * r.h > (best ? best.w * best.h : 0)) best = r;
+    }
+  });
+  return best && best.w * best.h <= 0.97 ? best : undefined;
+}

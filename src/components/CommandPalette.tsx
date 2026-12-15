@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { CornerDownLeft, Search } from 'lucide-react';
+import { Clock, CornerDownLeft, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CATEGORIES, TOOLS, toolHref, type Tool } from '../lib/registry';
+import { CATEGORIES, TOOLS, toolById, toolHref, type Tool } from '../lib/registry';
 import { navigate } from '../lib/router';
 import { pushRecent } from '../lib/prefs';
 
@@ -22,9 +22,12 @@ export function score(tool: Tool, q: string) {
   return total;
 }
 
+/** Pages of the app that the palette opens like tools. */
+const PAGES = [{ id: 'history', name: 'History', desc: 'Files and results kept on this device for 7 days.', category: 'page', icon: Clock, ready: true, href: '/history', keywords: 'recent files settings' } as unknown as Tool];
+
 export function openTool(tool: Tool) {
   if (!tool.ready) return;
-  pushRecent(tool.id);
+  if (toolById(tool.id)) pushRecent(tool.id);
   navigate(toolHref(tool));
 }
 
@@ -35,7 +38,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const list = useRef<HTMLDivElement>(null);
 
   const results = useMemo(
-    () => TOOLS.map((t) => ({ t, s: score(t, q) })).filter((r) => r.s > 0).sort((a, b) => Number(b.t.ready) - Number(a.t.ready) || b.s - a.s).map((r) => r.t),
+    () => [...PAGES, ...TOOLS].map((t) => ({ t, s: score(t, q) })).filter((r) => r.s > 0).sort((a, b) => Number(b.t.ready) - Number(a.t.ready) || b.s - a.s).map((r) => r.t),
     [q],
   );
 
@@ -80,7 +83,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                     <span className="grid size-9 place-items-center rounded-[10px] bg-surface-2"><Icon className="size-4" /></span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2 text-[14px] font-medium">{tool.name}{!tool.ready && <span className="rounded-full bg-surface-2 px-1.5 font-mono text-[10px] font-normal text-faint">Soon</span>}</span>
-                      <span className="block truncate text-[12.5px] text-muted"><span className="font-mono text-[11px] text-faint">{CATEGORIES.find((c) => c.id === tool.category)?.name}</span> · {tool.desc}</span>
+                      <span className="block truncate text-[12.5px] text-muted"><span className="font-mono text-[11px] text-faint">{CATEGORIES.find((c) => c.id === tool.category)?.name ?? 'Page'}</span> · {tool.desc}</span>
                     </span>
                     {active === i && tool.ready && <CornerDownLeft className="size-4 text-muted" />}
                   </button>

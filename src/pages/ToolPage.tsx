@@ -17,7 +17,7 @@ export default function ToolPage({ tool }: { tool: Tool }) {
   const cat = CATEGORIES.find((c) => c.id === tool.category)?.name;
   return (
     <DropProvider name={tool.name}>
-      <section className="ig-enter mx-auto flex min-h-[calc(100dvh-var(--chrome,0px))] w-full max-w-[1480px] flex-col px-4 pt-4 pb-8 sm:px-6 md:px-8 md:pt-6 lg:px-10">
+      <section className="ig-enter mx-auto flex w-full flex-1 max-w-[1480px] flex-col px-4 pt-4 pb-8 sm:px-6 md:px-8 md:pt-6 lg:px-10">
         <nav aria-label="Breadcrumb" className="mb-4 hidden items-center gap-1 text-[13px] text-muted md:flex">
           <button onClick={() => navigate('/')} className="group -ml-1 flex items-center gap-0.5 rounded-full py-1 pr-2 pl-1 transition-colors hover:text-fg">
             <ChevronLeft className="size-4 transition-transform group-hover:-translate-x-0.5" />All tools
