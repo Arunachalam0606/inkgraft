@@ -6,7 +6,7 @@ import { hasKana, loadBank, splitFaces } from './composeFonts.ts';
 import { detectPage, detectSheet } from './edges.ts';
 import { ORIGINAL, applyFilter, lumaPlane, type Img } from './filters.ts';
 import { pixels, toCanvas } from './pdf';
-import { ocrWorker, type SrcPage } from './raster';
+import { ocrWorker, osdWorker, type SrcPage } from './raster';
 import { applyEdits, pageInk, pageItems, toInk, binarize, extendEdges, findFills, findRules, inkMask, keepAsPixels, mergeReadings, planPage, prepForOcr, secondReading, separate, stretch, upscale, whitenPaper, type Box, type EditMap, type Fill, type Gray, type PageItem, type OcrLinePx, type PagePlan, type Patch, type PlacedWord, type Rgb, ROW_TO_SIZE, RTL } from './rebuild';
 import { estimateSkew } from './skew';
 import { faceBytes, matchFaces, type Family } from './rebuildFaces';
@@ -42,6 +42,32 @@ function deskew(img: Img): Img {
   const turned = pixels(out);
   out.width = out.height = 0;
   return { data: turned.data, width: w, height: h };
+}
+
+/** Turn a page lying on its side or upside down upright, by Tesseract's orientation detection on a small copy. Returns the clockwise turn applied (0, 90, 180 or 270). */
+async function upright(img: Img, osd: Awaited<ReturnType<typeof osdWorker>>): Promise<{ img: Img; deg: number }> {
+  // the detector needs black, separate letters of a fair size: a photo's small grey letters, or a threshold that keeps
+  // their soft halo, read as "too few characters" or a weak wrong guess. Two dark cut-offs; the surer answer wins.
+  const k = Math.min(2, 2600 / Math.max(img.width, img.height)), full = toCanvas(img), big = document.createElement('canvas');
+  big.width = Math.round(img.width * k); big.height = Math.round(img.height * k);
+  big.getContext('2d')!.drawImage(full, 0, 0, big.width, big.height);
+  const luma = lumaPlane(pixels(big)), sorted = Float32Array.from(luma).sort(), lo = sorted[Math.floor(0.02 * sorted.length)], hi = sorted[Math.floor(0.9 * sorted.length)];
+  let deg = 0, best = 2; // too little text to judge, or a weak guess: leave the page as it is
+  for (const f of [0.25, 0.4]) {
+    const t = lo + f * (hi - lo), bw = grayCanvas({ data: Uint8ClampedArray.from(luma, (v) => (v < t ? 0 : 255)), width: big.width, height: big.height });
+    const { degrees, confidence } = await osd.detect(bw).then(({ data }) => ({ degrees: data.orientation_degrees ?? 0, confidence: data.orientation_confidence ?? 0 }), () => ({ degrees: 0, confidence: 0 }));
+    bw.width = bw.height = 0;
+    if (confidence > best) { best = confidence; deg = degrees; }
+  }
+  big.width = big.height = 0;
+  if (![90, 180, 270].includes(deg)) { full.width = full.height = 0; return { img, deg: 0 }; }
+  const quarter = deg !== 180, out = document.createElement('canvas'), ctx = out.getContext('2d')!;
+  out.width = quarter ? img.height : img.width; out.height = quarter ? img.width : img.height;
+  ctx.translate(out.width / 2, out.height / 2); ctx.rotate((deg * Math.PI) / 180); ctx.drawImage(full, -img.width / 2, -img.height / 2);
+  full.width = full.height = 0;
+  const turned = pixels(out);
+  out.width = out.height = 0;
+  return { img: { data: turned.data, width: turned.width, height: turned.height }, deg };
 }
 
 const toBlob = (c: HTMLCanvasElement, type: string, quality?: number) => new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Out of memory'))), type, quality));
@@ -174,7 +200,7 @@ async function typesetter(read: ReadPage[], extra: string) {
 export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: boolean; keepUnsure?: boolean; retype?: boolean; onStatus?: (s: string) => void } = {}): Promise<Scan> {
   const status = o.onStatus ?? (() => undefined);
   status('Loading the text engine');
-  const worker = await ocrWorker(undefined, langs);
+  const worker = await ocrWorker(undefined, langs), osd = await osdWorker();
   // pass 1: clean and read every page. The cleaned page is kept as a PNG so long documents don't hold raw pixels.
   const read: ReadPage[] = [];
   try {
@@ -183,7 +209,9 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       const p = pages[i], rendered = await p.render(Math.min(DPI, (MAX_SIDE * 72) / Math.max(p.w, p.h)));
       let img: Img = pixels(rendered);
       rendered.width = rendered.height = 0;
-      const flat0 = flatten(img, !!o.photo), turned0 = deskew(flat0), fixed = [...(p.cropped ? ['cropped to the scanned image'] : []), ...(flat0 !== img ? ['cropped'] : []), ...(turned0 !== flat0 ? ['straightened'] : [])];
+      // corners first (they are found at any angle), then a quarter or half turn, then the last few degrees of tilt
+      const flat0 = flatten(img, !!o.photo), up = await upright(flat0, osd), turned0 = deskew(up.img);
+      const fixed = [...(p.cropped ? ['cropped to the scanned image'] : []), ...(flat0 !== img ? ['cropped'] : []), ...(up.deg ? [`turned ${up.deg}°`] : []), ...(turned0 !== up.img ? ['straightened'] : [])];
       img = turned0;
       const input = toCanvas(img);
       // first only deskew (rotateAuto); the deskewed image comes back as imageColor
@@ -207,10 +235,10 @@ export async function readScan(pages: SrcPage[], langs: string[], o: { photo?: b
       const family = await matchFaces(lines, inkMask(lumaPlane(flat), flat.width, flat.height), flat.width);
       const marks = toCanvas(flat);
       // the page width in points is kept (a flattened photo changes shape, so the height follows the pixels)
-      read.push({ png: await toBlob(canvas, 'image/png'), flat: await toBlob(marks, 'image/png'), w: p.w, h: (p.w * canvas.height) / canvas.width, lines, fills: fills.map(({ x, y, w, h, color }) => ({ x, y, w, h, color })), family, fixed });
+      read.push({ png: await toBlob(canvas, 'image/png'), flat: await toBlob(marks, 'image/png'), w: up.deg % 180 ? p.h : p.w, h: (p.w * canvas.height) / canvas.width, lines, fills: fills.map(({ x, y, w, h, color }) => ({ x, y, w, h, color })), family, fixed });
       canvas.width = canvas.height = marks.width = marks.height = 0;
     }
-  } finally { await worker.terminate(); }
+  } finally { await worker.terminate(); await osd.terminate(); }
 
   const set = await typesetter(read, ''), scan: Scan = { pages: [], review: [] };
   for (let i = 0; i < read.length; i++) {
@@ -312,6 +340,11 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
         const under = src.fills.findLast((f) => cx >= f.x && cx < f.x + f.w && cy >= f.y && cy < f.y + f.h);
         x.fillStyle = under ? `rgb(${under.color})` : '#fff';
         x.fillRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
+      }
+      // removed dust never cuts into a picture that is kept: where they overlap, the kept picture's own pixels come back
+      for (const d of dust) for (const p of patches) {
+        const x0 = Math.max(d.box.x - 2, p.x), y0 = Math.max(d.box.y - 2, p.y), x1 = Math.min(d.box.x + d.box.w + 2, p.x + p.w), y1 = Math.min(d.box.y + d.box.h + 2, p.y + p.h);
+        if (x1 > x0 && y1 > y0) x.drawImage(canvas, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
       }
     }
     // typeset first: each typed word, kept word and piece of a line's own ink takes its place in the flow

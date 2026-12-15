@@ -89,6 +89,31 @@ export function secondReading(text: string, alts: string[], other: string): { su
   return { sure: false, alts: read ? [read, ...alts.filter((a) => a !== read)] : alts };
 }
 
+const DECIMAL = /\d[.,]\d{1,4}$/, WHOLE = /^\p{Sc}?\d{2,}$/u, NUMBER = /^\p{Sc}?\d[\d,.]*$/u;
+/**
+ * Words that are probably an amount whose decimal point the reader lost ("522" for 5.22): a whole number of two or more
+ * digits, right-aligned in a column where most numbers have decimals. Such a word must not be typed as sure.
+ */
+export function lostDecimals(lines: OcrLinePx[]): Set<OcrWordPx> {
+  const nums = lines.flatMap((l) => l.words.filter((o) => NUMBER.test(o.text.trim()))), out = new Set<OcrWordPx>();
+  for (const o of nums) {
+    if (!WHOLE.test(o.text.trim())) continue;
+    const right = o.box.x + o.box.w, col = nums.filter((n) => n !== o && Math.abs(n.box.x + n.box.w - right) <= Math.max(6, o.box.h));
+    const dec = col.filter((n) => DECIMAL.test(n.text.trim())).length;
+    if (dec >= 2 && dec >= 0.6 * col.length) out.add(o);
+  }
+  return out;
+}
+
+/** Lines without words the reader returned twice: a word lying mostly inside another word whose text already holds it ("15" inside "Mar 15 2024"). */
+export function dropRepeats(lines: OcrLinePx[]): OcrLinePx[] {
+  const all = lines.flatMap((l) => l.words);
+  const inside = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)) >= 0.7 * a.w * a.h;
+  const norm = (t: string) => t.replace(/[^\p{L}\p{N}]/gu, '');
+  const repeat = (o: OcrWordPx) => norm(o.text) !== '' && all.some((b) => b !== o && b.text.length > o.text.length && inside(o.box, b.box) && norm(b.text).includes(norm(o.text)));
+  return lines.map((l) => ({ ...l, words: l.words.filter((o) => !repeat(o)) }));
+}
+
 export function keepAsPixels(word: OcrWordPx, hasGlyphs: boolean, lineMedianH: number) {
   // digits, amounts and bare punctuation (often a stray edge or stain) need near certainty
   const shaky = /[\p{N}\p{Sc}]/u.test(word.text) || !/\p{L}/u.test(word.text);
@@ -511,7 +536,8 @@ const union = (boxes: Box[]): Box => {
 export function findFigures(mask: Uint8Array, w: number, h: number, text: Box[], rules: Rule[] = [], dots = false): Box[] {
   const left = mask.slice();
   const lineBoxes = rules.map((r) => ({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }));
-  for (const b of [...text.map((t) => grow(t, 3, w, h)), ...lineBoxes.map((b, i) => grow(b, rules[i].t / 2 + 2, w, h))]) {
+  // a word's soft edge (a blurred photo, a faint scan) reaches past its box in proportion to its size: a fixed margin leaves slivers
+  for (const b of [...text.map((t) => grow(t, Math.max(3, Math.round(0.2 * Math.min(t.w, t.h))), w, h)), ...lineBoxes.map((b, i) => grow(b, rules[i].t / 2 + 2, w, h))]) {
     for (let y = b.y; y < b.y + b.h; y++) left.fill(0, y * w + b.x, y * w + b.x + b.w);
   }
   const C = 8, gw = Math.ceil(w / C), gh = Math.ceil(h / C), cells = new Uint16Array(gw * gh);
@@ -784,7 +810,9 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   let read = 0; // words that count toward the page
   const typedLines: OcrLinePx[] = [], bases: number[] = []; // bases: OCR baseline of each typed line
   const text: Box[] = [], typedRules: Rule[] = [], edge: Box[] = [];
+  lines = dropRepeats(lines);
   const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
+  const lost = lostDecimals(lines);
   const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
   // a short, thin mark well outside the text block and in the outer 5% of the page is the scanner's edge shadow read as
   // "1" or "|" (alone, or joined onto a line across the margin): offered as an edge mark, never typed. A wide mark there
@@ -811,11 +839,19 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     edge.push(...margin);
     text.push(...margin);
     const words = line.words.filter((o) => !ruled.includes(o) && o.text.trim() && onSheet(o.box) && !inMargin(o) && !(/^[|_\-–—=]+$/.test(o.text) && Math.max(o.box.w, o.box.h) >= minRun(Math.min(w, h))))
-      .map((o) => ({ ...o, box: grow(o.box, 0, w, h) }));
+      .map((o) => ({ ...o, box: grow(o.box, 0, w, h), ...(lost.has(o) && { conf: Math.min(o.conf, MIN_CONF_DIGITS - 1) }) }));
     if (!words.length) continue;
+    // a box never runs into the next word on its line: the reader sometimes boxes "Net" over "Net 10 EOM", and a typed
+    // word's box is blanked out of every picture, so the kept "10" beside it would vanish
+    for (const o of words) {
+      const next = words.filter((n) => n !== o && n.box.x > o.box.x).reduce<OcrWordPx | undefined>((a, n) => (!a || n.box.x < a.box.x ? n : a), undefined);
+      if (next && o.box.x + o.box.w > next.box.x) o.box = { ...o.box, w: Math.max(1, next.box.x - o.box.x - 1) };
+    }
     read += words.length;
     const medianH = median(words.map((o) => o.box.h)), firstPatch = plan.patches.length;
-    const shaky = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH));
+    // a short reading far narrower than its letters need at this line's size is a mark read as text (":" read as "H")
+    const narrow = (o: OcrWordPx) => o.text.trim().length <= 3 && !/[1Iiljtf|!.,:;'"()\[\]]/.test(o.text) && o.box.w < 0.4 * unitWidth(o.text.trim()) * (line.rowHeight / ROW_TO_SIZE);
+    const shaky = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH) || narrow(o));
     // pictures either way: no letters in our fonts, far taller than the line, or nothing readable (handwriting, stamps,
     // stray marks). keepUnsure also keeps everything below the confidence bar.
     const kept = words.map((o, i) => (keepUnsure ? shaky[i]
@@ -827,7 +863,14 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     // a box that spans two rows is clipped to this line's band, or it would carry the next row's ink along with the line
     const { x0, y0, x1, y1 } = line.baseline, slope = x1 === x0 ? 0 : (y1 - y0) / (x1 - x0), row = line.rowHeight;
     const patch = (box: Box, clipped = false, o?: OcrWordPx) => {
-      const g = grow(box, 2, w, h), base = y0 + slope * (g.x + g.w / 2 - x0), top = base - 1.1 * row, bottom = top + 1.45 * row;
+      const g = grow(box, 2, w, h);
+      // the padding must not take the edge of a neighbouring word: once that word is typed elsewhere, its sliver would show as a "|"
+      for (const n of words) {
+        if (n.box === box || n.box.y > g.y + g.h || n.box.y + n.box.h < g.y) continue;
+        if (n.box.x >= box.x + box.w && n.box.x < g.x + g.w) g.w = n.box.x - g.x;
+        if (n.box.x + n.box.w <= box.x && n.box.x + n.box.w > g.x) { g.w -= n.box.x + n.box.w - g.x; g.x = n.box.x + n.box.w; }
+      }
+      const base = y0 + slope * (g.x + g.w / 2 - x0), top = base - 1.1 * row, bottom = top + 1.45 * row;
       const kind = o && Math.max(box.w, box.h) <= 14 && !/[\p{L}\p{N}]/u.test(o.text) ? 'dot' as const : 'symbol' as const;
       const read = o && o.text.trim() && hasGlyphs(o.text) ? { text: o.text, box: o.box, baseY: y0 + slope * (o.box.x + o.box.w / 2 - x0), size: lineSize(row, [o], unitWidth), bold: !!o.bold, color: inkColor(rgba, mask, w, o.box) } : undefined;
       if (clipped && g.h > 1.5 * row && bottom > Math.max(g.y, top)) { const y = Math.max(g.y, top); plan.patches.push({ ...g, y, h: Math.min(g.y + g.h, bottom) - y, line: typedLines.length, base, kind, read }); }
