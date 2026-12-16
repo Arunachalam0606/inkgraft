@@ -719,3 +719,11 @@ test('a word box that runs over the next word is cut at it, so the next word is 
   const net = p.words.find((x) => x.text === 'Net')!;
   assert.ok(net.box.x + net.box.w <= 143);
 });
+
+test('a word on a line with a lower baseline keeps its own: it is never typed below its box', () => {
+  const { w, h, rgba } = page(1300, 300), m = mask(w, h);
+  const line = { words: [word('NORTHWIND', 96, 97, 120, 300, 60), word('INVOICE', 96, 1037, 113, 176, 31)], baseline: { x0: 97, y0: 176, x1: 1213, y1: 176 }, rowHeight: 60 };
+  const p = planPage([line], m, rgba, w, h, () => true, unit);
+  const inv = p.words.find((x) => x.text === 'INVOICE')!;
+  assert.ok(inv.baseY <= 113 + 31, `baseline ${inv.baseY} sits within the word`);
+});
