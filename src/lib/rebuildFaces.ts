@@ -34,11 +34,18 @@ export interface RatedWord { word: OcrWordPx; over: number; step: number; shape:
 
 /** Sets `bold` on the rated words. Ink weight alone is noisy, so short words need clearer proof, a lone bold word needs a bold neighbour, and a mostly bold line is bold throughout. */
 export function smoothBold(rated: RatedWord[], lines: OcrLinePx[]) {
-  const usual = median(rated.map((r) => r.over));
+  const page = median(rated.map((r) => r.over)), NEAR = 30;
+  const mid = (r: RatedWord) => [r.word.box.x + r.word.box.w / 2, r.word.box.y + r.word.box.h / 2];
+  // the usual weight around each word: light falling unevenly across a photo makes a whole region print heavier, not bold
+  const usualAt = (r: RatedWord) => {
+    if (rated.length <= NEAR) return page;
+    const [x, y] = mid(r);
+    return median(rated.map((o) => { const [ox, oy] = mid(o); return { d: (ox - x) ** 2 + (oy - y) ** 2, over: o.over }; }).sort((a, b) => a.d - b.d).slice(0, NEAR).map((o) => o.over));
+  };
   // large letters have enough pixels for their shape to decide; small ones are judged by weight alone
   for (const r of rated) {
     const k = r.word.text.length <= 3 ? 0.9 : 0.45;
-    r.word.bold = r.word.box.h >= 44 ? r.shape > 0 : r.over > usual * (1 + k * (r.step - 1));
+    r.word.bold = r.word.box.h >= 44 ? r.shape > 0 : r.over > usualAt(r) * (1 + k * (r.step - 1));
   }
   const raw = new Set(rated.filter((r) => r.word.bold).map((r) => r.word));
   for (const line of lines) {

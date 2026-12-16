@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { applyEdits, changeMarks, confirmChoice, confirmSummary, pageInk, pageItems, printedDashes, rulesOnEdge, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, mergeReadings, onPaper, paperMask, planPage, prepForOcr, secondReading, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { applyEdits, changeMarks, confirmChoice, confirmSummary, pageInk, pageItems, printedDashes, rulesOnEdge, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, lostDecimals, dropRepeats, mergeReadings, onPaper, paperMask, planPage, prepForOcr, secondReading, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -678,4 +678,44 @@ test('secondReading: only an exact match without digits becomes sure; disagreeme
   assert.equal(secondReading('₹', [], '₹').sure, false);
   assert.deepEqual(secondReading('Bamk', ['Bank', 'Barik'], 'Bank'), { sure: false, alts: ['Bank', 'Barik'] });
   assert.deepEqual(secondReading('Bamk', ['x'], ''), { sure: false, alts: ['x'] });
+});
+
+test('lostDecimals: a whole number in a column of decimal amounts is suspect; a column of counts is not', () => {
+  const at = (text: string, right: number, y: number) => word(text, 96, right - 40, y, 40, 12);
+  const amounts = [at('18.65', 500, 10), at('522', 500, 30), at('2.72', 500, 50), at('0.82', 500, 70), at('10.51', 500, 90)];
+  const counts = [at('5', 200, 10), at('2', 200, 30), at('10', 200, 50), at('20', 200, 70)];
+  const lines = [...amounts, ...counts].map((o) => ({ words: [o], baseline: { x0: 0, y0: 0, x1: 0, y1: 0 }, rowHeight: 20 }));
+  const out = lostDecimals(lines);
+  assert.deepEqual([...out].map((o) => o.text), ['522']);
+});
+
+test('a short reading far narrower than its letters need is unsure: a colon read as "H"', () => {
+  const { w, h, rgba } = page(600, 200), m = mask(w, h);
+  const p = planPage([row([word('Phone', 96, 10, 10, 55, 20), word('H', 95, 70, 14, 4, 14), word('(555)', 96, 80, 10, 47, 20)])], m, rgba, w, h, () => true, unit);
+  assert.ok(p.words.find((x) => x.text === 'H')?.unsure ?? !p.words.some((x) => x.text === 'H'), 'the "H" is not typed as sure');
+  assert.ok(!p.words.find((x) => x.text === 'Phone')!.unsure);
+});
+
+test('smoothBold: a region printed heavier by uneven light is not bold; a heavy word inside it still is', () => {
+  const at = (text: string, over: number, x: number, y: number) => { const r = rate(text, over); r.word.box = { x, y, w: 50, h: 20 }; return r; };
+  const top = Array.from({ length: 30 }, (_, i) => at(`top${i}`, 1, (i % 6) * 60, Math.floor(i / 6) * 30));
+  const low = Array.from({ length: 30 }, (_, i) => at(`low${i}`, 1.3, (i % 6) * 60, 400 + Math.floor(i / 6) * 30));
+  const heavy = at('Total', 1.3 * 1.5, 0, 550);
+  const all = [...top, ...low, heavy];
+  smoothBold(all, all.map((r) => line(r.word)));
+  assert.ok(low.every((r) => !r.word.bold), 'the darker half is not bold');
+  assert.equal(heavy.word.bold, true);
+});
+
+test('dropRepeats: a word read twice, once alone and once inside a longer word, is kept once', () => {
+  const l = (...ws: OcrWordPx[]) => ({ words: ws, baseline: { x0: 0, y0: 0, x1: 0, y1: 0 }, rowHeight: 20 });
+  const out = dropRepeats([l(word('Mar 15 2024', 90, 100, 10, 120, 20)), l(word('15', 90, 142, 10, 20, 20), word('2024', 90, 175, 12, 43, 18)), l(word('15', 90, 400, 10, 20, 20))]);
+  assert.deepEqual(out.map((x) => x.words.map((o) => o.text)), [['Mar 15 2024'], [], ['15']]);
+});
+
+test('a word box that runs over the next word is cut at it, so the next word is not blanked', () => {
+  const { w, h, rgba } = page(600, 200), m = mask(w, h);
+  const p = planPage([row([word('Net', 96, 100, 10, 114, 20), word('10', 80, 143, 10, 20, 20), word('EOM', 96, 175, 10, 40, 20)])], m, rgba, w, h, () => true, unit);
+  const net = p.words.find((x) => x.text === 'Net')!;
+  assert.ok(net.box.x + net.box.w <= 143);
 });

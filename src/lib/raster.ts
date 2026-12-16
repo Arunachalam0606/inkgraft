@@ -160,14 +160,17 @@ export async function addImagePage(out: PDFDocument, img: Img, w: number, h: num
 }
 
 /** Script of a scanned page ("Latin", "Tamil", "Han"...) from Tesseract's orientation and script detection, or undefined when unsure. */
+/** A Tesseract worker for orientation and script detection only (self-hosted `osd` data). */
+export const osdWorker = () => createWorker('osd', 0, {
+  cacheMethod: 'none',
+  workerPath: `${location.origin}/vendor/tesseract/worker.min.js`,
+  corePath: `${location.origin}/vendor/tesseract/core`,
+  langPath: `${location.origin}/vendor/tesseract/lang`,
+  logger: () => undefined,
+});
+
 export async function detectPageScript(doc: PDFDocumentProxy, n: number): Promise<string | undefined> {
-  const worker = await createWorker('osd', 0, {
-    cacheMethod: 'none',
-    workerPath: `${location.origin}/vendor/tesseract/worker.min.js`,
-    corePath: `${location.origin}/vendor/tesseract/core`,
-    langPath: `${location.origin}/vendor/tesseract/lang`,
-    logger: () => undefined,
-  });
+  const worker = await osdWorker();
   try {
     const c = await renderPage(doc, n, { scale: 1.5 });
     const { data } = await worker.detect(c);
