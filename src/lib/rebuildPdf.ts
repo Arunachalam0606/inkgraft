@@ -333,12 +333,25 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       blank.width = plan.w; blank.height = plan.h;
       const x = blank.getContext('2d')!;
       x.drawImage(canvas, 0, 0);
+      // no fill found under a word (a tinted header band the fill finder missed on a slanted photo): blank with the ground
+      // beside the word, not with white, or the band shows white holes
+      const page0 = canvas.getContext('2d', { willReadFrequently: true })!;
+      const around = (b: Box) => {
+        const g = 4, x0 = Math.max(0, Math.floor(b.x - g)), y0 = Math.max(0, Math.floor(b.y - g)), ww = Math.min(plan.w - x0, Math.ceil(b.w + 2 * g)), hh = Math.min(plan.h - y0, Math.ceil(b.h + 2 * g));
+        if (ww <= 2 * g || hh <= 2 * g) return '#fff';
+        const d = page0.getImageData(x0, y0, ww, hh).data, ring: number[][] = [];
+        // the strips left and right of the word, over its middle rows: above and below may already be outside a thin band
+        for (let yy = Math.floor(hh / 4); yy < Math.ceil((3 * hh) / 4); yy++) for (let xx = 0; xx < ww; xx++) if (xx < 3 || xx >= ww - 3) { const i = (yy * ww + xx) * 4; ring.push([d[i], d[i + 1], d[i + 2]]); }
+        ring.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
+        const [r, gg, bb] = ring[Math.floor(0.6 * (ring.length - 1))];
+        return `rgb(${r},${gg},${bb})`;
+      };
       // only the words that will be typed are blanked: a word kept as a picture must keep its own pixels, or its patch is a hole
       for (const { box } of [...words, ...dust]) {
         // blank with the colour behind the word: the smallest fill holding its centre, else paper
         const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
         const under = src.fills.findLast((f) => cx >= f.x && cx < f.x + f.w && cy >= f.y && cy < f.y + f.h);
-        x.fillStyle = under ? `rgb(${under.color})` : '#fff';
+        x.fillStyle = under ? `rgb(${under.color})` : around(box);
         x.fillRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
       }
       // removed dust never cuts into a picture that is kept: where they overlap, the kept picture's own pixels come back
@@ -376,12 +389,16 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
         if (justify) { const e = (block.right * k - x - total) / (slots.length - 1); if (e >= 0 && e <= 4 * space) gap = e; }
         else if (alone && intact && block.align === 'center') x = ((x0 + x1) / 2) * k - span / 2;
         else if (alone && intact && block.align === 'right') x = x1 * k - span;
+        // a cell of figures is right-aligned on the scan (quantities, prices): our wider digits grow leftwards, not into the rule
+        else if (intact && slots.every((sl) => sl.word && /^\p{Sc}?[\d.,:%-]+$/u.test(sl.word.text))) x = x1 * k - span;
         let fit = 1;
         if (!justify) {
           // never start under a kept picture, or on the column before it
           const from = Math.max(0, end, ...walls.filter((b) => b.x + b.w <= x0 + 2).map((b) => (b.x + b.w) * k));
           // our font can run wider than the scan's: squeeze the line (to 75%) into the room before the next kept picture
-          const room = Math.min(Infinity, ...walls.filter((b) => b.x >= x1 - 2).map((b) => b.x * k)) - x;
+          // a table's column rule is a wall too
+          const ruled = rules.filter((r) => Math.abs(r.x1 - r.x0) < 0.2 * Math.abs(r.y1 - r.y0) && r.x0 >= x1 - 2 && Math.min(r.y0, r.y1) < line.baseline && Math.max(r.y0, r.y1) > line.baseline - 0.7 * line.size).map((r) => (r.x0 - r.t) * k);
+          const room = Math.min(Infinity, ...walls.filter((b) => b.x >= x1 - 2).map((b) => b.x * k), ...ruled) - x;
           if (span > room) fit = Math.max(0.75, room / span);
           x = Math.max(from, Math.min(x, x + room - span * fit));
         }

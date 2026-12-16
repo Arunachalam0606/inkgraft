@@ -2,7 +2,7 @@
 // blocks, alignment and size classes. Pure; the page is typeset from this so rows and columns line up.
 import { ROW_TO_SIZE, type Box, type OcrLinePx } from './rebuild.ts';
 
-export interface Segment { x0: number; x1: number; text: string; first: number; last: number } // word indices; x0 is snapped to a tab stop
+export interface Segment { x0: number; x1: number; text: string; first: number; last: number; wall?: boolean } // word indices; x0 is snapped to a tab stop; wall: a rule or box side runs just left of it
 export interface LayoutLine {
   src: number; x0: number; x1: number; baseline: number; size: number; cls: number; bold: boolean;
   heading: boolean; marker: boolean; justified: boolean; segments: Segment[];
@@ -63,10 +63,14 @@ export function layoutPage(input: OcrLinePx[], { pageW, para }: LayoutOptions): 
     };
   });
 
-  // two lines on top of each other (OCR read one band as two) would print over each other: push the lower one down
+  // two lines on top of each other (OCR read one band as two) would print over each other: push the lower one down.
+  // Only when their words really overlap: two lines that merely sit close (small print under a big name, a box number
+  // under a heading) are drawn where the scan has them, or the push carries their pictures onto the rules below.
   const gap = (l: LayoutLine) => (1.15 * l.size) / ROW_TO_SIZE; // size is a row height: 1.15 em of type
+  const area = (b: Box) => b.w * b.h, cover = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const onTop = (i: number, j: number) => rows[i].words.some((a) => rows[j].words.some((b) => cover(a.box, b.box) >= 0.5 * Math.min(area(a.box), area(b.box))));
   lines.forEach((l, i) => {
-    for (const p of lines.slice(0, i)) if (l.x0 < p.x1 && p.x0 < l.x1 && l.baseline - p.baseline < gap(l)) l.baseline = p.baseline + gap(l);
+    lines.slice(0, i).forEach((p, j) => { if (l.x0 < p.x1 && p.x0 < l.x1 && l.baseline - p.baseline < gap(l) && onTop(i, j)) l.baseline = p.baseline + gap(l); });
   });
 
   // tab stops: left edges within 1.2% of the page width share one x
@@ -118,11 +122,44 @@ export function lineColumns(line: LayoutLine, stopUse: Map<number, number>): Seg
   for (const s of line.segments) {
     const col = out[out.length - 1], prev = col?.[col.length - 1], gap = prev ? s.x0 - prev.x1 : 0;
     // a very wide gap is a layout break (a footer's two ends) whatever stop it snapped to
-    const column = gap >= 4 * em || (gap >= COLUMN_GAP * em && (stopUse.get(s.x0) ?? 0) >= 2);
+    const column = !!s.wall || gap >= 4 * em || (gap >= COLUMN_GAP * em && (stopUse.get(s.x0) ?? 0) >= 2);
     if (col && !column) col.push(s); else out.push([s]);
   }
   return out;
 }
+/** A vertical rule or a box side: `x` and the rows it spans (page pixels). */
+export interface Wall { x: number; y0: number; y1: number }
+/**
+ * Segments cut wherever a vertical rule or box side runs between two of their words. A table's cells and the inside and
+ * outside of a box are separate columns, each typed from its own scanned place: without the cut, a narrow quantity cell
+ * and the item code beside it ran together as "5 9637" and the code drifted out of its column.
+ * `input` is the layout's input; segment word indices count its non-empty words.
+ */
+export function cutAtWalls(layout: ScanLayout, input: OcrLinePx[], walls: Wall[]): ScanLayout {
+  if (!walls.length) return layout;
+  for (const line of layout.lines) {
+    const ws = input[line.src].words.filter((o) => o.text.trim()), out: Segment[] = [];
+    for (const seg of line.segments) {
+      let cur: Segment = { ...seg };
+      for (let k = seg.first; k < seg.last; k++) {
+        const a = ws[k], b = ws[k + 1], mid = b.box.y + b.box.h / 2;
+        if (!walls.some((w) => w.x > a.box.x + a.box.w && w.x < b.box.x && mid >= w.y0 && mid <= w.y1)) continue;
+        out.push({ ...cur, last: k, x1: a.box.x + a.box.w, text: ws.slice(cur.first, k + 1).map((o) => o.text).join(' ') });
+        cur = { x0: b.box.x, x1: seg.x1, first: k + 1, last: seg.last, text: '', wall: true };
+      }
+      out.push({ ...cur, text: ws.slice(cur.first, cur.last + 1).map((o) => o.text).join(' ') });
+    }
+    // segments the layout already split are a column too when a rule runs between them
+    out.forEach((g, i) => {
+      if (!i || g.wall) return;
+      const a = ws[out[i - 1].last], b = ws[g.first], mid = b.box.y + b.box.h / 2;
+      if (walls.some((w) => w.x > a.box.x + a.box.w && w.x < b.box.x && mid >= w.y0 && mid <= w.y1)) g.wall = true;
+    });
+    line.segments = out;
+  }
+  return layout;
+}
+
 /** How many lines start a segment at each tab stop: a stop only one line uses is not a column. */
 export function stopsUsed(layout: ScanLayout): Map<number, number> {
   const use = new Map<number, number>();

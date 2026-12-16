@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutPage } from '../src/lib/scanLayout.ts';
+import { cutAtWalls, layoutPage, lineColumns } from '../src/lib/scanLayout.ts';
 import { ROW_TO_SIZE, type OcrLinePx } from '../src/lib/rebuild.ts';
 
 const W = 1000;
@@ -76,4 +76,35 @@ test('neighbouring lines of 20 / 22 / 24 px are one size, a 32 px heading stays 
   const { sizes, lines } = layoutPage(rows, { pageW: W });
   assert.equal(sizes.length, 2);
   assert.equal(new Set(lines.slice(0, 3).map((l) => l.size)).size, 1);
+});
+
+test('lines that sit close but do not overlap keep their baselines; a band read twice is still pushed apart', () => {
+  const w = (text: string, x: number, y: number, ww: number, h: number) => ({ text, conf: 96, box: { x, y, w: ww, h } });
+  const ln = (words: ReturnType<typeof w>[], rowHeight: number) => ({ words, baseline: { x0: 0, y0: 0, x1: 0, y1: 0 }, rowHeight });
+  // a big name, then small print that starts just under it
+  const near = layoutPage([ln([w('NORTHWIND', 100, 120, 500, 56)], 56), ln([w('Linen', 160, 182, 60, 16), w('services', 230, 182, 80, 16)], 18)], { pageW: 1200 });
+  assert.equal(Math.round(near.lines[1].baseline), 198, 'small print stays where the scan has it');
+  // the same band read twice: the boxes overlap, so the lower line moves down
+  const twice = layoutPage([ln([w('abc', 250, 10, 60, 20)], 20), ln([w('abc', 250, 15, 60, 20)], 20)], { pageW: 600 });
+  assert.ok(twice.lines[1].baseline > 35);
+});
+
+test('cutAtWalls: a rule between a quantity and its item code makes them two columns; words with no rule between stay one', () => {
+  const w = (text: string, x: number, ww: number) => ({ text, conf: 96, box: { x, y: 100, w: ww, h: 18 } });
+  const input = [{ words: [w('5', 150, 10), w('9637', 172, 45), w('Wet', 290, 35), w('Mop', 330, 40)], baseline: { x0: 0, y0: 118, x1: 0, y1: 118 }, rowHeight: 20 }];
+  const lay = cutAtWalls(layoutPage(input, { pageW: 1000 }), input, [{ x: 166, y0: 60, y1: 400 }]);
+  const segs = lay.lines[0].segments;
+  assert.deepEqual(segs.map((g) => g.text), ['5', '9637', 'Wet Mop']);
+  assert.equal(segs[1].wall, true);
+  assert.deepEqual(lineColumns(lay.lines[0], new Map()).map((c) => c.map((g) => g.text).join(' ')), ['5', '9637 Wet Mop'], 'the rule starts a column; the next gap has no rule and is typing');
+  // a rule outside the line's rows cuts nothing
+  const free = cutAtWalls(layoutPage(input, { pageW: 1000 }), input, [{ x: 166, y0: 300, y1: 400 }]);
+  assert.equal(free.lines[0].segments[0].text.startsWith('5 9637'), true);
+});
+
+test('cutAtWalls: segments already apart get the wall flag when a rule runs between them', () => {
+  const w = (text: string, x: number, ww: number) => ({ text, conf: 96, box: { x, y: 100, w: ww, h: 18 } });
+  const input = [{ words: [w('5', 186, 11), w('9637', 217, 45), w('Wet', 354, 40)], baseline: { x0: 0, y0: 118, x1: 0, y1: 118 }, rowHeight: 20 }];
+  const lay = cutAtWalls(layoutPage(input, { pageW: 1300 }), input, [{ x: 207, y0: 60, y1: 400 }]);
+  assert.deepEqual(lineColumns(lay.lines[0], new Map()).map((c) => c.map((g) => g.text).join(' ')), ['5', '9637', 'Wet'], 'the rule makes 5 and 9637 two columns (the wide gap before Wet already was)');
 });
