@@ -1,7 +1,7 @@
 // Plan how to rebuild a scanned page as clean text, rules and picture crops. Pure, working-image pixels; tests/rebuild.test.ts
 // OCR text is only ever copied: never corrected, guessed or altered.
 import { threshold } from './filters.ts';
-import { layoutPage, type ScanLayout } from './scanLayout.ts';
+import { cutAtWalls, layoutPage, type ScanLayout } from './scanLayout.ts';
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface OcrWordPx { text: string; conf: number; box: Box; bold?: boolean; alts?: string[]; agreed?: boolean }
@@ -112,6 +112,22 @@ export function dropRepeats(lines: OcrLinePx[]): OcrLinePx[] {
   const norm = (t: string) => t.replace(/[^\p{L}\p{N}]/gu, '');
   const repeat = (o: OcrWordPx) => norm(o.text) !== '' && all.some((b) => b !== o && b.text.length > o.text.length && inside(o.box, b.box) && norm(b.text).includes(norm(o.text)));
   return lines.map((l) => ({ ...l, words: l.words.filter((o) => !repeat(o)) }));
+}
+
+/**
+ * Lines cut wherever the words leave a gap of six text heights (a column, not a space): the reader often returns one line across the whole
+ * page (a company address on the left, an invoice date on the right), and one baseline for both pulls the far column
+ * up or down onto the rules of a box. Each part keeps the line's baseline geometry and paragraph.
+ */
+export function splitColumns(lines: OcrLinePx[]): OcrLinePx[] {
+  return lines.flatMap((l) => {
+    const ws = [...l.words].sort((a, b) => a.box.x - b.box.x), h = median(ws.map((o) => o.box.h)), parts: OcrWordPx[][] = [];
+    for (const o of ws) {
+      const part = parts[parts.length - 1], prev = part?.[part.length - 1];
+      if (prev && o.box.x - (prev.box.x + prev.box.w) < 6 * h) part.push(o); else parts.push([o]);
+    }
+    return parts.length < 2 ? [l] : parts.map((words) => ({ ...l, words }));
+  });
 }
 
 export function keepAsPixels(word: OcrWordPx, hasGlyphs: boolean, lineMedianH: number) {
@@ -262,6 +278,15 @@ export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
     if (onPaper(sheet, w, h, { x: x0 * CELL, y: y0 * CELL, w: bw * CELL, h: bh * CELL }) < 0.5 || Math.min(...color) > 232) continue;
     const grey = Math.max(...raw) - Math.min(...raw) < 20;
     if (grey && (x0 === 0 || y0 === 0 || x1 === gw - 1 || y1 === gh - 1)) continue; // a scanner's dark border
+    // a band crossed by column rules and dense headings breaks into pieces that fail the shape test (a table's grey header
+    // row came out grey in the middle and white at both ends): walk along its own rows through cells of its colour, past
+    // gaps of up to two cells (a rule or a letter)
+    const like = (cx: number) => { let hit = 0; for (let y = y0; y <= y1; y++) if (apart(cells, (y * gw + cx) * 3, raw) <= 14) hit++; return hit >= Math.max(1, 0.5 * bh); };
+    for (const dir of [-1, 1] as const) {
+      let cx = dir < 0 ? x0 : x1, last = cx, miss = 0;
+      for (;;) { cx += dir; if (cx < 0 || cx >= gw) break; if (like(cx)) { last = cx; miss = 0; } else if (++miss > 2) break; }
+      if (dir < 0) x0 = last; else x1 = last;
+    }
     // cell edges are coarse: move each side to the first line of pixels that is mostly this colour
     const box = { x: x0 * CELL, y: y0 * CELL, r: (x1 + 1) * CELL, b: (y1 + 1) * CELL };
     const mostly = (vertical: boolean, at: number) => {
@@ -275,6 +300,8 @@ export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
       return i;
     };
     const left = edge(true, box.x, 1, w), right = edge(true, box.r - 1, -1, w) + 1, top = edge(false, box.y, 1, h), bottom = edge(false, box.b - 1, -1, h) + 1;
+    // another piece of a band already walked to its ends: one fill, not one per piece
+    if (out.some((f) => left >= f.x - CELL && right <= f.x + f.w + CELL && top >= f.y - CELL && bottom <= f.y + f.h + CELL)) continue;
     out.push({ x: left, y: top, w: right - left, h: bottom - top, raw, paper, color });
   }
   return out.sort((a, b) => b.w * b.h - a.w * a.h);
@@ -729,6 +756,12 @@ export function confirmSummary(items: Pick<PageItem, 'id' | 'fallback' | 'kind' 
 export const itemChoice = (it: Pick<PageItem, 'id' | 'fallback'>, edits: EditMap) => edits.get(it.id)?.choice ?? it.fallback;
 
 /** The plan after the person's choices. Nothing is removed unless they chose dust: a suggestion alone keeps the original pixels. `extra` are kept marks they chose to type. */
+/**
+ * A line with no sure word: everything on it stays a picture, so there is no typed text for its pictures to line up with,
+ * and moving them with the layout only carries them off their place (onto a box rule, over the next line).
+ */
+const unsureLine = (words: PlacedWord[], line: number) => words.every((w) => w.line !== line || w.unsure);
+
 export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figures?: Box[]; rules?: Rule[]; edge?: Box[]; layout?: PagePlan['layout'] }, edits: EditMap, page: number, hasGlyphs: (t: string) => boolean) {
   const words: (PlacedWord & { checked: boolean })[] = [], patches: Patch[] = [], dust: { box: Box }[] = [], extra: NonNullable<Patch['read']>[] = [], figures: Box[] = [], rules: Rule[] = [];
   const smallIds = smallMarks(plan as { words: PlacedWord[]; patches: Patch[]; figures?: Box[] }, page).map((m) => m.id);
@@ -736,6 +769,7 @@ export function applyEdits(plan: { words: PlacedWord[]; patches: Patch[]; figure
   const get = (id: string) => edits.get(grouped && members.has(id) ? groupId(page) : id);
   /** How far the layout moved this word's line: typed text and planned patches already follow it, and so must a kept word. */
   const shift = (w?: PlacedWord) => {
+    if (w?.line !== undefined && unsureLine(plan.words, w.line)) return undefined;
     const at = w?.line === undefined ? undefined : plan.layout?.lines.find((l) => l.src === w.line);
     return at && w?.baseY !== undefined ? at.baseline - w.baseY : undefined;
   };
@@ -810,7 +844,7 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   let read = 0; // words that count toward the page
   const typedLines: OcrLinePx[] = [], bases: number[] = []; // bases: OCR baseline of each typed line
   const text: Box[] = [], typedRules: Rule[] = [], edge: Box[] = [];
-  lines = dropRepeats(lines);
+  lines = splitColumns(dropRepeats(lines));
   const pageH = median(lines.flatMap((l) => l.words.map((o) => o.box.h)));
   const lost = lostDecimals(lines);
   const sheet = paperMask({ data: rgba, width: w, height: h }), onSheet = (b: Box) => onPaper(sheet, w, h, b) >= 0.5;
@@ -851,7 +885,11 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     const medianH = median(words.map((o) => o.box.h)), firstPatch = plan.patches.length;
     // a short reading far narrower than its letters need at this line's size is a mark read as text (":" read as "H")
     const narrow = (o: OcrWordPx) => o.text.trim().length <= 3 && !/[1Iiljtf|!.,:;'"()\[\]]/.test(o.text) && o.box.w < 0.4 * unitWidth(o.text.trim()) * (line.rowHeight / ROW_TO_SIZE);
-    const shaky = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH) || narrow(o));
+    // digits are near equal width in every face: a number far narrower than its digits need has a digit too many ("101" for "10")
+    const fit = lineSize(line.rowHeight, words, unitWidth);
+    // a number of only 1s is exempt: a "1" inks far less than its advance, so quantity 1 would always look cramped
+    const cramped = (o: OcrWordPx) => /^\p{Sc}?\d[\d.,]*$/u.test(o.text.trim()) && /[02-9]/.test(o.text) && o.box.w < 0.7 * unitWidth(o.text.trim()) * fit;
+    const shaky = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH) || narrow(o) || cramped(o));
     // pictures either way: no letters in our fonts, far taller than the line, or nothing readable (handwriting, stamps,
     // stray marks). keepUnsure also keeps everything below the confidence bar.
     const kept = words.map((o, i) => (keepUnsure ? shaky[i]
@@ -909,7 +947,7 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   const onSpan = (b: Box, l: { x0: number; x1: number; size: number }) => b.x < l.x1 + 2 * l.size && b.x + b.w > l.x0 - 2 * l.size;
   for (const p of plan.patches) {
     const at = p.line === undefined ? undefined : plan.layout.lines.find((l) => l.src === p.line);
-    if (at && onSpan(p, at)) p.dy = at.baseline - (p.base ?? bases[p.line!]); // from the line's own height at the patch: a tilted line is straightened under it
+    if (at && onSpan(p, at) && !unsureLine(plan.words, p.line!)) p.dy = at.baseline - (p.base ?? bases[p.line!]); // from the line's own height at the patch: a tilted line is straightened under it
   }
   const found = findRules(ruleMask, w, h, text), dashed = findDashRows(ruleMask, w, h, text, found);
   const onSheetRules = [...found, ...dashed.rules, ...typedRules].filter((r) => onSheet({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }));
@@ -918,6 +956,12 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     // a dashed rule is sampled from faint, blended pieces: draw it in the text ink, not lavender
     return { ...r, color: r.dash && lumaAt(c, 0) > 110 && Math.max(...c) - Math.min(...c) < 40 ? ([28, 30, 34] as Rgb) : c };
   });
+  // a rule straightened off its slanted ink (a photo's table lines) samples paper, and would be drawn white or near white:
+  // it takes the colour of the page's other rules, or the text ink
+  const pale = (c?: Rgb) => !!c && lumaAt(c, 0) > 140 && Math.max(...c) - Math.min(...c) < 40;
+  const inked = plan.rules.filter((r) => !pale(r.color)).map((r) => r.color!);
+  const usual = inked.length ? inked.sort((a, b) => lumaAt(a, 0) - lumaAt(b, 0))[inked.length >> 1] : ([28, 30, 34] as Rgb);
+  for (const r of plan.rules) if (pale(r.color)) r.color = usual;
   // fainter marks still belong on the page; the pieces of a dashed rule are drawn as that rule
   const left = faint.slice();
   for (const b of dashed.covered) for (let y = b.y; y < b.y + b.h; y++) left.fill(0, y * w + b.x, y * w + b.x + b.w);
@@ -931,6 +975,9 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
   const prose = lines.filter((l) => l.words.filter((o) => /[\p{L}\p{N}]{2,}/u.test(o.text)).length >= 4).length;
   plan.drawing = looksLikeDrawing(plan, mask, sheet, w, h, read, isDrawingGrid(found.concat(dashed.rules), w, h), prose);
   Object.assign(plan, joinBoxes(plan.rules));
+  // a rule or box side between two words splits them into columns typed at their own places (table cells, box insides)
+  const upright = plan.rules.filter((r) => !r.dash && Math.abs(r.x1 - r.x0) < 0.2 * Math.abs(r.y1 - r.y0)).map((r) => ({ x: (r.x0 + r.x1) / 2, y0: Math.min(r.y0, r.y1), y1: Math.max(r.y0, r.y1) }));
+  plan.layout = cutAtWalls(plan.layout, typedLines, [...upright, ...plan.boxes.flatMap((b) => [{ x: b.x, y0: b.y, y1: b.y + b.h }, { x: b.x + b.w, y0: b.y, y1: b.y + b.h }])]);
   if (pageItems(plan, 0).length > MAX_ITEMS) plan.drawing = true; // a noisy scan is kept whole, not listed in thousands
   return plan;
 }

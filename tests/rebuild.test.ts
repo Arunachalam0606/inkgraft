@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothBold } from '../src/lib/rebuildFaces.ts';
-import { applyEdits, changeMarks, confirmChoice, confirmSummary, pageInk, pageItems, printedDashes, rulesOnEdge, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, lostDecimals, dropRepeats, mergeReadings, onPaper, paperMask, planPage, prepForOcr, secondReading, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
+import { applyEdits, changeMarks, confirmChoice, confirmSummary, pageInk, pageItems, printedDashes, rulesOnEdge, toInk, extendEdges, findDashRows, findFigures, findFills, findRules, inkColor, inkMask, joinBoxes, keepAsPixels, lineSize, lostDecimals, dropRepeats, splitColumns, mergeReadings, onPaper, paperMask, planPage, prepForOcr, secondReading, separate, snapGrid, whitenPaper, type Box, type OcrWordPx } from '../src/lib/rebuild.ts';
 
 const word = (text: string, conf: number, x = 10, y = 10, w = 60, h = 20): OcrWordPx => ({ text, conf, box: { x, y, w, h } });
 const mask = (w: number, h: number, ...ink: Box[]) => {
@@ -149,7 +149,7 @@ test('a picture far to the left of a line of words keeps its own baseline', () =
   const row = (y: number) => ({ words: [word('abc', 99, 380, y - 18, 60, 20), ...(y === 150 ? [leader] : [])], baseline: { x0: 0, y0: y, x1: 500, y1: y }, rowHeight: 20 });
   const p = planPage([row(60), row(150)], m, rgba, w, h, () => true, unit);
   const dots = p.patches.find((o) => o.y !== undefined && o.w === 64)!;
-  assert.equal(dots.line, 1, 'the leader is on the second line');
+  assert.notEqual(dots.line, 0, 'the leader is not on the first line (it is now a line of its own: far from the words, the line is cut)');
   assert.equal(dots.dy, undefined, 'but a line of words at the far right does not drag it down');
 });
 
@@ -643,11 +643,16 @@ test('a picture under a word that is now typed is dropped, so the ink is not pri
 
 test('an unsure word kept as a picture moves with its line, like typed text', () => {
   const layout = { lines: [{ src: 0, x0: 10, x1: 30, baseline: 32, size: 18, cls: 0, bold: false, heading: false, marker: false, justified: false, segments: [] }], tabs: [], blocks: [], sizes: [18] };
-  const plan = { words: [{ id: 0, line: 0, at: 0, text: 'Landiord', box: { x: 10, y: 4, w: 20, h: 16 }, baseY: 20, size: 18, bold: false, color: [28, 30, 34] as [number, number, number], unsure: true }], patches: [], rules: [], figures: [], edge: [], boxes: [], layout };
+  const kept = { id: 0, line: 0, at: 0, text: 'Landiord', box: { x: 10, y: 4, w: 20, h: 16 }, baseY: 20, size: 18, bold: false, color: [28, 30, 34] as [number, number, number], unsure: true };
+  const sure = { ...kept, id: 1, at: 1, text: 'Tenant', box: { x: 40, y: 4, w: 30, h: 16 }, unsure: undefined };
+  const plan = { words: [kept, sure], patches: [], rules: [], figures: [], edge: [], boxes: [], layout };
   const out = applyEdits(plan as never, new Map(), 0, () => true);
   assert.equal(out.patches.length, 1);
   assert.equal(out.patches[0].base, 20);
   assert.equal(out.patches[0].dy, 12, 'the line was pushed down 12 px, so the picture goes with it');
+  // a line with no sure word has nothing typed to line up with: its pictures stay where the scan has them
+  const alone = applyEdits({ ...plan, words: [kept] } as never, new Map(), 0, () => true);
+  assert.equal(alone.patches[0].dy, undefined);
 });
 
 test('four small marks and the marks off the sheet are one group, not five items', () => {
@@ -726,4 +731,43 @@ test('a word on a line with a lower baseline keeps its own: it is never typed be
   const p = planPage([line], m, rgba, w, h, () => true, unit);
   const inv = p.words.find((x) => x.text === 'INVOICE')!;
   assert.ok(inv.baseY <= 113 + 31, `baseline ${inv.baseY} sits within the word`);
+});
+
+test('splitColumns: a line read across the page is cut at a wide gap; a label and its value stay together', () => {
+  const l = { words: [word('Northwind', 96, 90, 220, 90, 30), word('Co.', 96, 190, 220, 33, 30), word('Invoice', 96, 940, 222, 67, 28), word('Date:', 96, 1015, 222, 49, 28), word('Route:', 96, 1100, 222, 60, 28), word('12', 96, 1170, 222, 20, 28)], baseline: { x0: 90, y0: 250, x1: 1190, y1: 252 }, rowHeight: 30 };
+  assert.deepEqual(splitColumns([l]).map((x) => x.words.map((o) => o.text)), [['Northwind', 'Co.'], ['Invoice', 'Date:', 'Route:', '12']]);
+});
+
+test('a number far narrower than its digits need is unsure: "101" read for "10"', () => {
+  const { w, h, rgba } = page(800, 200), m = mask(w, h);
+  // unit: 0.5 per character, so a three-digit number at size ~20 needs about 30 px
+  const p = planPage([row([word('Terms', 99, 10, 10, 50, 20), word('Net', 99, 100, 10, 30, 20), word('101', 99, 140, 10, 18, 20), word('EOM', 99, 170, 10, 30, 20), word('2024', 99, 300, 10, 40, 20)])], m, rgba, w, h, () => true, unit);
+  assert.equal(p.words.find((x) => x.text === '101')?.unsure, true);
+  assert.ok(!p.words.find((x) => x.text === '2024')!.unsure, 'a number of the right width is typed');
+});
+
+test('a quantity of "1" is typed: a 1 inks far less than its advance', () => {
+  const { w, h, rgba } = page(800, 200), m = mask(w, h);
+  const p = planPage([row([word('Qty', 99, 10, 10, 40, 20), word('1', 99, 100, 10, 4, 20), word('Widget', 99, 140, 10, 60, 20)])], m, rgba, w, h, () => true, unit);
+  const one = p.words.find((x) => x.text === '1');
+  assert.ok(one, 'the 1 is in the plan');
+  assert.ok(!one.unsure, 'a quantity of 1 is typed, not kept unsure');
+});
+
+test('a rule that samples paper (straightened off a photo\'s slanted ink) is drawn in the page\'s rule colour, never white', () => {
+  const w = 400, h = 300, rgba = new Uint8ClampedArray(w * h * 4).fill(255);
+  // the mask holds a long vertical line, but the pixels under it are paper: the colour sample finds no ink
+  const p = planPage([row([word('Name', 96, 10, 10, 60, 20)])], mask(w, h, { x: 200, y: 20, w: 2, h: 260 }), rgba, w, h, () => true, unit);
+  const v = p.rules.find((r) => r.x0 === r.x1);
+  assert.ok(v, 'the vertical line is a rule');
+  assert.ok(Math.max(...v!.color!) < 100, `drawn dark, not ${v!.color}`);
+});
+
+test('findFills: a grey header band cut by column rules is one fill across the table', () => {
+  const raw = solid(480, 300, [245, 244, 240]);
+  paint(raw, { x: 40, y: 120, w: 400, h: 40 }, [212, 210, 203]);
+  for (let x = 96; x < 440; x += 64) paint(raw, { x, y: 110, w: 3, h: 120 }, [30, 30, 30]); // column rules through the band
+  const fills = findFills(raw).filter((f) => f.y < 160 && f.y + f.h > 120);
+  assert.equal(fills.length, 1);
+  assert.ok(fills[0].x <= 48 && fills[0].x + fills[0].w >= 432, `spans the band: ${fills[0].x}..${fills[0].x + fills[0].w}`);
 });
