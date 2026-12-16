@@ -337,13 +337,14 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       // beside the word, not with white, or the band shows white holes
       const page0 = canvas.getContext('2d', { willReadFrequently: true })!;
       const around = (b: Box) => {
-        const g = 4, x0 = Math.max(0, Math.floor(b.x - g)), y0 = Math.max(0, Math.floor(b.y - g)), ww = Math.min(plan.w - x0, Math.ceil(b.w + 2 * g)), hh = Math.min(plan.h - y0, Math.ceil(b.h + 2 * g));
+        const g = 4, x0 = Math.max(0, Math.floor(b.x - g)), y0 = Math.max(0, Math.floor(b.y - g)), ww = Math.min(plan.w, Math.ceil(b.x + b.w + g)) - x0, hh = Math.min(plan.h, Math.ceil(b.y + b.h + g)) - y0;
         if (ww <= 2 * g || hh <= 2 * g) return '#fff';
         const d = page0.getImageData(x0, y0, ww, hh).data, ring: number[][] = [];
         // the strips left and right of the word, over its middle rows: above and below may already be outside a thin band
         for (let yy = Math.floor(hh / 4); yy < Math.ceil((3 * hh) / 4); yy++) for (let xx = 0; xx < ww; xx++) if (xx < 3 || xx >= ww - 3) { const i = (yy * ww + xx) * 4; ring.push([d[i], d[i + 1], d[i + 2]]); }
         ring.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
-        const [r, gg, bb] = ring[Math.floor(0.6 * (ring.length - 1))];
+        // a light percentile: in tight text the strips catch the next word's ink, which must not turn the blank grey
+        const [r, gg, bb] = ring[Math.floor(0.9 * (ring.length - 1))];
         return `rgb(${r},${gg},${bb})`;
       };
       // only the words that will be typed are blanked: a word kept as a picture must keep its own pixels, or its patch is a hole
@@ -390,7 +391,7 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
         else if (alone && intact && block.align === 'center') x = ((x0 + x1) / 2) * k - span / 2;
         else if (alone && intact && block.align === 'right') x = x1 * k - span;
         // a cell of figures is right-aligned on the scan (quantities, prices): our wider digits grow leftwards, not into the rule
-        else if (intact && slots.every((sl) => sl.word && /^\p{Sc}?[\d.,:%-]+$/u.test(sl.word.text))) x = x1 * k - span;
+        else if (intact && slots.every((sl) => sl.word && /^\p{Sc}?(?=.*\d)[\d.,:%-]+$/u.test(sl.word.text))) x = x1 * k - span;
         let fit = 1;
         if (!justify) {
           // never start under a kept picture, or on the column before it

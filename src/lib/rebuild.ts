@@ -887,7 +887,8 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
     const narrow = (o: OcrWordPx) => o.text.trim().length <= 3 && !/[1Iiljtf|!.,:;'"()\[\]]/.test(o.text) && o.box.w < 0.4 * unitWidth(o.text.trim()) * (line.rowHeight / ROW_TO_SIZE);
     // digits are near equal width in every face: a number far narrower than its digits need has a digit too many ("101" for "10")
     const fit = lineSize(line.rowHeight, words, unitWidth);
-    const cramped = (o: OcrWordPx) => /^\p{Sc}?\d[\d.,]*$/u.test(o.text.trim()) && o.box.w < 0.7 * unitWidth(o.text.trim()) * fit;
+    // a number of only 1s is exempt: a "1" inks far less than its advance, so quantity 1 would always look cramped
+    const cramped = (o: OcrWordPx) => /^\p{Sc}?\d[\d.,]*$/u.test(o.text.trim()) && /[02-9]/.test(o.text) && o.box.w < 0.7 * unitWidth(o.text.trim()) * fit;
     const shaky = words.map((o) => keepAsPixels(o, hasGlyphs(o.text), medianH) || narrow(o) || cramped(o));
     // pictures either way: no letters in our fonts, far taller than the line, or nothing readable (handwriting, stamps,
     // stray marks). keepUnsure also keeps everything below the confidence bar.

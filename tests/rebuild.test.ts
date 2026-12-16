@@ -742,8 +742,16 @@ test('a number far narrower than its digits need is unsure: "101" read for "10"'
   const { w, h, rgba } = page(800, 200), m = mask(w, h);
   // unit: 0.5 per character, so a three-digit number at size ~20 needs about 30 px
   const p = planPage([row([word('Terms', 99, 10, 10, 50, 20), word('Net', 99, 100, 10, 30, 20), word('101', 99, 140, 10, 18, 20), word('EOM', 99, 170, 10, 30, 20), word('2024', 99, 300, 10, 40, 20)])], m, rgba, w, h, () => true, unit);
-  assert.equal(p.words.find((x) => x.text === '101')?.unsure ?? true, true);
+  assert.equal(p.words.find((x) => x.text === '101')?.unsure, true);
   assert.ok(!p.words.find((x) => x.text === '2024')!.unsure, 'a number of the right width is typed');
+});
+
+test('a quantity of "1" is typed: a 1 inks far less than its advance', () => {
+  const { w, h, rgba } = page(800, 200), m = mask(w, h);
+  const p = planPage([row([word('Qty', 99, 10, 10, 40, 20), word('1', 99, 100, 10, 4, 20), word('Widget', 99, 140, 10, 60, 20)])], m, rgba, w, h, () => true, unit);
+  const one = p.words.find((x) => x.text === '1');
+  assert.ok(one, 'the 1 is in the plan');
+  assert.ok(!one.unsure, 'a quantity of 1 is typed, not kept unsure');
 });
 
 test('a rule that samples paper (straightened off a photo\'s slanted ink) is drawn in the page\'s rule colour, never white', () => {
