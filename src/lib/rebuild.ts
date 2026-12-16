@@ -894,7 +894,9 @@ export function planPage(lines: OcrLinePx[], mask: Uint8Array, rgba: ArrayLike<n
         text[text.indexOf(o.box)] = plan.patches[plan.patches.length - 1];
         return;
       }
-      const baseY = y0 + slope * (o.box.x + o.box.w / 2 - x0);
+      // a baseline never sits below the word's own box: the reader may put a heading far across the page ("INVOICE") on the
+      // line of a bigger word ("NORTHWIND"), whose baseline would drop it onto the rule below it
+      const baseY = Math.min(y0 + slope * (o.box.x + o.box.w / 2 - x0), o.box.y + o.box.h);
       plan.words.push({ id: plan.words.length, line: typedLines.length, at: typed.length, text: o.text, box: o.box, baseY, size, bold: !!o.bold, color: inkColor(rgba, mask, w, o.box), ...(shaky[i] && { unsure: true, alts: o.alts ?? [], ...(isSpeck(o, words.length) && { speck: true }) }) });
       typed.push({ ...o, box: { ...o.box, y: baseY - o.box.h } }); // the layout reads a baseline from the word bottoms: use the OCR baseline, not descenders
     });
