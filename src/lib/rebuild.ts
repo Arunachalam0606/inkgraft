@@ -275,9 +275,10 @@ export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
     if (Math.max(...raw.map((v, c) => Math.abs(v - paper[c]))) <= 14 || Math.max(...paper) < 150) continue;
     // beyond the sheet, or only the paper's own tint (a faint box round a word): not a fill
     const color = raw.map((v, c) => Math.min(255, Math.round((v * 255) / Math.max(1, paper[c])))) as Rgb;
-    if (onPaper(sheet, w, h, { x: x0 * CELL, y: y0 * CELL, w: bw * CELL, h: bh * CELL }) < 0.5 || Math.min(...color) > 232) continue;
     const grey = Math.max(...raw) - Math.min(...raw) < 20;
-    if (grey && (x0 === 0 || y0 === 0 || x1 === gw - 1 || y1 === gh - 1)) continue; // a scanner's dark border
+    // beyond the sheet, or a scanner's dark border; checked again after the walk below, which can reach either
+    const offSheet = () => onPaper(sheet, w, h, { x: x0 * CELL, y: y0 * CELL, w: (x1 - x0 + 1) * CELL, h: bh * CELL }) < 0.5 || (grey && (x0 === 0 || y0 === 0 || x1 === gw - 1 || y1 === gh - 1));
+    if (Math.min(...color) > 232 || offSheet()) continue;
     // a band crossed by column rules and dense headings breaks into pieces that fail the shape test (a table's grey header
     // row came out grey in the middle and white at both ends): walk along its own rows through cells of its colour, past
     // gaps of up to two cells (a rule or a letter)
@@ -287,6 +288,7 @@ export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
       for (;;) { cx += dir; if (cx < 0 || cx >= gw) break; if (like(cx)) { last = cx; miss = 0; } else if (++miss > 2) break; }
       if (dir < 0) x0 = last; else x1 = last;
     }
+    if (offSheet()) continue;
     // cell edges are coarse: move each side to the first line of pixels that is mostly this colour
     const box = { x: x0 * CELL, y: y0 * CELL, r: (x1 + 1) * CELL, b: (y1 + 1) * CELL };
     const mostly = (vertical: boolean, at: number) => {
