@@ -771,3 +771,10 @@ test('findFills: a grey header band cut by column rules is one fill across the t
   assert.equal(fills.length, 1);
   assert.ok(fills[0].x <= 48 && fills[0].x + fills[0].w >= 432, `spans the band: ${fills[0].x}..${fills[0].x + fills[0].w}`);
 });
+
+test('findFills: a grey band whose walk reaches the image edge is a scanner border, not a fill', () => {
+  const raw = solid(480, 300, [245, 244, 240]);
+  paint(raw, { x: 0, y: 120, w: 440, h: 40 }, [212, 210, 203]);
+  for (let x = 96; x < 440; x += 64) paint(raw, { x, y: 110, w: 3, h: 120 }, [30, 30, 30]);
+  assert.deepEqual(findFills(raw).filter((f) => f.y < 160 && f.y + f.h > 120), []);
+});
