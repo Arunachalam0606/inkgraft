@@ -17,3 +17,7 @@ graphify-out/
 
 # local screenshots and scratch files
 scratchpad/
+
+# ruflo / claude-flow runtime state (holds a local hive token)
+.claude-flow/
+.swarm/
