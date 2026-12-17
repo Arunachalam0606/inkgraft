@@ -42,7 +42,7 @@ export function CleanScan() {
   const [ask, setAsk] = useState(false);
   const [view, setView] = useState<'review' | 'compare'>('review');
   useEffect(() => () => void out?.doc.loadingTask.destroy(), [out]); // free the document when it is replaced or the tool closes
-  const [second, setSecond] = useState(false);
+  const [second, setSecond] = useState(true);
   const [cached, setCached] = useState(0);
   const refreshCached = () => cachedSize(OCR_MODEL.repo, OCR_MODEL.file).then(setCached);
   useEffect(() => { void refreshCached(); }, []);
