@@ -283,7 +283,10 @@ export function findFills(img: RgbaImg): (Fill & { raw: Rgb; paper: Rgb })[] {
     // row came out grey in the middle and white at both ends): walk along its own rows through cells of its colour, past
     // gaps of up to two cells (a rule or a letter)
     const like = (cx: number) => { let hit = 0; for (let y = y0; y <= y1; y++) if (apart(cells, (y * gw + cx) * 3, raw) <= 14) hit++; return hit >= Math.max(1, 0.5 * bh); };
-    for (const dir of [-1, 1] as const) {
+    // only a pale band away from the image edge: ink matches ink, so a drawing's black bar walked along its own lines (a
+    // fill that wide erased the drawing into straight rules), and a piece at the edge walked along the scanner's border
+    const walk = Math.min(...raw) > 120 && x0 > 0 && y0 > 0 && x1 < gw - 1 && y1 < gh - 1;
+    for (const dir of (walk ? [-1, 1] : []) as (1 | -1)[]) {
       let cx = dir < 0 ? x0 : x1, last = cx, miss = 0;
       for (;;) { cx += dir; if (cx < 0 || cx >= gw) break; if (like(cx)) { last = cx; miss = 0; } else if (++miss > 2) break; }
       if (dir < 0) x0 = last; else x1 = last;
