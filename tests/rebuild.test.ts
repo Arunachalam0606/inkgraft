@@ -772,6 +772,16 @@ test('findFills: a grey header band cut by column rules is one fill across the t
   assert.ok(fills[0].x <= 48 && fills[0].x + fills[0].w >= 432, `spans the band: ${fills[0].x}..${fills[0].x + fills[0].w}`);
 });
 
+test('findFills: ink is never walked as a band (a drawing\'s black bar), nor a piece at the image edge', () => {
+  const raw = solid(480, 300, [245, 244, 240]);
+  paint(raw, { x: 40, y: 120, w: 400, h: 24 }, [12, 10, 10]);
+  for (let x = 96; x < 440; x += 64) paint(raw, { x, y: 110, w: 3, h: 44 }, [245, 244, 240]); // the bar broken by paper gaps
+  paint(raw, { x: 0, y: 0, w: 40, h: 40 }, [190, 186, 210]); // a tinted corner touching the image edge
+  paint(raw, { x: 40, y: 0, w: 300, h: 40 }, [190, 186, 210]);
+  for (let x = 40; x < 340; x += 60) paint(raw, { x, y: 0, w: 3, h: 40 }, [30, 30, 30]);
+  for (const f of findFills(raw)) assert.ok(f.w <= 72, `no walked fill: ${f.x},${f.y} ${f.w}x${f.h}`);
+});
+
 test('findFills: a grey band whose walk reaches the image edge is a scanner border, not a fill', () => {
   const raw = solid(480, 300, [245, 244, 240]);
   paint(raw, { x: 0, y: 120, w: 440, h: 40 }, [212, 210, 203]);
