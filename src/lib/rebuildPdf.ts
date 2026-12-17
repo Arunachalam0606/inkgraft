@@ -336,12 +336,13 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
       // no fill found under a word (a tinted header band the fill finder missed on a slanted photo): blank with the ground
       // beside the word, not with white, or the band shows white holes
       const page0 = canvas.getContext('2d', { willReadFrequently: true })!;
+      let pixels: Uint8ClampedArray | undefined; // the page read once, on first need: one read per word took seconds on dense pages
       const around = (b: Box) => {
         const g = 4, x0 = Math.max(0, Math.floor(b.x - g)), y0 = Math.max(0, Math.floor(b.y - g)), ww = Math.min(plan.w, Math.ceil(b.x + b.w + g)) - x0, hh = Math.min(plan.h, Math.ceil(b.y + b.h + g)) - y0;
         if (ww <= 2 * g || hh <= 2 * g) return '#fff';
-        const d = page0.getImageData(x0, y0, ww, hh).data, ring: number[][] = [];
+        const d = (pixels ??= page0.getImageData(0, 0, plan.w, plan.h).data), ring: number[][] = [];
         // the strips left and right of the word, over its middle rows: above and below may already be outside a thin band
-        for (let yy = Math.floor(hh / 4); yy < Math.ceil((3 * hh) / 4); yy++) for (let xx = 0; xx < ww; xx++) if (xx < 3 || xx >= ww - 3) { const i = (yy * ww + xx) * 4; ring.push([d[i], d[i + 1], d[i + 2]]); }
+        for (let yy = Math.floor(hh / 4); yy < Math.ceil((3 * hh) / 4); yy++) for (let xx = 0; xx < ww; xx++) if (xx < 3 || xx >= ww - 3) { const i = ((y0 + yy) * plan.w + x0 + xx) * 4; ring.push([d[i], d[i + 1], d[i + 2]]); }
         ring.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
         // a light percentile: in tight text the strips catch the next word's ink, which must not turn the blank grey
         const [r, gg, bb] = ring[Math.floor(0.9 * (ring.length - 1))];
@@ -395,10 +396,12 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
         let fit = 1;
         if (!justify) {
           // never start under a kept picture, or on the column before it
-          const from = Math.max(0, end, ...walls.filter((b) => b.x + b.w <= x0 + 2).map((b) => (b.x + b.w) * k));
+          // a column rule on the left is a wall too: a right-aligned figure grows leftwards towards it
+          const across = (r: (typeof rules)[number]) => Math.abs(r.x1 - r.x0) < 0.2 * Math.abs(r.y1 - r.y0) && Math.min(r.y0, r.y1) < line.baseline && Math.max(r.y0, r.y1) > line.baseline - 0.7 * line.size;
+          const from = Math.max(0, end, ...walls.filter((b) => b.x + b.w <= x0 + 2).map((b) => (b.x + b.w) * k), ...rules.filter((r) => across(r) && r.x0 <= x0 + 2).map((r) => (r.x0 + r.t) * k));
           // our font can run wider than the scan's: squeeze the line (to 75%) into the room before the next kept picture
           // a table's column rule is a wall too
-          const ruled = rules.filter((r) => Math.abs(r.x1 - r.x0) < 0.2 * Math.abs(r.y1 - r.y0) && r.x0 >= x1 - 2 && Math.min(r.y0, r.y1) < line.baseline && Math.max(r.y0, r.y1) > line.baseline - 0.7 * line.size).map((r) => (r.x0 - r.t) * k);
+          const ruled = rules.filter((r) => across(r) && r.x0 >= x1 - 2).map((r) => (r.x0 - r.t) * k);
           const room = Math.min(Infinity, ...walls.filter((b) => b.x >= x1 - 2).map((b) => b.x * k), ...ruled) - x;
           if (span > room) fit = Math.max(0.75, room / span);
           x = Math.max(from, Math.min(x, x + room - span * fit));
