@@ -398,7 +398,7 @@ export async function writeScan(scan: Scan, edits: Edits = new Map(), onStatus: 
           // never start under a kept picture, or on the column before it
           // a column rule on the left is a wall too: a right-aligned figure grows leftwards towards it
           const across = (r: (typeof rules)[number]) => Math.abs(r.x1 - r.x0) < 0.2 * Math.abs(r.y1 - r.y0) && Math.min(r.y0, r.y1) < line.baseline && Math.max(r.y0, r.y1) > line.baseline - 0.7 * line.size;
-          const from = Math.max(0, end, ...walls.filter((b) => b.x + b.w <= x0 + 2).map((b) => (b.x + b.w) * k), ...rules.filter((r) => across(r) && r.x0 <= x0 + 2).map((r) => (r.x0 + r.t) * k));
+          const from = Math.max(0, end, ...walls.filter((b) => b.x + b.w <= x0 + 2).map((b) => (b.x + b.w) * k), ...rules.filter((r) => across(r) && r.x0 + r.t / 2 <= x0).map((r) => (r.x0 + r.t) * k));
           // our font can run wider than the scan's: squeeze the line (to 75%) into the room before the next kept picture
           // a table's column rule is a wall too
           const ruled = rules.filter((r) => across(r) && r.x0 >= x1 - 2).map((r) => (r.x0 - r.t) * k);
